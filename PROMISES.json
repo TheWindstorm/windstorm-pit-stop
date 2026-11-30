@@ -1202,6 +1202,20 @@
    "proven": "",
    "moved_why": "",
    "moved_by_person": ""
+  },
+  {
+   "id": "P95",
+   "codon": "G4.50",
+   "issue": 162,
+   "owner": "maintainer",
+   "first_ship_in": "0.6.4",
+   "ship_in": "0.6.4",
+   "seen": "2026-11-29, a Linux desktop with many sessions: two sessions on the fleet helper's allow list stood behind the newest Claude Code for six and four days. Each had background jobs, so the helper left its question about them for the session's Stop hook, which hands it over when a turn ends. Both sessions were idle with a background shell running, so no turn ended: the helper logged 'ask waits for the end of its next turn' every two minutes, and left the question afresh every twelve hours. The needs-you list gave another reason; had it reached the background jobs, it would have said they were asked about, which they never were. One message sent into each session by hand ended a turn there, and within minutes each wrote its list of jobs.",
+   "promise": "A session that is behind, idle, and waiting for a turn to end so it can be handed the question about its background jobs does not wait without end. Once the question has waited ask_fallback_after with no turn ended, the fleet helper types it itself, under the same checks as for a session without Pit Stop's hooks (idle, an empty input box, no dialog on screen, a warm cache or a small context). While those checks keep it out, the needs-you list says the true reason, that the session has been idle N days and the question waits for its next turn, and the one step a person can take: send it any message.",
+   "test": "",
+   "proven": "",
+   "moved_why": "",
+   "moved_by_person": ""
   }
  ],
  "declined": []

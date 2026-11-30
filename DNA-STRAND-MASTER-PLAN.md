@@ -319,6 +319,8 @@ The helper `scripts/restart_at_break.py` types `/compact`, `/restart` or a short
 
 **G4.49 One run of the helper at a time (open).** For one Pit Stop home, a run that starts while another is going changes nothing in any session, starts no update, and logs one line; the kernel holds the lock for the life of the process; a lock that cannot be made or read types nothing and says so; a run holding it past a bound is named by status. Proof: `test_G4_49_one_run_of_the_helper_at_a_time`.
 
+**G4.50 A question left for a turn that never comes is typed, or said (open).** `handle_ask()` in `scripts/restart_at_break.py`, for a session with its Stop hook loaded whose question has waited `ask_fallback_after` with no turn ended, types it under the typed path's checks and marks it delivered, so the hook never hands it over again. `scripts/needs_you.py` says the session is idle N days, the question waits for its next turn, and: send it any message; never "asked" before delivery. Proof: `test_G4_50_a_question_left_for_a_turn_that_never_comes_is_typed_or_said`.
+
 ### G5 Hook reload
 
 With `reload_plugins: true` in `restart.json`, the helper types `/reload-plugins` (no turn starts) into a session whose Pit Stop hooks are missing or of the wrong hook generation, at a break, and confirms it from the screen.
