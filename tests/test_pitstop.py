@@ -4327,6 +4327,19 @@ def test_G12_39_setups_tuning_line_says_what_config_json_holds(tmp_path, monkeyp
     assert any(x.startswith("1. Tuning: ON (auto_tune: true), daily") for x in line)
 
 
+def test_G12_45_undos_lines_say_what_its_record_holds(tmp_path, monkeypatch, capsys):
+    """Row P69 (seen 2026-11-25 on a Mac test account): an earlier version of setup wrote restart.json, this version's
+    record did not hold it, and undo said "setup did not write it". It says what the record holds; the file stays."""
+    h = _undo_home(tmp_path, monkeypatch)
+    rj = h["st"] / "restart.json"
+    rj.write_text('{"tmux_socket": null}')                                  # an earlier setup's, not in any record
+    for _ in ("no record", "a record without it"):
+        out = _setup_out(h, monkeypatch, capsys, "--undo")
+        assert f"2. restart.json: kept {str(rj).replace(h['pc'].HOME, '~')}: not in setup's record" in out
+        assert "did not write" not in out and rj.read_text() == '{"tmux_socket": null}'
+        _setup_out(h, monkeypatch, capsys, "--apply", "--no-tune-now", "--no-self-update")
+
+
 # ---- 0.6.0: Claude Code updated by Pit Stop, whatever installed it ----
 
 def test_G6_2_classify_version_manager_shims():

@@ -1449,7 +1449,7 @@ def undo(ledger=None, run_cmd=None):
         out.append(f"2. restart.json: kept {home(rj['path'])}: changed since setup wrote it (your settings)")
     else:
         rjp = os.path.join(pc.STATE_DIR, "restart.json")
-        out.append(f"2. restart.json: kept {home(rjp)}: setup did not write it" if os.path.exists(rjp)
+        out.append(f"2. restart.json: kept {home(rjp)}: not in setup's record" if os.path.exists(rjp)
                    else "2. restart.json: none")
     # 3. config.json
     cfg_changes = {k: rec[k] for k in ("auto_tune", "budget") if isinstance(rec.get(k), dict)}
