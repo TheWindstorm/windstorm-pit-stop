@@ -1286,6 +1286,34 @@
    "proven": "",
    "moved_why": "",
    "moved_by_person": ""
+  },
+  {
+   "id": "P101",
+   "codon": "G4.51",
+   "issue": 168,
+   "owner": "maintainer",
+   "first_ship_in": "0.6.4",
+   "ship_in": "0.6.4",
+   "seen": "2026-11-29, a Linux desktop with many sessions, the first of 95 restarts by the fleet helper in five days that was not confirmed: the session came back at Claude Code's question whether to trust its folder, with the answer that exits selected, and waited there. The helper's log said only that the restart was not confirmed, and nothing told the person why. The helper typed nothing into it, because its typing check found no empty input box; but its dialog check reads only the bottom rows of the screen and did not see the question, so one check held, not two. Seen again the same day on the same desktop, in another session after the helper's restart. Why it was asked, as seen on a test machine where the top folder (/) was marked trusted: Claude Code asked the question at a start in a git repository, in a folder made a git repository by git init after an earlier start there, and in a subfolder of a git repository, and not in a plain folder. A session in such a folder, where the question was never answered, meets it at its next start, and a restart is a start.",
+   "promise": "When a session the helper restarted comes back at Claude Code's folder-trust question, the helper says so in its log and status with the words 'waiting at Claude Code's folder-trust question: the person's choice', the needs-you list leads with that session, and no key is ever sent to it. The dialog check reads the whole screen, not only the rows near the input box. A test plants the real screen's lines.",
+   "test": "",
+   "proven": "",
+   "moved_why": "",
+   "moved_by_person": ""
+  },
+  {
+   "id": "P102",
+   "codon": "G4.52",
+   "issue": 169,
+   "owner": "maintainer",
+   "first_ship_in": "0.6.4",
+   "ship_in": "0.6.4",
+   "seen": "Since 0.1.0 the note the fleet helper types after a restart says 'Scheduled session crons survive a restart.', and nothing of ours had seen it. Seen once, on Claude Code 2.1.332, one session on a Linux desktop: a recurring and a one-shot task made with CronCreate were both listed after the helper's restart, the recurring one with a new next run. Seen again on the same desktop: another session, restarted by the helper onto 2.1.332 with nothing typed after, listed its one recurring task after the restart, with its next run at another minute. And a third time: a session restarted by the helper that then waited about a day at Claude Code's folder-trust question listed both its recurring tasks after, with the same ids. Not seen: whether a run that fell due during that wait was fired late or dropped.",
+   "promise": "The note says that scheduled session tasks survive a restart only while a test holds the sentence and this row holds a sighting of it. A sighting of a scheduled task lost in a restart removes the sentence from the note in the next release.",
+   "test": "",
+   "proven": "",
+   "moved_why": "",
+   "moved_by_person": ""
   }
  ],
  "declined": []

@@ -321,6 +321,10 @@ The helper `scripts/restart_at_break.py` types `/compact`, `/restart` or a short
 
 **G4.50 A question left for a turn that never comes is typed, or said (open).** `handle_ask()` in `scripts/restart_at_break.py`, for a session with its Stop hook loaded whose question has waited `ask_fallback_after` with no turn ended, types it under the typed path's checks and marks it delivered, so the hook never hands it over again. `scripts/needs_you.py` says the session is idle N days, the question waits for its next turn, and: send it any message; never "asked" before delivery. Proof: `test_G4_50_a_question_left_for_a_turn_that_never_comes_is_typed_or_said`.
 
+**G4.51 A folder-trust question is said, never answered (open).** `confirm_restart()` in `scripts/restart_at_break.py`, finding Claude Code's folder-trust question on the pane, logs and records "waiting at Claude Code's folder-trust question: the person's choice"; `scripts/needs_you.py` puts that session first; `rows_busy()` finds a dialog anywhere on the screen, so `type_line()` sends no key there. Proof: `test_G4_51_a_folder_trust_question_is_said_never_answered`, on the real screen's lines.
+
+**G4.52 The note's line on scheduled tasks rests on a sighting (open).** Both notes in `scripts/restart_at_break.py` that tell a restarted session to start its jobs again say `Scheduled session crons survive a restart.` while row P102 holds a sighting; a sighting of a task lost in a restart removes it. Proof: `test_G4_52_the_notes_line_on_scheduled_tasks`.
+
 ### G5 Hook reload
 
 With `reload_plugins: true` in `restart.json`, the helper types `/reload-plugins` (no turn starts) into a session whose Pit Stop hooks are missing or of the wrong hook generation, at a break, and confirms it from the screen.
