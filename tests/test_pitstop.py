@@ -3213,9 +3213,10 @@ def test_G7_1_setup_switches_on_pit_stops_own_marketplace_updates_once_and_keeps
 
 
 
-def test_G12_7_setup_undo_puts_back_what_apply_changed(tmp_path, monkeypatch, capsys):
-    """Seen 2026-11-22: after claude plugin uninstall, autoUpdate true, config.json and checkup/ stayed.
-    setup --undo puts back what --apply and --fleet changed, step by step, and names what it leaves."""
+def _undo_home(tmp_path, monkeypatch):
+    """A made home for setup --apply / --undo (G12.7, G12.47): Claude's folder with Pit Stop installed from the
+    thewindstorm catalog, a person's settings.json, config.json, one tuned folder, systemd and cron as read on a
+    real machine. Returns what the tests read."""
     pc, op, proj = _history(tmp_path, monkeypatch)
     import setup as su
     import install_method as im
@@ -3254,6 +3255,16 @@ def test_G12_7_setup_undo_puts_back_what_apply_changed(tmp_path, monkeypatch, ca
     monkeypatch.setattr(pc, "live_sessions", lambda *a, **k: ([], "registry"))
     monkeypatch.setattr(pc, "newest_local_version", lambda: None)
     monkeypatch.chdir(proj)
+    return dict(pc=pc, su=su, proj=proj, cd=cd, st=st, sp=sp, src=src, person=person, local=local, units=units,
+                bin_=bin_, ran=ran)
+
+
+def test_G12_7_setup_undo_puts_back_what_apply_changed(tmp_path, monkeypatch, capsys):
+    """Seen 2026-11-22: after claude plugin uninstall, autoUpdate true, config.json and checkup/ stayed.
+    setup --undo puts back what --apply and --fleet changed, step by step, and names what it leaves."""
+    h = _undo_home(tmp_path, monkeypatch)
+    pc, su, proj, cd, st, sp, src, local, units, bin_, ran = (h[k] for k in (
+        "pc", "su", "proj", "cd", "st", "sp", "src", "local", "units", "bin_", "ran"))
     before = {"settings": json.loads(sp.read_text()), "config": json.loads((st / "config.json").read_text()),
               "local": json.load(open(local))}
 
@@ -3334,6 +3345,75 @@ def test_G12_7_setup_undo_puts_back_what_apply_changed(tmp_path, monkeypatch, ca
     sp.write_text(json.dumps(on))
     assert su.main() == 0
     assert "left ON: no record and no backup" in capsys.readouterr().out and json.loads(sp.read_text()) == on
+
+
+def _undo_entry_world(tmp_path, monkeypatch, capsys):
+    """_undo_home with the catalog's entry declared in settings.json as `claude plugin marketplace add` writes it."""
+    h = _undo_home(tmp_path, monkeypatch)
+    declared = dict(h["person"], extraKnownMarketplaces=dict(h["person"]["extraKnownMarketplaces"],
+                                                             thewindstorm={"source": h["src"]}))
+    h["sp"].write_text(json.dumps(declared))
+
+    def with_auto(v):
+        return dict(declared, extraKnownMarketplaces=dict(declared["extraKnownMarketplaces"],
+                                                          thewindstorm={"source": h["src"], "autoUpdate": v}))
+
+    def run(*argv):
+        monkeypatch.setattr(sys, "argv", ["setup.py", *argv])
+        assert h["su"].main() == 0
+        return capsys.readouterr().out
+
+    def undo_line():
+        return next(x for x in run("--undo").splitlines() if x.startswith("4. marketplace entry"))
+    return h, declared, with_auto, run, undo_line
+
+
+def test_G12_47_undo_says_setup_wrote_the_entry_only_when_its_record_holds_it(tmp_path, monkeypatch, capsys):
+    """Row P72 (seen 2026-11-25 on a throwaway home, and again as row P105's world). Undo's step 4 says setup wrote
+    autoUpdate true only when setup's record holds that change; with none, it says so and leaves the entry as it is.
+    The three worlds ruled 2026-11-25: (a) a record without the entry change, (b) no record, (c) a record with the
+    change, switched off since: there the line stays "left as you set it since ...; setup wrote true". What undo
+    changes does not move. Same line and cure as row P105 (G12.56), whose world is a setup run with --no-self-update."""
+    h, declared, with_auto, run, undo_line = _undo_entry_world(tmp_path, monkeypatch, capsys)
+    sp, undo = h["sp"], h["st"] / "setup-undo.json"
+    # (a) a record without the entry change: the person had switched Pit Stop's updates off before setup
+    sp.write_text(json.dumps(with_auto(False)))
+    assert "left OFF for marketplace thewindstorm" in run("--apply", "--fleet")
+    assert undo.exists() and "marketplace" not in json.loads(undo.read_text())
+    assert undo_line() == ("4. marketplace entry thewindstorm: no change to it in setup's record; left as it is "
+                           "(autoUpdate false)")
+    assert json.loads(sp.read_text()) == with_auto(False)
+    # (b) no record at all (a setup before 0.6.2, or none)
+    if undo.exists():
+        undo.unlink()
+    assert undo_line() == ("4. marketplace entry thewindstorm: no change to it in setup's record; left as it is "
+                           "(autoUpdate false)")
+    assert json.loads(sp.read_text()) == with_auto(False)
+    # (c) setup's record holds the change (it wrote true), and the person switched it off since: the line stays true
+    sp.write_text(json.dumps(declared))
+    run("--apply", "--fleet")
+    assert json.loads(sp.read_text())["extraKnownMarketplaces"]["thewindstorm"]["autoUpdate"] is True
+    assert json.loads(undo.read_text())["marketplace"]["name"] == "thewindstorm"
+    sp.write_text(json.dumps(with_auto(False)))
+    assert undo_line() == ("4. marketplace entry thewindstorm: left as you set it since (autoUpdate false); "
+                           "setup wrote true")
+    assert json.loads(sp.read_text()) == with_auto(False)
+
+
+def test_G12_56_undo_catalog_line_from_the_record(tmp_path, monkeypatch, capsys):
+    """Row P105 (seen 2026-11-30 twice, each on a fresh stock guest): setup --fleet --apply --no-self-update said
+    Pit Stop's own updates were left as they are, settings.json's sum never changed, and --undo printed "setup wrote
+    true". Its world: setup run with --no-self-update, so the record holds no marketplace change; undo says so and
+    leaves the entry, autoUpdate not set, as it is. Same line and cure as row P72 (G12.47)."""
+    h, declared, with_auto, run, undo_line = _undo_entry_world(tmp_path, monkeypatch, capsys)
+    sp, undo = h["sp"], h["st"] / "setup-undo.json"
+    out = run("--apply", "--fleet", "--no-self-update")
+    assert "left as they are (--no-self-update)" in out
+    assert json.loads(sp.read_text()) == declared and "marketplace" not in json.loads(undo.read_text())
+    line = undo_line()
+    assert line == ("4. marketplace entry thewindstorm: no change to it in setup's record; left as it is "
+                    "(autoUpdate <not set>)")
+    assert "setup wrote" not in line and json.loads(sp.read_text()) == declared
 
 # ---- 0.6.0: Claude Code updated by Pit Stop, whatever installed it ----
 

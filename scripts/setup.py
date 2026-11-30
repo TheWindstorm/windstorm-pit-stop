@@ -1332,6 +1332,10 @@ def undo(ledger=None, run_cmd=None):
                 break
     if not name or not isinstance(now_entry, dict):
         out.append("4. marketplace entry: nothing setup changed")
+    elif now_entry.get("autoUpdate") is not True and not mk:
+        # G12.47 (rows P72, P105): setup's record holds no change to this entry, so setup wrote nothing there
+        out.append(f"4. marketplace entry {name}: no change to it in setup's record; left as it is (autoUpdate "
+                   f"{json_word(now_entry.get('autoUpdate', MISSING))})")
     elif now_entry.get("autoUpdate") is not True:
         out.append(f"4. marketplace entry {name}: left as you set it since (autoUpdate "
                    f"{json_word(now_entry.get('autoUpdate', MISSING))}); setup wrote true")
