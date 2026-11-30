@@ -1567,7 +1567,7 @@ def undo(ledger=None, run_cmd=None):
     if os.path.exists(ledger):
         os.remove(ledger)
     gone = []
-    for x in ("released.json", "machine-behind.json", "claude-path.json"):   # Pit Stop's own readings
+    for x in ("released.json", "machine-behind.json", "claude-path.json", "status.json"):   # its own readings
         p = os.path.join(pc.STATE_DIR, x)
         if os.path.isfile(p) and not os.path.islink(p):
             os.remove(p)

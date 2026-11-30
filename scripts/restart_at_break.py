@@ -1790,6 +1790,17 @@ def too_early(argv=None, now=None):
     return max(0, t - (time.time() if now is None else now))
 
 
+def leave_status(sessions, newest, stopped=None, **kw):
+    """G8.11: each live run leaves the machine's status file; a run that could not is said in the log."""
+    if not LIVE or ONLY is not None:
+        return
+    try:
+        import needs_you
+        needs_you.write_status(sessions, newest, time.time(), stopped=stopped, **kw)
+    except Exception as e:
+        log(f"status file: skip: error {type(e).__name__}: {str(e)[:120]}")
+
+
 def main():
     bad = unknown_options()
     if bad:
@@ -1801,6 +1812,7 @@ def main():
         return
     if CFG_STOP:   # G4.46: its settings could not be read: acts on no session and takes no step its keys switch
         log(CFG_STOP)
+        leave_status([], None, "restart.json could not be read")
         return
     for w in CFG_WARNINGS:
         log(w)
@@ -1816,6 +1828,14 @@ def main():
     sessions, _ = pc.live_sessions()
     if not sessions:
         log("no running sessions found (registry and `claude agents --json` both empty); exit")
+        try:
+            os.listdir(pc.SESSIONS)
+            unread = None
+        except FileNotFoundError:
+            unread = None
+        except OSError:              # a list that cannot be read is never "no sessions"
+            unread = "the list of sessions could not be read"
+        leave_status([], newest, unread)
         return
     if LIVE:
         for d in ("state", "ok"):
@@ -1827,6 +1847,7 @@ def main():
         # say so in one line instead of a traceback every run. Nothing can be typed without it.
         log(f"tmux cannot be run ({type(e).__name__}: {str(e)[:80]}); nothing done. Fleet mode needs tmux on PATH: "
             f"/pit-stop setup --fleet writes a timer with a PATH that has it")
+        leave_status([], newest, "tmux could not be run")
         return
     hmap = herdr_targets(CFG)   # {} unless "herdr" is switched on (G4.36)
     counts = {"restart": 0, "compact": 0, "reload": 0}
@@ -1867,6 +1888,7 @@ def main():
             maybe_reload(s, target, now, counts, info)
         except Exception as e:  # one odd session (an unreadable transcript, a vanished pane) never stops the run
             log(f"{s.get('name') or '?'}: skip: error {type(e).__name__}: {str(e)[:120]}")
+    leave_status(sessions, newest or pc.newest_local_version(), panes=tty_map, herdr=hmap)
     if LIVE and ONLY is None and CFG.get("needs_you", True):
         try:   # about once an hour: the short list of what needs a person (~/.claude/pit-stop/needs-you.md)
             import needs_you

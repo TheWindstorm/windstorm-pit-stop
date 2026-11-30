@@ -4058,6 +4058,92 @@ def test_G8_10_setup_fleet_says_the_same_and_changes_nothing(tmp_path, monkeypat
         assert rj.read_bytes() == was
 
 
+def test_G8_11_one_status_file_per_machine(tmp_path, monkeypatch):
+    """Row P100: to learn why sessions on several machines were not updated, each had to be read by hand. Each live run
+    leaves one small file: versions, the time, counts by reason; no session's name or folder."""
+    pc, rab, ny = _needs(tmp_path, monkeypatch, {"allow_names": ["A one", "B two", "C three", "D four", "E five", "F six", "H eight"]})
+    status = os.path.join(pc.STATE_DIR, "status.json")
+    monkeypatch.setattr(ny, "STATUS", status)
+    os.makedirs(os.path.join(rab.BASE, "state"), exist_ok=True)
+    now = time.time()
+    monkeypatch.setattr(rab, "pid_tty", lambda pid: f"t{pid}")
+    builds = {8: ("other", "node")}
+    monkeypatch.setattr(pc, "running_build", lambda pid: builds.get(pid, ("native", "2.1.319")))
+
+    def s(name, pid, status="idle", version="2.1.319"):
+        return dict(_s(name, version=version, status=status, now=now), pid=pid)
+    rows = [s("A one", 1, version="2.1.322"), s("B two", 2), s("C three", 3, "busy"), s("D four", 4, "waiting"),
+            s("E five", 5, "shell"), s("F six", 6), s("G seven", 7), s("H eight", 8), s("B two", 9)]
+    panes = {f"t{i}": "%1" for i in (1, 2, 3, 4, 5, 7, 8, 9)}
+    out = ny.write_status(rows, "2.1.322", now, panes=panes)
+    d = json.load(open(status))
+    assert d == out and os.stat(status).st_mode & 0o777 == 0o600
+    assert d["behind_by_reason"] == {"a question on screen": 1, "background jobs": 1, "its program is not the native install": 1,
+                                     "no pane the helper reaches": 1, "not at a break yet": 2, "not on the helper's list": 1,
+                                     "working": 1}
+    assert (d["sessions"], d["on_newest"], d["behind"], d["at"]) == (9, 1, 8, int(now)) and d["stopped"] is None
+    assert d["pit_stop"] == json.load(open(os.path.join(ROOT, ".claude-plugin", "plugin.json")))["version"]
+    assert d["newest_claude_code"] == "2.1.322" and d["at_utc"].endswith("Z")
+    text = open(status).read()
+    assert not any(x in text for x in ("one", "two", "seven", "/work", "/home", str(tmp_path))), text
+    # the question that waits for a turn has its own word
+    os.makedirs(pc.SEEN, exist_ok=True), os.makedirs(pc.ASKS, exist_ok=True)
+    open(os.path.join(pc.SEEN, "e-five-0000"), "w").write("1 x")
+    json.dump({"newest": "2.1.322", "ver": "2.1.319", "at": now, "delivered": None}, open(os.path.join(pc.ASKS, "e-five-0000.json"), "w"))
+    assert ny.write_status([rows[4]], "2.1.322", now, panes=panes)["behind_by_reason"] == {
+        "background jobs: question waits for a turn": 1}
+
+    d = ny.write_status(rows, "2.1.322", now, panes=panes, stopped="x")       # a run that did nothing counts nothing
+    assert (d["stopped"], d["sessions"], d["behind"], d["behind_by_reason"]) == ("x", None, None, {})
+
+    # each live run writes it, whatever the hourly list does; a dry run and --only never
+    def run(**kw):
+        if os.path.exists(status):
+            os.remove(status)
+        for k, v in kw.items():
+            monkeypatch.setattr(rab, k, v)
+        rab.main()
+        return json.load(open(status)) if os.path.exists(status) else None
+    sess = [rows]
+    monkeypatch.setattr(rab, "gone_line", lambda: None)
+    monkeypatch.setattr(rab.pc, "live_sessions", lambda: (sess[0], "registry"))
+    monkeypatch.setattr(rab.pc, "newest_installed_version", lambda: "2.1.322")
+    monkeypatch.setattr(rab, "herdr_targets", lambda cfg: {})
+    monkeypatch.setattr(rab, "handle", lambda *a, **k: None)
+    monkeypatch.setattr(rab, "maybe_reload", lambda *a, **k: None)
+    monkeypatch.setattr(rab, "trust_sweep", lambda *a, **k: None)
+    monkeypatch.setitem(rab.CFG, "needs_you", False)
+    monkeypatch.setattr(sys, "argv", ["restart_at_break.py"])
+    assert run(LIVE=True, panes=lambda: panes)["sessions"] == 9
+    assert run(LIVE=False) is None
+    assert run(LIVE=True, ONLY="A one") is None
+    monkeypatch.setattr(rab, "ONLY", None)
+
+    def no_tmux():
+        raise OSError("no tmux")
+    d = run(panes=no_tmux)
+    assert (d["stopped"], d["sessions"], d["behind"]) == ("tmux could not be run", None, None)
+    sess[0] = []
+    d = run(panes=lambda: panes)
+    assert (d["stopped"], d["sessions"], d["on_newest"], d["behind"]) == (None, 0, 0, 0)
+    with monkeypatch.context() as m:
+        m.setattr(rab.os, "listdir", lambda p, real=os.listdir: (_ for _ in ()).throw(PermissionError())
+                  if p == pc.SESSIONS else real(p))
+        d = run()
+    assert d["stopped"] == "the list of sessions could not be read" and d["sessions"] is None
+    d = run(CFG_STOP="restart.json could not be read (~/secret name): its JSON stops")
+    assert d["stopped"] == "restart.json could not be read" and d["sessions"] is None and "secret" not in json.dumps(d)
+    assert run(CFG_STOP=None, gone_line=lambda: "gone") is None                     # the plugin is gone: nothing is written
+    # a status file that cannot be written never stops a run
+    monkeypatch.setattr(rab, "gone_line", lambda: None)
+    monkeypatch.setattr(ny, "write_status", lambda *a, **k: (_ for _ in ()).throw(OSError("full")))
+    said = []
+    monkeypatch.setattr(rab, "log", lambda m: said.append(m))
+    rab.main()
+    assert any("status file: skip: error OSError" in x for x in said)
+    assert pc.state_name_is_ours("status.json")
+
+
 def test_G12_7_setup_undo_puts_back_what_apply_changed(tmp_path, monkeypatch, capsys):
     """Seen 2026-11-22: after claude plugin uninstall, autoUpdate true, config.json and checkup/ stayed.
     setup --undo puts back what --apply and --fleet changed, step by step, and names what it leaves."""

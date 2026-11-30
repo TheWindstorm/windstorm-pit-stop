@@ -28,7 +28,7 @@ SEEN = os.path.join(STATE_DIR, "seen")             # sessions whose Stop hook ha
 # rotates to "<name>.1"; a settings copy is "<name>.bak-pitstop-<UTC time>". Anything else there is not ours.
 STATE_NAMES = frozenset({"asks", "autotune.log", "bin", "checkup", "claude-path.json", "config.json", "folders",
                          "holds", "lanes", "machine-behind.json", "needs-you.md", "nudged", "precompact.log", "released.json",
-                         "restart", "restart.json", "seen", "setup-undo.json", "started", "stop.log", "tuned"})
+                         "restart", "restart.json", "seen", "setup-undo.json", "started", "status.json", "stop.log", "tuned"})
 
 
 def state_name_is_ours(name):

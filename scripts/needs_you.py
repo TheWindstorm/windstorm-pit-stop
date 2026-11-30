@@ -133,6 +133,10 @@ def collect(sessions, newest, now, panes=None, machine=None, machine_behind_s=No
     except Exception:
         info = {"root": None, "gen": None, "versions": []}
     waiting, stuck, behind_new, unloaded, nohook, by_hand = [], [], [], [], [], []
+    reasons = {}
+
+    def count(code):
+        reasons[code] = reasons.get(code, 0) + 1
     for s in sorted(sessions, key=lambda x: x.get("name") or ""):
         name, ver, st = s.get("name") or "(no name)", s.get("version"), s.get("status")
         sid = pc.safe_id(s.get("sessionId"))
@@ -144,33 +148,38 @@ def collect(sessions, newest, now, panes=None, machine=None, machine_behind_s=No
                       else ("native", None))
         if kind != "native":       # G2.37 (row P104): the helper types nothing into it; only a person moves it
             by_hand.append((name, ver, pc.build_said(kind, what)))
+            count("its program is not the native install")
         elif newest and ver and pc.vkey(ver) < pc.vkey(newest):
             since = behind_since(ver)
             if rab.CFG_STOP:        # G4.46: its lists are not known, never the defaults
-                why = "the restart helper does nothing while restart.json cannot be read (said above)"
+                why, code = "the restart helper does nothing while restart.json cannot be read (said above)", "restart.json unread"
             elif not rab.allowed(name, s.get("cwd") or "", cfg):
-                why = NOT_LISTED
+                why, code = NOT_LISTED, "not on the helper's list"
             elif machine and not machine.get("restart_ok"):
                 why = (f"Claude Code's /restart works only with Anthropic's native installer on macOS or Linux, and this "
                        f"machine uses {machine.get('method') or 'another install'}: end the session and start it again "
                        f"with claude --resume")
+                code = "this machine cannot /restart"
             elif panes and not panes.get(rab.pid_tty(s.get("pid")) or "") and not (herdr or {}).get(s.get("sessionId") or ""):
-                why = "it is not in a tmux pane or a Herdr pane the helper can type into"
+                why, code = "it is not in a tmux pane or a Herdr pane the helper can type into", "no pane the helper reaches"
             elif (jobs := jobs_wait(sid, st, ver, newest, st_age)):
-                why = jobs
+                why, code = jobs, "background jobs: question waits for a turn"
             elif st == "waiting":
-                why = "it is waiting on a question or permission prompt"
+                why, code = "it is waiting on a question or permission prompt", "a question on screen"
             elif st == "shell":
                 ask = pc.read_json(os.path.join(pc.ASKS, sid + ".json"), None)
                 why = "its background jobs never stop, and Claude Code will not restart a session while they run"
+                code = "background jobs"
                 typed = rab.age_of(os.path.join(rab.BASE, "state", key + ".asked"), now)
                 asked = ask_seconds(ask, None if typed is None else now - typed)
                 if asked is not None:      # only a question that reached it (G4.50), never one still waiting
                     why += f" (asked to list and stop them {hours(max(0, now - asked))} ago)"
             elif st == "busy":
-                why = "it is in the middle of a turn right now; the helper looks again every few minutes"
+                why, code = "it is in the middle of a turn right now; the helper looks again every few minutes", "working"
             else:
                 why = "it is never quiet long enough with a small enough context (it waits for a compaction or an idle hour)"
+                code = "not at a break yet"
+            count(code)
             if since is not None and now - since >= STUCK_AFTER:
                 stuck.append((name, ver, now - since, why))
             else:
@@ -189,7 +198,7 @@ def collect(sessions, newest, now, panes=None, machine=None, machine_behind_s=No
     return {"newest": newest, "total": len(sessions), "on_newest": on_newest, "waiting": waiting, "stuck": stuck,
             "behind_new": behind_new, "by_hand": by_hand, "unloaded": unloaded, "nohook": nohook, "off_reasons": off_reasons(cfg), "reload_on": bool(cfg.get("reload_plugins")),
             "machine": machine if machine_behind_s is not None and machine_behind_s >= STUCK_AFTER else None,
-            "machine_said": machine_said(machine), "machine_two": len((machine or {}).get("running") or []) > 1,
+            "reasons": reasons, "machine_said": machine_said(machine), "machine_two": len((machine or {}).get("running") or []) > 1,
             "machine_behind_s": machine_behind_s, "open": open_ or [], "helper_stop": rab.CFG_STOP,
             "off_allow": [] if rab.CFG_STOP or not (panes or herdr) else off_allow_list(
                 sessions, cfg, lambda s: (panes or {}).get(rab.pid_tty(s.get("pid")) or "")
@@ -321,6 +330,32 @@ def machine_said(m):
     if not m:
         return []
     return (im.describe(m)[:1] if m.get("told") is False else []) + im.disagreement(m) + im.mark_lines(m)
+
+
+STATUS = os.path.join(pc.STATE_DIR, "status.json")
+
+
+def plugin_version():
+    """The version of the Pit Stop whose code this is, or None."""
+    d = pc.read_json(os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), ".claude-plugin",
+                                  "plugin.json"), {})
+    v = d.get("version") if isinstance(d, dict) else None
+    return v if isinstance(v, str) else None
+
+
+def write_status(sessions, newest, now, panes=None, herdr=None, stopped=None):
+    """G8.11 (row P100): one small file per machine, written by each live run of the helper: Pit Stop's version, the
+    run's time, how many sessions there are, how many on the newest Claude Code, and the behind ones counted by reason
+    (fixed words). No session's name or folder, no path, no host name. STOPPED: why this run did nothing, in fixed
+    words. A machine whose file is missing or old is itself the finding. Readable by the account only."""
+    d = collect(sessions, newest, now, panes, None, None, herdr=herdr) if sessions and not stopped else None
+    out = {"pit_stop": plugin_version(), "at": int(now), "at_utc": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(now)),
+           "newest_claude_code": newest, "stopped": stopped, "sessions": d["total"] if d else 0 if not stopped else None,
+           "on_newest": d["on_newest"] if d else 0 if not stopped else None,
+           "behind": sum(d["reasons"].values()) if d else 0 if not stopped else None,
+           "behind_by_reason": dict(sorted(d["reasons"].items())) if d else {}}
+    pc.write_json_atomic(STATUS, out, 0o600)
+    return out
 
 
 def machine_now(now, write):
