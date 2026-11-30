@@ -4387,6 +4387,26 @@ def test_G2_31_setups_tune_now_leaves_out_what_tune_folders_leaves_out(tmp_path,
     assert "left out" not in out and open(local).read() != before
 
 
+def test_G12_42_undo_puts_the_catalog_entry_back_only_by_its_own_record(tmp_path, monkeypatch, capsys):
+    """Row P63 (seen 2026-11-25 on a stock guest): an earlier setup had switched the catalog's auto-update on and left
+    a settings backup; a setup with --no-self-update then kept a record that held nothing of the entry; undo took the
+    backup and switched it off. With a record, only the record counts; the backups only where there is no record."""
+    h, declared, with_auto, run, undo_line = _undo_entry_world(tmp_path, monkeypatch, capsys)
+    sp, undo = h["sp"], h["st"] / "setup-undo.json"
+    h["pc"].backup(str(sp))                                                  # a backup from before: not on
+    sp.write_text(json.dumps(with_auto(True)))
+    run("--apply", "--fleet", "--no-self-update")
+    assert undo.exists() and "marketplace" not in json.loads(undo.read_text())
+    said = undo_line()
+    assert said == ("4. marketplace entry thewindstorm: no change to it in setup's record; left as it is "
+                    "(autoUpdate true)")
+    assert json.loads(sp.read_text()) == with_auto(True)
+    if undo.exists():
+        undo.unlink()                                                        # no record at all: the backup counts
+    assert undo_line().startswith("4. marketplace entry thewindstorm: put back as it was before setup")
+    assert json.loads(sp.read_text()) == declared
+
+
 # ---- 0.6.0: Claude Code updated by Pit Stop, whatever installed it ----
 
 def test_G6_2_classify_version_manager_shims():

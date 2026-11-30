@@ -1360,7 +1360,8 @@ def undo(ledger=None, run_cmd=None):
     """Put back what --apply and --fleet changed. Returns the lines to print, one per step."""
     ledger = ledger or UNDO
     run_cmd = run_cmd or run
-    rec = pc.read_json(ledger, {}) if os.path.exists(ledger) else {}
+    ledger_there = os.path.lexists(ledger)
+    rec = pc.read_json(ledger, {}) if ledger_there else {}
     rec = rec if isinstance(rec, dict) else {}
     out = ["Pit Stop setup --undo" + ("" if rec else " (no record of the first setup here: setup before 0.6.2 kept none; "
                                       "each step says what it could tell)")]
@@ -1493,7 +1494,7 @@ def undo(ledger=None, run_cmd=None):
     prior, found = None, bool(mk)
     if mk:
         prior = mk.get("entry")
-    elif isinstance(now_entry, dict) and now_entry.get("autoUpdate") is True:
+    elif isinstance(now_entry, dict) and now_entry.get("autoUpdate") is True and not ledger_there:   # G12.42 (row P63)
         for b in sorted(glob.glob(glob.escape(settings_path) + ".bak-pitstop-*"), reverse=True):
             old = pc.read_json(b, {})
             ent = (old.get("extraKnownMarketplaces") or {}).get(name) if isinstance(old, dict) and isinstance(
@@ -1510,6 +1511,9 @@ def undo(ledger=None, run_cmd=None):
     elif now_entry.get("autoUpdate") is not True:
         out.append(f"4. marketplace entry {name}: left as you set it since (autoUpdate "
                    f"{json_word(now_entry.get('autoUpdate', MISSING))}); setup wrote true")
+    elif not found and ledger_there:
+        # G12.42 (row P63): a record that does not hold a change to the entry means setup did not change it
+        out.append(f"4. marketplace entry {name}: no change to it in setup's record; left as it is (autoUpdate true)")
     elif not found:
         out.append(f"4. marketplace entry {name}: left ON: no record and no backup shows it before setup; "
                    f"to switch it off, set \"autoUpdate\": false on it in {home(settings_path)}")
