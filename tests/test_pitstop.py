@@ -2608,8 +2608,102 @@ def test_G2_28_no_fleet_tune_is_started_inside_a_systemd_service(tmp_path, monke
                        ("", None)):
         f = tmp_path / "cgroup"
         f.write_text(text)
-        assert real(str(f)) == want, text
+        assert real(str(f), own_run=lambda: False) == want, text
     assert real(str(tmp_path / "none")) is None      # could not be read (a Mac): the tune starts, as 0.6.1 does
+
+
+def test_G2_36_a_tune_cut_off_by_its_unit_is_said(tmp_path, monkeypatch):
+    """Row P103 (seen 2026-11-29 on a Linux desktop: the helper ran from a unit made by hand under another name; every
+    run started the fleet tune, the unit's end killed it before its stamp, and the next run picked the same folder:
+    about 2,660 starts in five days). The unit is told by what the process is in, whatever its name; a folder whose
+    started tune left no stamp waits a day; the needs-you list names it."""
+    rab, _ = _live(tmp_path, monkeypatch)
+    import pitstop_common as pc
+    U, f = "0::/user.slice/user-1000.slice/user@1000.service/app.slice/", tmp_path / "cgroup"
+    asked = []
+
+    def keeps(unit, user):
+        asked.append((unit, user))
+        return unit == "kind.service"
+    for text, own, want in ((U + "my-restarts.service\n", True, "my-restarts.service"),       # made by hand
+                            (U + "my-restarts.service\n", False, None),                       # a pane or a cron line in one
+                            (U + "kind.service\n", True, None),                               # KillMode leaves children
+                            (U + "pit-stop-restart.service\n", False, "pit-stop-restart.service"),
+                            ("0::/system.slice/mine.service\n", True, "mine.service"),
+                            (U + "run-u5.scope\n", True, None), ("", True, None)):
+        f.write_text(text)
+        assert rab.under_service(str(f), lambda o=own: o, keeps) == want, text
+    assert asked == [("my-restarts.service", True), ("kind.service", True), ("mine.service", False)]
+    # who started this run, from /proc alone: the parent of its session's leader
+    proc = tmp_path / "proc"
+
+    def ps(pid, name, ppid, sid):
+        (proc / str(pid)).mkdir(parents=True, exist_ok=True)
+        (proc / str(pid) / "stat").write_text(f"{pid} ({name}) S {ppid} 1 {sid} 0 -1 0")
+    ps(1000, "systemd", 1, 1000), ps(50, "python3", 1000, 50), ps(51, "python3", 50, 50)
+    ps(60, "tmux: server (x)", 1000, 60), ps(61, "bash", 60, 61), ps(62, "python3", 61, 61)
+    ps(70, "cron", 1, 70), ps(71, "sh", 70, 71)
+    assert [rab.units_own_run(str(proc), p) for p in (50, 51, 62, 71, 99)] == [True, True, False, False, False]
+    R = subprocess.CompletedProcess
+    for out, rc, want in (("process\n", 0, True), ("none\n", 0, True), ("control-group\n", 0, False), ("mixed\n", 0, False),
+                          ("", 0, False), ("process\n", 1, False)):
+        assert rab.unit_keeps_its_children("u.service", True, lambda c, **k: R(c, rc, out, "")) is want, (out, rc)
+    cmds = []
+    rab.unit_keeps_its_children("u.service", False, lambda c, **k: cmds.append(c) or R(c, 0, "", ""))
+    assert cmds == [["systemctl", "show", "u.service", "-p", "KillMode", "--value"]]
+    assert rab.unit_keeps_its_children("u.service", True, lambda c, **k: (_ for _ in ()).throw(OSError())) is False
+
+    # a started tune that left no stamp: its folder waits a day, the next one is reached
+    for n in ("a", "b"):
+        (tmp_path / n).mkdir()
+    a, b = str(tmp_path / "a"), str(tmp_path / "b")
+    sess = [{"name": "A", "cwd": a}, {"name": "B", "cwd": b}]
+    now, started = time.time(), []
+
+    class P:
+        pid = 999_999_999
+    monkeypatch.setattr(rab.subprocess, "Popen", lambda cmd, **kw: (started.append(cmd[-1]), P())[1])
+    monkeypatch.setattr(rab, "machine_busy", lambda: False)
+    monkeypatch.setattr(rab, "under_service", lambda: None)
+    assert rab.start_tune(sess, now) == a and rab.start_tune(sess, now + 120) == b
+    assert [rab.start_tune(sess, now + k * 120) for k in range(2, 20)] == [None] * 18 and started == [a, b]
+    assert rab.tunes_unfinished(now + 600) == [] and [x for x, _ in rab.tunes_unfinished(now + 7200)] == [a, b]
+    assert rab.start_tune(sess, now + 86400 + 1) == a and started == [a, b, a]           # a day later: tried again
+    os.makedirs(os.path.join(pc.STATE_DIR, "tuned"))
+    for x in (a, b):                                                                     # they finish: nothing to say
+        open(os.path.join(pc.STATE_DIR, "tuned", pc.project_key(x)), "w").write("1")
+        os.utime(os.path.join(pc.STATE_DIR, "tuned", pc.project_key(x)), (now + 86500,) * 2)
+    assert rab.tunes_unfinished(now + 90_000) == [] and rab.tune_starts() == {}
+    assert rab.start_tune(sess, now + 86500 + 86400) == a and list(rab.tune_starts()) == [pc.project_key(a)]
+    for junk in ("{", "[]", '{"k": 1, "j": {"at": "x", "folder": "y"}, "h": {"at": 5}}'):  # a record that cannot be read
+        open(rab.TUNE_STARTS, "w").write(junk)
+        assert rab.tune_starts() == {} and rab.tunes_unfinished(now) == [], junk
+
+    # the needs-you list, and the line when no folder was finished for a day
+    (tmp_path / "ny").mkdir()
+    pc, rab, ny = _needs(tmp_path / "ny", monkeypatch)
+    os.makedirs(os.path.join(rab.BASE, "state"), exist_ok=True)
+    json.dump({"k": {"folder": os.path.join(pc.HOME, "proj"), "at": now - 7200}}, open(rab.TUNE_STARTS, "w"))
+    d = ny.collect([], "2.1.322", now)
+    text = ny.render(d, now)
+    assert "A tune the helper started did not finish" in text and "- ~/proj: started 2 hours ago" in text
+    assert "Nothing needs you" not in text and "fleet tune has not finished" not in text
+    os.remove(rab.TUNE_STARTS)
+    one = dict(_s("A", now=now), cwd=a)
+    os.makedirs(os.path.join(pc.STATE_DIR, "tuned"), exist_ok=True)
+    st = pc.tune_stamp(a)
+    open(st, "w").write("1")
+    json.dump({"auto_tune": True}, open(pc.CONFIG, "w"))
+    for age_, want in ((3600, False), (86400 + 3600, False), (2 * 86400, True)):
+        os.utime(st, (now - age_,) * 2)
+        assert ("The fleet tune has not finished one folder for 48 hours." in ny.render(ny.collect([one], "2.1.322", now), now)) \
+            is want, age_
+    monkeypatch.setitem(rab.CFG, "fleet_tune", False)
+    assert "fleet tune" not in ny.render(ny.collect([one], "2.1.322", now), now)
+    monkeypatch.setitem(rab.CFG, "fleet_tune", True)
+    json.dump({}, open(pc.CONFIG, "w"))
+    assert "fleet tune" not in ny.render(ny.collect([one], "2.1.322", now), now)
+
 
 def test_G2_23_fleet_tune_runs_only_when_tuning_is_on(tmp_path, monkeypatch):
     rab, _ = _live(tmp_path, monkeypatch)

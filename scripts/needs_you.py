@@ -159,6 +159,7 @@ def collect(sessions, newest, now, panes=None, machine=None, machine_behind_s=No
             "machine": machine if machine_behind_s is not None and machine_behind_s >= STUCK_AFTER else None,
             "machine_said": machine_said(machine), "machine_two": len((machine or {}).get("running") or []) > 1,
             "machine_behind_s": machine_behind_s, "open": open_ or [], "helper_stop": rab.CFG_STOP,
+            "tunes": rab.tunes_unfinished(now), "tunes_still": rab.tunes_stand_still(sessions, now),
             "trust": [(n, c, max(0, now - t)) for n, c, t in rab.trust_waits()]}
 
 
@@ -191,6 +192,12 @@ def render(d, now):
         out += ["", f"{rab_trust_said()[0].upper()}{rab_trust_said()[1:]} (the helper sends no key there; open each "
                     f"session and answer the question yourself):"]
         out += [f"- {n}" + (f" ({c})" if c else "") + f": {hours(a)}" for n, c, a in d["trust"]]
+    if d.get("tunes_still") is not None:
+        out.append(f"The fleet tune has not finished one folder for {hours(d['tunes_still'])}.")
+    if d.get("tunes"):
+        out += ["", "A tune the helper started did not finish (it left no line and no stamp; it is not started again for "
+                    "a day. Folders are still tuned when a session there starts or ends a turn):"]
+        out += [f"- {f.replace(pc.HOME, '~')}: started {hours(a)} ago" for f, a in d["tunes"]]
     if d.get("helper_stop"):
         out += ["", "The restart helper is stopped:", f"- {d['helper_stop']}"]
     if d.get("machine"):
@@ -237,7 +244,7 @@ def render(d, now):
         out += ["", "Can be written by another account, by the permission bits (access lists are not read; until it is closed, "
                     "this is said here each time):"] + d["open"]
     if not (d["waiting"] or d["stuck"] or d.get("machine") or d.get("open") or d.get("helper_stop") or d.get("by_hand")
-            or d.get("trust") or d.get("machine_two")):
+            or d.get("trust") or d.get("machine_two") or d.get("tunes")):
         out += ["", "Nothing needs you."]
     return "\n".join(out) + "\n"
 

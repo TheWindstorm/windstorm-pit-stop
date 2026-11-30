@@ -1576,10 +1576,11 @@ def tune_every():
     return pc.tune_every()
 
 
-def tune_due(sessions, now, cfg, tuned_dir=None, week=None):
+def tune_due(sessions, now, cfg, tuned_dir=None, week=None, starts=None):
     """The folder whose tune is due (WEEK: seconds between tunes, default
     tune_every()), or None: among the running sessions
-    the helper may touch, the folder tuned longest ago (never tuned first).
+    the helper may touch, the folder tuned longest ago (never tuned first). A
+    folder whose last started tune left no stamp waits a day (STARTS, G2.36).
     Pure but for the stats of the stamp files autotune.py leaves."""
     tuned_dir = tuned_dir or os.path.join(pc.STATE_DIR, "tuned")
     week = tune_every() - 600 if week is None else week
@@ -1592,6 +1593,9 @@ def tune_due(sessions, now, cfg, tuned_dir=None, week=None):
             continue
         folder = os.path.abspath(cwd)
         if not pc.tune_wanted(folder):          # config.json "tune_folders": a test group only
+            continue
+        begun = (tune_starts() if starts is None else starts).get(pc.project_key(folder))
+        if begun and 0 <= now - begun["at"] < 86400:
             continue
         try:
             at = os.path.getmtime(os.path.join(tuned_dir, pc.project_key(folder)))
@@ -1613,18 +1617,97 @@ def machine_busy():
 OWN_UNIT = "pit-stop-restart.service"      # the one unit /pit-stop setup --fleet installs (setup.py install_timer)
 
 
-def under_service(cgroup="/proc/self/cgroup"):
-    """OWN_UNIT when systemd runs THIS helper as that unit's own run: a line of the process's own cgroup file (one
-    "0::/path" line, or the older layout's several "N:name:/path" lines) whose path ends in /OWN_UNIT. Any other unit
-    (cron.service, a tmux server's own service, a unit of the person's) or a file that could not be read: None, and
-    the tune starts as 0.6.1 does. Seen 2026-11-24 (systemd 255): a Type=oneshot unit ends what its main process
-    started, even in a new session, when that process exits (G2.28); not known of other units."""
+def units_own_run(proc="/proc", pid=None):
+    """True when systemd itself started this run: the leader of its session is a child of systemd. A crontab line's
+    leader is cron's child and a tmux pane's is tmux's, so a helper there is not its unit's own run. Not read: False."""
+    try:
+        def stat(p):
+            with open(os.path.join(proc, str(p), "stat")) as f:
+                text = f.read()
+            return text[text.index("(") + 1:text.rindex(")")], text[text.rindex(")") + 2:].split()
+        leader = stat(os.getpid() if pid is None else pid)[1][3]      # session id
+        return stat(stat(leader)[1][1])[0] == "systemd"               # the name of the leader's parent
+    except (OSError, ValueError, IndexError):
+        return False
+
+
+def unit_keeps_its_children(unit, user, run=None):
+    """True only when systemd says this unit's KillMode leaves what it started alone; not told: False."""
+    try:
+        r = (run or subprocess.run)(["systemctl", *(["--user"] if user else []), "show", unit, "-p", "KillMode", "--value"],
+                                    capture_output=True, text=True, timeout=10, stdin=subprocess.DEVNULL)
+        return r.returncode == 0 and (r.stdout or "").strip() in ("process", "none")
+    except (OSError, subprocess.SubprocessError):
+        return False
+
+
+def under_service(cgroup="/proc/self/cgroup", own_run=None, keeps=None):
+    """The systemd service this run is, whatever its name, when that service ends what the run starts; else None.
+    Read from the process's own cgroup file (one "0::/path" line, or the older layout's several "N:name:/path" lines).
+    Seen 2026-11-24 (systemd 255): a Type=oneshot unit ends what its main process started, even in a new session, when
+    that process exits (G2.28). Seen 2026-11-29: the same in a unit made by hand under another name (G2.36, row P103:
+    about 2,660 tunes started and cut off in five days). OWN_UNIT by its name alone; any other only when this is the
+    unit's own run (not a crontab line or a tmux pane inside one) and its KillMode does not leave children alone. A
+    file that could not be read (a Mac): None, and the tune starts as 0.6.1 does."""
     try:
         with open(cgroup) as f:
-            lines = f.read().strip().splitlines()
+            paths = [l.rsplit(":", 1)[-1].rstrip("/") for l in f.read().strip().splitlines()]
     except OSError:
         return None
-    return OWN_UNIT if any(l.rsplit(":", 1)[-1].rstrip("/").endswith("/" + OWN_UNIT) for l in lines) else None
+    if any(p.endswith("/" + OWN_UNIT) for p in paths):
+        return OWN_UNIT
+    path = next((p for p in paths if p.endswith(".service")), None)
+    if not path or not (own_run or units_own_run)():
+        return None
+    unit = os.path.basename(path)
+    return None if (keeps or unit_keeps_its_children)(unit, "/user@" in path) else unit
+
+
+TUNE_STARTS = os.path.join(BASE, "state", "tune-starts.json")
+TUNE_GRACE = 900       # seconds a started tune may take before it is said not to have finished
+
+
+def tune_starts():
+    """{folder key: {"folder", "at"}} for each tune this helper started that left no stamp since (G2.36)."""
+    d = pc.read_json(TUNE_STARTS, {})
+    out = {}
+    for k, v in (d.items() if isinstance(d, dict) else ()):
+        if not isinstance(v, dict) or not isinstance(v.get("at"), (int, float)) or isinstance(v["at"], bool) \
+                or not isinstance(v.get("folder"), str):
+            continue
+        try:
+            if os.path.getmtime(os.path.join(pc.STATE_DIR, "tuned", k)) >= v["at"] - 5:
+                continue                       # it got as far as its stamp
+        except OSError:
+            pass
+        out[k] = v
+    return out
+
+
+def tunes_unfinished(now):
+    """[(folder, seconds since)] for the tunes the helper started, longer than TUNE_GRACE and less than a week ago,
+    that left no stamp (G2.36)."""
+    return sorted((v["folder"], now - v["at"]) for v in tune_starts().values()
+                  if TUNE_GRACE <= now - v["at"] < 7 * 86400)
+
+
+def tunes_stand_still(sessions, now):
+    """Seconds since the newest tune of any running session's folder, when tuning is on and that is over a day (and
+    two hours of slack) ago, or None (G2.36)."""
+    if pc.config().get("auto_tune") is not True or not CFG.get("fleet_tune", True):
+        return None
+    ages, seen = [], set()
+    for s in sessions:
+        cwd = s.get("cwd")
+        if cwd and s.get("name") and allowed(s["name"], cwd, CFG) and os.path.isdir(cwd) and pc.tune_wanted(cwd):
+            f = pc.tune_stamp(os.path.abspath(cwd))
+            if f not in seen:
+                seen.add(f)
+                try:
+                    ages.append(now - os.path.getmtime(f))
+                except OSError:
+                    pass
+    return min(ages) if ages and min(ages) >= tune_every() + 7200 else None
 
 
 def start_tune(sessions, now):
@@ -1668,6 +1751,7 @@ def start_tune(sessions, now):
                          stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True)
     with open(runf, "w") as f:
         f.write(str(p.pid))
+    pc.write_json_atomic(TUNE_STARTS, dict(tune_starts(), **{pc.project_key(folder): {"folder": folder, "at": now}}), 0o600)
     log(f"tune started for {folder.replace(pc.HOME, '~')} (in the background; result in autotune.log)")
     return folder
 
