@@ -1884,7 +1884,8 @@ def main():
                                           else self_update(a.apply, ledger=UNDO if a.apply else None)))
 
     print("Write access for other accounts (an earlier setup under an open umask):")
-    for line in close_open(a.apply):
+    closed = close_open(a.apply)
+    for line in closed:
         print(line)
 
     if not a.fleet:
@@ -1924,7 +1925,12 @@ def main():
         keep_record(BIN)
     rj = os.path.join(pc.STATE_DIR, "restart.json")
     if os.path.exists(rj):
-        print(f"5. {rj}: exists, " + ("left as it is but for one key:" if a.claude_updates else "left exactly as it is"))
+        # G12.34 (row P47): the step above may have changed this file's mode, so it is not "exactly as it is"
+        bent = any(x.startswith((f"   closed {rj.replace(pc.HOME, '~', 1)}: ", f"   would close {rj.replace(pc.HOME, '~', 1)}: "))
+                   for x in closed)
+        kept = f"its settings kept (only its mode {'was' if a.apply else 'would be'} changed, above)"
+        print(f"5. {rj}: exists, " + ("left as it is but for one key" + (f"; {kept}" if bent else "") + ":" if a.claude_updates
+                                      else kept if bent else "left exactly as it is"))
         if a.claude_updates:
             print(switch_updates_on(a.apply))
         mine, _ = restart_settings()

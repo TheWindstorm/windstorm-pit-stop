@@ -4340,6 +4340,28 @@ def test_G12_45_undos_lines_say_what_its_record_holds(tmp_path, monkeypatch, cap
         _setup_out(h, monkeypatch, capsys, "--apply", "--no-tune-now", "--no-self-update")
 
 
+def test_G12_34_setup_does_not_say_left_as_it_is_after_closing_a_mode(tmp_path, monkeypatch, capsys):
+    """Row P47 (seen 2026-11-25 on a stock guest): setup closed restart.json's mode 664 to 644 and, lines later, said
+    the file was left exactly as it is. The plan and the apply both say its settings were kept and its mode was not."""
+    h = _undo_home(tmp_path, monkeypatch)
+    rj = h["st"] / "restart.json"
+    rj.write_text('{"tmux_socket": null}')
+    quiet = ("--fleet", "--no-auto-tune", "--no-tune-now", "--no-self-update")
+    monkeypatch.setattr(h["su"], "open_scan", lambda home=None: {"mine": [(str(rj), 0o664)] if os.stat(rj).st_mode & 0o020
+                                                                 else [], "other": [], "unread": []})
+    monkeypatch.setattr(h["su"], "open_lines", lambda scan, first=(): [])
+    os.chmod(rj, 0o664)
+    for mode in ((), ("--apply",)):
+        out = _setup_out(h, monkeypatch, capsys, *quiet, *mode)
+        five = next(x for x in out.splitlines() if x.startswith(f"5. {rj}"))
+        assert f"{'closed' if mode else 'would close'} {str(rj).replace(h['pc'].HOME, '~')}: 664 -> 644" in out
+        assert five == (f"5. {rj}: exists, its settings kept (only its mode {'was' if mode else 'would be'} changed, above)")
+        assert rj.read_text() == '{"tmux_socket": null}'
+    assert os.stat(rj).st_mode & 0o777 == 0o644
+    out = _setup_out(h, monkeypatch, capsys, *quiet, "--apply")                          # nothing closed: as before
+    assert f"5. {rj}: exists, left exactly as it is" in out
+
+
 # ---- 0.6.0: Claude Code updated by Pit Stop, whatever installed it ----
 
 def test_G6_2_classify_version_manager_shims():
