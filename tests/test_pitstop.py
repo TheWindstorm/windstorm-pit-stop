@@ -3914,6 +3914,82 @@ def test_G6_22_setup_names_the_update_switch(tmp_path, monkeypatch, capsys):
     assert not rj.exists()
 
 
+def test_G12_55_one_session_left_out_by_the_persons_word(tmp_path, monkeypatch, capsys):
+    """Row P97: a person leaves one session out of the restarts with one command, and takes it back the same way."""
+    h = _undo_home(tmp_path, monkeypatch)
+    su, pc, st = h["su"], h["pc"], h["st"]
+    rj, live = st / "restart.json", []
+    monkeypatch.setattr(pc, "live_sessions", lambda *a, **k: (live, "registry"))
+
+    def go(*words):
+        monkeypatch.setattr(sys, "argv", ["setup.py", *words])
+        capsys.readouterr()
+        code = su.main()
+        return code, capsys.readouterr().out
+    # no restart.json: fleet mode restarts nothing, and none is made
+    code, out = go("--leave-out", "Lane One")
+    assert code == 0 and "nothing changed: there is no restart.json" in out and not rj.exists()
+    base = {"tmux_socket": "lanes", "allow_names": [], "deny_names": ["Other"], "x": {"y": 1}}
+    rj.write_text(json.dumps(base))
+    os.chmod(rj, 0o640)
+    live.append({"name": "Lane One", "cwd": "/work"})
+    code, out = go("--leave-out", "Lane One")
+    assert code == 0 and "Lane One added to deny_names" in out and "no running session" not in out and "another rule" not in out
+    assert json.loads(rj.read_text()) == dict(base, deny_names=["Other", "Lane One"])
+    assert os.stat(rj).st_mode & 0o777 == 0o640 and len(list(st.glob("restart.json.bak-pitstop-*"))) == 1
+    assert not (st / "setup-undo.json").exists() and not (st / "config.json.bak").exists()       # nothing else is run
+    import restart_at_break as rab
+    assert rab.allowed("Lane One", "/work", dict(rab._DEFAULTS, **json.loads(rj.read_text()))) is False
+    before = rj.read_bytes()
+    code, out = go("--leave-out", "Lane One")
+    assert code == 0 and "already on deny_names: nothing changed" in out and rj.read_bytes() == before
+    code, out = go("--leave-in", "Lane One")
+    assert code == 0 and "taken off" in out and "another rule" not in out and json.loads(rj.read_text()) == base
+    code, out = go("--leave-in", "Lane One")
+    assert code == 0 and "is not on deny_names: nothing changed" in out and json.loads(rj.read_text()) == base
+    # a name no session has, two of one name, another rule that still leaves it out
+    assert "no running session has this name now" in go("--leave-out", "Nobody")[1]
+    live.append({"name": "Lane One", "cwd": "/work2"})
+    assert "2 running sessions have this name" in go("--leave-out", "Lane One")[1]
+    for rule in ({"allow_names": ["Z"]}, {"deny_name_globs": ["Lane*"]}, {"deny_paths": ["/work2"]}):
+        rj.write_text(json.dumps(dict(base, deny_names=["Lane One"], **rule)))
+        assert "another rule in restart.json still leaves it out" in go("--leave-in", "Lane One")[1], rule
+        assert json.loads(rj.read_text()) == dict(base, deny_names=[], **rule)
+    rj.write_text(json.dumps({"tmux_socket": None}))                      # no list yet
+    go("--leave-out", "A")
+    assert json.loads(rj.read_text()) == {"tmux_socket": None, "deny_names": ["A"]}
+    # a file that cannot be read, or a list that is not one, is never rewritten
+    for junk in ("{", "", "[1]", '{"deny_names": "A"}', '{"deny_names": [1]}'):
+        rj.write_text(junk)
+        for w in ("--leave-out", "--leave-in"):
+            code, out = go(w, "Lane One")
+            assert code == 1 and "nothing changed" in out and rj.read_text() == junk, junk
+    # no NAME: the session this runs in, by its own processes; unnamed or none: nothing changed
+    rj.write_text(json.dumps(base))
+    parents = {os.getpid(): 41, 41: 42, 42: 1}
+    monkeypatch.setattr(su, "run", lambda c, *a, **k: subprocess.CompletedProcess(c, 0, f" {parents[int(c[-1])]}\n", "")
+                        if c[0] == "ps" else None)
+    rows = {"s": {"pid": 42, "name": "Lane Two"}, "bad": {"pid": "x"}}
+    monkeypatch.setattr(pc, "registry_sessions", lambda: rows)
+    assert "Lane Two added" in go("--leave-out")[1] and json.loads(rj.read_text())["deny_names"] == ["Other", "Lane Two"]
+    assert "Lane Two taken off" in go("--leave-in")[1]
+    rows["s"]["name"] = " "
+    code, out = go("--leave-out")
+    assert code == 1 and "has no name" in out and json.loads(rj.read_text()) == base
+    rows.clear()
+    code, out = go("--leave-out")
+    assert code == 1 and "does not run inside a session" in out and json.loads(rj.read_text()) == base
+    with pytest.raises(SystemExit):
+        go("--leave-out", "A", "--leave-in", "B")
+    # only the person's command: no hook and no helper run knows the words
+    for f in [os.path.join(ROOT, "hooks", x) for x in os.listdir(os.path.join(ROOT, "hooks"))] + [
+            os.path.join(ROOT, "scripts", x) for x in ("restart_at_break.py", "needs_you.py", "autotune.py", "launcher.py")]:
+        if os.path.isfile(f):
+            with open(f) as fh:
+                t = fh.read()
+            assert "leave_out" not in t and "leave-out" not in t and ".leave(" not in t, f
+
+
 def test_G12_7_setup_undo_puts_back_what_apply_changed(tmp_path, monkeypatch, capsys):
     """Seen 2026-11-22: after claude plugin uninstall, autoUpdate true, config.json and checkup/ stayed.
     setup --undo puts back what --apply and --fleet changed, step by step, and names what it leaves."""

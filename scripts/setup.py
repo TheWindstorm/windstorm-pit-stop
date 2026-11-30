@@ -6,6 +6,10 @@
   setup.py --fleet [--apply]  also set up fleet mode (tmux): the launcher and
                               a timer that runs the pit stop every few minutes
   setup.py --undo             put back what --apply and --fleet changed (below)
+  setup.py --leave-out [NAME] leave one session out of fleet mode's restarts
+                              (its name goes on deny_names in restart.json, backed
+                              up first); no NAME: the session this runs in
+  setup.py --leave-in [NAME]  take it back the same way
 Options:
   --no-auto-tune              leave tuning off
   --plugin-updates pit-stop|all|off
@@ -1190,6 +1194,69 @@ def edit_restart(change):
     return None
 
 
+def this_session_name():
+    """The name of the session this command runs in: the registry row of one of this process's parents. (name, None)
+    or (None, why)."""
+    rows = {}
+    for r in pc.registry_sessions().values():
+        try:
+            rows[int(r["pid"])] = r
+        except (KeyError, TypeError, ValueError):
+            continue
+    pid = os.getpid()
+    for _ in range(40):
+        r = run(["ps", "-o", "ppid=", "-p", str(pid)], 10)
+        try:
+            pid = int((r.stdout or "").strip()) if r else 0
+        except ValueError:
+            pid = 0
+        if pid <= 1:
+            break
+        if pid in rows:
+            name = str(rows[pid].get("name") or "").strip()
+            return (name, None) if name else (None, "this session has no name (give it one with /rename)")
+    return None, "this does not run inside a session (give the session's name)"
+
+
+def leave(name, out):
+    """G12.55 (row P97): the person's word to leave one session out of the helper's restarts (OUT), or to take it back:
+    (exit code, lines). One change, on deny_names in restart.json, after a backup; nothing when it is already so; a
+    file that cannot be read is never rewritten. No hook and no run of the helper calls this."""
+    word = "--leave-out" if out else "--leave-in"
+    if not name:
+        name, why = this_session_name()
+        if not name:
+            return 1, [f"{word}: nothing changed: {why}"]
+    shown = one_line(name)[0]
+    d, why = restart_settings()
+    if d is None and why is None:
+        return 0, [f"{word}: nothing changed: there is no restart.json, so fleet mode is not set up and restarts no session "
+                   f"(after /pit-stop setup --fleet, run this again)"]
+    deny = d.get("deny_names", []) if d is not None else None
+    if why or not isinstance(deny, list) or not all(isinstance(x, str) for x in deny):
+        return 1, [f"{word}: nothing changed: restart.json: {why or 'its deny_names is not a list of names'}"]
+    lines = []
+    if (name in deny) == out:
+        lines.append(f"{shown} is {'already' if out else 'not'} on deny_names: nothing changed")
+    else:
+        why = edit_restart(lambda x: x.update(deny_names=deny + [name] if out else [n for n in deny if n != name]))
+        if why:
+            return 1, [f"{word}: nothing changed: restart.json: {why}"]
+        lines.append(f"{shown} {'added to' if out else 'taken off'} deny_names in restart.json (backed up first): the fleet "
+                     f"helper {'does not restart it, from its next run' if out else 'may restart it again'}")
+    live = [s for s in pc.live_sessions(use_cli=False)[0] if s.get("name") == name]
+    if not live:
+        lines.append("no running session has this name now")
+    if out and len(live) > 1:
+        lines.append(f"{len(live)} running sessions have this name: all of them are left out")
+    import restart_at_break as rab
+    now, _ = restart_settings()
+    cfg = dict(rab._DEFAULTS, **(now or {}))
+    if not out and any(not rab.allowed(name, s.get("cwd") or "", cfg) for s in live or [{}]):
+        lines.append("another rule in restart.json still leaves it out (allow_names, deny_name_globs or deny_paths)")
+    return 0, lines
+
+
 def update_switch_lines(mach, asked):
     """G6.22 (row P99): on a mise or Homebrew install, that Claude Code cannot update it by itself, and the one switch
     that lets the fleet helper do it. Nothing is switched on unasked (ASKED: --claude-updates auto was given)."""
@@ -1704,11 +1771,18 @@ def main():
     ap.add_argument("--days", type=int, default=14)
     ap.add_argument("--budget", choices=op.BUDGETS)
     ap.add_argument("--plugin-updates", choices=("pit-stop", "all", "off"), default="pit-stop")
+    one = ap.add_mutually_exclusive_group()
+    one.add_argument("--leave-out", nargs="?", const="", metavar="NAME", help="leave one session out of fleet mode's restarts")
+    one.add_argument("--leave-in", nargs="?", const="", metavar="NAME", help="take it back")
     ap.add_argument("--claude-updates", choices=("auto",),
                     help="fleet mode: let the helper run Claude Code's update at a quiet time")
     ap.add_argument("--crontab-has-no-pit-stop-line", action="store_true",
                     help="you ran crontab -l and it shows no Pit Stop line: fleet setup may make its timer")
     a = ap.parse_args()
+    if a.leave_out is not None or a.leave_in is not None:
+        code, lines = leave((a.leave_out if a.leave_out is not None else a.leave_in).strip(), a.leave_out is not None)
+        print("\n".join(lines))
+        return code
     if a.undo:
         for line in undo():
             print(line)
