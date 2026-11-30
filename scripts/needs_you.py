@@ -205,7 +205,7 @@ def render(d, now):
         out += ["", f"This machine's Claude Code is behind the newest release (for {hours(d['machine_behind_s'])}):"]
         out += [f"- {x}" for x in im.describe(d["machine"], now)]
     elif d.get("machine_said"):
-        out += ["", "Which Claude Code this machine's sessions run:"]
+        out += ["", "This machine's Claude Code:"]
         out += [f"- {x}" for x in d["machine_said"]]
     if d["waiting"]:
         out += ["", "Waiting for you (a question or permission prompt on screen):"]
@@ -275,11 +275,12 @@ def headline(d):
 
 
 def machine_said(m):
-    """G6.19: what to say about which Claude Code sessions run: two installs running, another one here, or not told."""
+    """G6.19, G6.21: what to say about which Claude Code sessions run: two installs running, another one here, or not
+    told; and whether a failed update attempt on record is stale or real."""
     import install_method as im
     if not m:
         return []
-    return im.describe(m)[:1] + im.disagreement(m) if m.get("told") is False else im.disagreement(m)
+    return (im.describe(m)[:1] if m.get("told") is False else []) + im.disagreement(m) + im.mark_lines(m)
 
 
 def machine_now(now, write):

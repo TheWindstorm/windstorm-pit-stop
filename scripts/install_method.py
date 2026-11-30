@@ -520,7 +520,7 @@ def machine(folder=None, now=None, fetch=None, path_env=None, run=None, allowed=
             "released": released, "released_seen": seen, "behind": behind, "pin": list(pin), "who": who,
             "update": cmd, "updater": updater_state(method), "restart_ok": restart_ok, "admin": admin,
             "key": list(d["key"] or []), "source": d["source"], "told": d["source"] is not None, "why": d["why"],
-            "blocked": d["blocked"], "running": [[list(k), r, n] for k, r, n in d["running"]],
+            "mark": list(update_mark()), "blocked": d["blocked"], "running": [[list(k), r, n] for k, r, n in d["running"]],
             "others": [[p, r, list(k)] for p, r, k in d["others"]]}
 
 
@@ -659,7 +659,7 @@ def describe(m, now=None, paths=True):
                f"{name or 'its package manager'} updates it, not Claude Code")
         out.append(f"BEHIND: {why}" + (f"; Pit Stop has known of {m['released']} for {hours(age)}" if age and age >= 3600 else "")
                    + (f". To move it: {mover(m, paths)}" if m["update"] else ""))
-    return out
+    return out + mark_lines(m, now, paths)
 
 
 TAKES_AWAY = "Claude Code's own update of an npm copy can remove the native install's claude command"
@@ -698,6 +698,60 @@ def disagreement(m, paths=True):
                       else "; whether a session runs it is not known" if m.get("told") is False or m.get("blocked")
                       else "; it is not the one setup found in your own session" if m.get("source") == "setup" else ""))
     return out
+
+
+MARK_SAYS = {"native": "native", "npm-global": "npm", "npm-local": "npm"}      # its updaters, in its own words
+
+
+def update_mark(path=None):
+    """G6.21 (row P98): Claude Code's own record of its last update attempt, read and never changed: ("none", None) when
+    it has none, ("success", None), ("failed", {"at", "by", "to", "code"}) or ("unread", why). Its form is Claude
+    Code's (read from 2.1.333: timestamp, path, outcome success or failed, version_to, error_code); any other form is
+    "unread", never a success."""
+    path = path or os.path.join(pc.CLAUDE_DIR, ".last-update-result.json")
+    try:
+        with open(path) as f:
+            d = json.load(f)
+    except FileNotFoundError:
+        return "none", None
+    except Exception as e:
+        return "unread", f"it could not be read ({type(e).__name__})"
+    if not isinstance(d, dict) or d.get("outcome") not in ("success", "failed"):
+        return "unread", "it has a form this Pit Stop does not know"
+    if d["outcome"] == "success":
+        return "success", None
+    at = None
+    try:
+        import calendar
+        at = calendar.timegm(time.strptime(str(d.get("timestamp"))[:19], "%Y-%m-%dT%H:%M:%S"))
+    except ValueError:
+        pass
+    to, code = str(d.get("version_to") or ""), str(d.get("error_code") or "")
+    return "failed", {"at": at, "by": MARK_SAYS.get(d.get("path") if isinstance(d.get("path"), str) else ""),
+                      "to": to if VER.fullmatch(to) else None,
+                      "code": code if re.fullmatch(r"[A-Za-z0-9_.-]{1,60}", code) else None}
+
+
+def mark_lines(m, now=None, paths=True):
+    """The line about a failed update attempt on record: stale, real with the one step, or not told (G6.21)."""
+    said, d = m.get("mark") or ("none", None)
+    if said == "unread":
+        return [f"Claude Code's record of its last update attempt: {d}, so whether one failed is not known"]
+    if said != "failed":
+        return []
+    now = time.time() if now is None else now
+    parts = [hours(now - d["at"]) + " ago" if d["at"] and now >= d["at"] else "", f"by its {d['by']} updater" if d["by"] else "",
+             f"to {d['to']}" if d["to"] else "", d["code"] or ""]
+    parts = ", ".join(x for x in parts if x)
+    out = "Claude Code's record says its last update attempt failed" + (f" ({parts})" if parts else "")
+    if m.get("told") is False or not m.get("installed"):
+        return [out + ". Whether it matters could not be told: which Claude Code your sessions run is not known"]
+    if not m.get("released"):
+        return [out + ". Whether it matters could not be told: the newest release is not known here"]
+    if m.get("behind"):
+        return [out + ". It is REAL: the Claude Code here is behind the newest release"
+                + (f". To move it: {mover(m, paths)}" if m.get("update") else "")]
+    return [out + ". It is stale: the Claude Code here is on the newest version. Nothing to do"]
 
 
 def hours(sec):

@@ -3455,7 +3455,7 @@ def test_G6_19_the_claude_named_is_the_one_sessions_run(tmp_path, monkeypatch):
         m2 = im.machine(**rel)
         assert m2["method"] == "npm" and m2["restart_ok"] is True
         text = ny.render(ny.collect([], "2.1.332", now, machine=m2), now)
-        assert "Which Claude Code this machine's sessions run:" in text and "- Sessions here run more than one" in text
+        assert "This machine's Claude Code:" in text and "- Sessions here run more than one" in text
         assert "Nothing needs you" not in text
         # only the npm copy running, with the native install beside it: never updated by Pit Stop (Claude Code's own
         # npm update can remove the native claude command), and the advice says so; with no native one it is updated
@@ -3570,6 +3570,61 @@ def test_G6_19_what_setup_keeps_is_used_only_where_no_session_runs(tmp_path, mon
     monkeypatch.setattr(su, "already_scheduled", lambda: [])
     out = "\n".join(su.undo(ledger=str(tmp_path / "none.json"), run_cmd=lambda *a, **k: None))
     assert "claude-path.json" in out and not os.path.exists(note)
+
+
+def test_G6_21_claude_codes_stored_update_failure_is_read(tmp_path, monkeypatch):
+    """Row P98 (seen on a Linux desktop: Claude Code's doctor said its last update attempt failed, two days earlier,
+    while the install the sessions run was on the newest version; nobody could tell a stale failure from a real one)."""
+    import install_method as im
+    import pitstop_common as pc
+    monkeypatch.setattr(pc, "CLAUDE_DIR", str(tmp_path))
+    f, now = tmp_path / ".last-update-result.json", 1_796_000_000
+    when = time.strftime("%Y-%m-%dT%H:%M:%S.169Z", time.gmtime(now - 2 * 86400 - 60))
+    fail = {"timestamp": when, "path": "native", "outcome": "failed", "status": "install_failed", "version_from": "2.1.332",
+            "version_to": "2.1.333", "error_code": "ENOSPC"}
+    assert im.update_mark() == ("none", None)
+    f.write_text(json.dumps(dict(fail, outcome="success")))
+    assert im.update_mark() == ("success", None)
+    f.write_text(json.dumps(fail))
+    before = (f.read_bytes(), os.stat(f).st_mtime_ns)
+    assert im.update_mark() == ("failed", {"at": now - 2 * 86400 - 60, "by": "native", "to": "2.1.333", "code": "ENOSPC"})
+
+    def said(**kw):
+        return "\n".join(im.describe(_mach(mark=list(im.update_mark()), update="claude update", **kw), now))
+    t = said(behind=False, installed="2.1.326")
+    assert "last update attempt failed (48 hours ago, by its native updater, to 2.1.333, ENOSPC)" in t, t
+    assert "It is stale: the Claude Code here is on the newest version. Nothing to do" in t and "REAL" not in t
+    t = said()
+    assert "It is REAL: the Claude Code here is behind the newest release. To move it: claude update" in t and "stale" not in t
+    t = said(behind=False, released=None)
+    assert "the newest release is not known here" in t and "stale" not in t and "REAL" not in t
+    t = said(behind=False, told=False, why="x", installed=None)
+    assert "which Claude Code your sessions run is not known" in t and "stale" not in t and "REAL" not in t
+    for kw, want in (({"path": "npm-global"}, "by its npm updater"), ({"path": ["x"]}, "failed (48 hours ago, to"),
+                     ({"timestamp": "soon"}, "failed (by its native"), ({"timestamp": None}, "failed (by its native"),
+                     ({"error_code": "a\nb <x>"}, "to 2.1.333)"), ({"version_to": None}, "updater, ENOSPC)"),
+                     ({"version_to": "9; rm"}, "updater, ENOSPC)")):
+        f.write_text(json.dumps(dict(fail, **kw)))
+        assert want in said(behind=False), kw
+    f.write_text(json.dumps({"outcome": "failed"}))
+    assert "last update attempt failed. It is stale" in said(behind=False)
+    for junk, want in (("{", "could not be read (JSONDecodeError)"), ("[]", "a form this Pit Stop does not know"),
+                       ('{"outcome": "weird"}', "a form this Pit Stop does not know"), ("", "could not be read")):
+        f.write_text(junk)
+        t = said(behind=False)
+        assert want in t and "whether one failed is not known" in t and "stale" not in t, junk
+    f.unlink()
+    assert "update attempt" not in said(behind=False)
+    # the needs-you list says a stale one as something to know, never as something that needs a person
+    f.write_text(json.dumps(fail))
+    ny = __import__("needs_you")
+    monkeypatch.setattr(ny, "time", time)
+    m = _mach(mark=list(im.update_mark()), behind=False, installed="2.1.326")
+    assert len(ny.machine_said(m)) == 1 and "stale" in ny.machine_said(m)[0]
+    assert (f.read_bytes(), os.stat(f).st_mtime_ns)[0] == before[0]
+    # machine() itself carries it
+    monkeypatch.setattr(pc, "SESSIONS", str(tmp_path / "none"))
+    assert im.machine(now=1000, allowed=False, write=False)["mark"][0] == "failed"
 
 
 def test_G6_5_channel_follows_the_cask_name_or_the_settings(tmp_path):
