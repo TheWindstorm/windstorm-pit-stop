@@ -53,6 +53,10 @@ def _rab():
     return rab
 
 
+def rab_trust_said():
+    return _rab().TRUST_SAID
+
+
 def hours(sec):
     return f"{sec / 3600:.0f} hours" if sec < 72 * 3600 else f"{sec / 86400:.0f} days"
 
@@ -149,12 +153,17 @@ def collect(sessions, newest, now, panes=None, machine=None, machine_behind_s=No
     return {"newest": newest, "total": len(sessions), "on_newest": on_newest, "waiting": waiting, "stuck": stuck,
             "behind_new": behind_new, "by_hand": by_hand, "unloaded": unloaded, "nohook": nohook, "off_reasons": off_reasons(cfg), "reload_on": bool(cfg.get("reload_plugins")),
             "machine": machine if machine_behind_s is not None and machine_behind_s >= STUCK_AFTER else None,
-            "machine_behind_s": machine_behind_s, "open": open_ or [], "helper_stop": rab.CFG_STOP}
+            "machine_behind_s": machine_behind_s, "open": open_ or [], "helper_stop": rab.CFG_STOP,
+            "trust": [(n, c, max(0, now - t)) for n, c, t in rab.trust_waits()]}
 
 
 def render(d, now):
     out = [f"# Pit Stop: what needs you ({time.strftime('%a %Y-%m-%d %H:%M %Z', time.localtime(now))})", ""]
     out.append(f"{d['on_newest']} of {d['total']} sessions are on the newest Claude Code ({d['newest'] or 'not found'}).")
+    if d.get("trust"):   # G4.51 (row P101): first, before everything else
+        out += ["", f"{rab_trust_said()[0].upper()}{rab_trust_said()[1:]} (the helper sends no key there; open each "
+                    f"session and answer the question yourself):"]
+        out += [f"- {n}" + (f" ({c})" if c else "") + f": {hours(a)}" for n, c, a in d["trust"]]
     if d.get("helper_stop"):
         out += ["", "The restart helper is stopped:", f"- {d['helper_stop']}"]
     if d.get("machine"):
@@ -197,7 +206,8 @@ def render(d, now):
     if d.get("open"):
         out += ["", "Can be written by another account, by the permission bits (access lists are not read; until it is closed, "
                     "this is said here each time):"] + d["open"]
-    if not (d["waiting"] or d["stuck"] or d.get("machine") or d.get("open") or d.get("helper_stop") or d.get("by_hand")):
+    if not (d["waiting"] or d["stuck"] or d.get("machine") or d.get("open") or d.get("helper_stop") or d.get("by_hand")
+            or d.get("trust")):
         out += ["", "Nothing needs you."]
     return "\n".join(out) + "\n"
 
@@ -205,6 +215,8 @@ def render(d, now):
 def headline(d):
     """One line for notify_command, or '' when nothing needs a person."""
     parts = []
+    if d.get("trust"):   # G4.51: leads
+        parts.append(f"{len(d['trust'])} session(s) {rab_trust_said()} ({d['trust'][0][0]})")
     if d.get("machine"):
         m = d["machine"]
         held = m.get("pin") and m["pin"][0] and m["pin"][1] and im_ver(m["pin"][1])
@@ -262,6 +274,7 @@ def refresh(sessions, newest, now, force=False, panes=None, herdr=None):
     if not rab.LIVE:
         return d
     names = sorted({n for n, _ in d["waiting"]} | {n for n, _, _, why in d["stuck"] if why != NOT_LISTED}
+                   | {n for n, _, _ in d.get("trust") or []}
                    | ({MACHINE_NAME} if d.get("machine") else set()) | ({OPEN_NAME} if d.get("open") else set()))
     lastf = os.path.join(rab.BASE, "state", "needs-you.last")
     try:

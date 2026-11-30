@@ -224,6 +224,8 @@ NOTE_MAX = 560          # the longest note ever typed: Claude Code folds longer 
 KEY_NAME_MAX = 40       # letters of a session's name kept in its state key (the key is in a path that is typed)
 REARM_MAX_AGE = 7200    # a re-arm list older than this is history, not a session waiting to be told
 DIALOG = re.compile(r"Do you want|" + PROMPT + r" \d+\.|Enter to confirm|\(y/n\)")
+TRUST_WORDS = ("Yes, I trust this folder", "Do you trust the files in this folder")   # Claude Code's folder-trust question
+TRUST_SAID = "waiting at Claude Code's folder-trust question: the person's choice"     # G4.51 (row P101), word for word
 
 
 def ts():
@@ -374,15 +376,26 @@ def input_empty(target):
     return input_box_text(screen(target, escapes=True)) == ""
 
 
+def trust_question(rows):
+    """True when the screen shows Claude Code's folder-trust question: its words on any row, with no
+    input box below them (a reply that only quotes the words has the input box under it). Pure, for tests."""
+    rows = [ANSI.sub("", l.replace("\u00a0", " ").replace("\u202f", " ")) for l in rows]
+    at = [i for i, l in enumerate(rows) if any(w in l for w in TRUST_WORDS)]
+    return bool(at) and not any(l.startswith(PROMPT) for l in rows[at[-1] + 1:])
+
+
 def rows_busy(rows):
-    """True when the bottom of the screen shows work in progress or a dialog.
-    Only the rows around the input box count: a question in Claude's last reply
-    ("Do you want me to...?") further up is not a dialog. Pure, for tests."""
+    """True when the screen shows work in progress or a dialog. The whole screen is read (G4.51): the
+    folder-trust question anywhere on it, and with no input box every row. With an input box, only the
+    rows around it count: a question in Claude's last reply ("Do you want me to...?") further up is not
+    a dialog. Pure, for tests."""
+    if trust_question(rows):
+        return True
     rows = [ANSI.sub("", l.replace("\u00a0", " ").replace("\u202f", " ")) for l in rows]
     starts = [i for i, l in enumerate(rows) if l.startswith(PROMPT)]
     if not starts:  # no input box at all: something else owns the screen
-        tail = "\n".join(rows[-15:])
-        return "esc to interrupt" in tail or bool(DIALOG.search(tail))
+        whole = "\n".join(rows)
+        return "esc to interrupt" in whole or bool(DIALOG.search(whole))
     i = starts[-1]
     return "esc to interrupt" in "\n".join(rows[max(0, i - 4):]) or bool(DIALOG.search("\n".join(rows[i:])))
 
@@ -820,11 +833,14 @@ def handle_ask(s, key, target, ver, newest, okf, l, now):
         stamp(typedf, now)
 
 
-def confirm_restart(s, newest, wait=150):
-    """True once the SAME session id runs the newest version (waits up to WAIT seconds)."""
+def confirm_restart(s, newest, wait=150, target=None):
+    """True once the SAME session id runs the newest version (waits up to WAIT seconds); "trust" as soon
+    as TARGET's pane shows Claude Code's folder-trust question (G4.51); else False."""
     deadline = time.time() + wait
     while time.time() < deadline:
         time.sleep(5)
+        if target and trust_question(screen(target)):
+            return "trust"
         d = pc.registry_sessions().get(s.get("sessionId")) or {}
         if d.get("pid") and (pc.pid_version(d["pid"]) or d.get("version")) == newest:
             return True
@@ -832,6 +848,64 @@ def confirm_restart(s, newest, wait=150):
             if x.get("sessionId") == s.get("sessionId") and pc.pid_version(x.get("pid")) == newest:
                 return True
     return False
+
+
+def trust_wait(name, key, target, cwd, now, head):
+    """A session at Claude Code's folder-trust question (G4.51, row P101): say so in the log, keep a record
+    for the needs-you list (state/<key>.trust), tell notify_command once. Nothing is typed or pressed:
+    the answer is the person's."""
+    log(f"{head} {TRUST_SAID}; nothing typed, no key pressed")
+    if not LIVE:
+        return
+    f = os.path.join(BASE, "state", key + ".trust")
+    if os.path.isfile(f):
+        return
+    os.makedirs(os.path.dirname(f), exist_ok=True)
+    with open(f + ".tmp-pitstop", "w") as fh:
+        json.dump({"name": name, "cwd": cwd or "", "target": target, "since": now}, fh)
+    os.replace(f + ".tmp-pitstop", f)
+    notify(f"pit-stop: {name} is {TRUST_SAID}. The helper sends no key there: open that session and answer "
+           f"the question yourself")
+
+
+def trust_waits():
+    """[(name, cwd, since)] of the sessions last seen at the folder-trust question, oldest first."""
+    out = []
+    try:
+        names = sorted(os.listdir(os.path.join(BASE, "state")))
+    except OSError:
+        return out
+    for n in names:
+        if n.endswith(".trust"):
+            d = pc.read_json(os.path.join(BASE, "state", n), None)
+            if isinstance(d, dict) and d.get("name"):
+                out.append((str(d["name"]), str(d.get("cwd") or ""), float(d.get("since") or 0)))
+    return sorted(out, key=lambda x: x[2])
+
+
+def trust_sweep(now):
+    """Each run: look again at every pane recorded at the folder-trust question. Still there: one quiet
+    line. Gone (answered, closed, or the pane is no more): the record is put away."""
+    d = os.path.join(BASE, "state")
+    try:
+        names = sorted(n for n in os.listdir(d) if n.endswith(".trust"))
+    except OSError:
+        return
+    for n in names:
+        f = os.path.join(d, n)
+        rec = pc.read_json(f, None)
+        rec = rec if isinstance(rec, dict) else {}
+        who = rec.get("name") or n[:-len(".trust")]
+        try:
+            still = bool(rec.get("target")) and trust_question(screen(rec["target"]))
+        except Exception:
+            still = False
+        if still:
+            log(f"{who} wait: {TRUST_SAID} (for {int((now - float(rec.get('since') or now)) // 60)} min)")
+            continue
+        log(f"{who}: no longer at Claude Code's folder-trust question; its record is put away")
+        if LIVE:
+            os.remove(f)
 
 
 def rearm_list(okf):
@@ -1119,6 +1193,9 @@ def handle(s, newest, target, now, counts):
     if action == "ask":
         handle_ask(s, key, target, ver, newest, okf, l, now)
         return
+    if trust_question(screen(target)):   # G4.51: the person's choice; nothing below runs, nothing is typed
+        trust_wait(name, key, target, s.get("cwd"), now, f"{tag} skip:")
+        return
     if typing_blocked:  # everything below types
         log(f"{tag} skip: {typing_blocked}")
         if action == "rearm":
@@ -1174,7 +1251,11 @@ def handle(s, newest, target, now, counts):
         log(f"{name}: /restart refused by Claude Code (see its pane); next try after {CFG['restart_cooldown']}s")
         notify(f"pit-stop: {name} refused /restart; see its pane")
         return
-    if not confirm_restart(s, newest):
+    got = confirm_restart(s, newest, target=target)
+    if got == "trust":
+        trust_wait(name, key, target, s.get("cwd"), now, f"{name}: restarted, and")
+        return
+    if got is not True:
         log(f"{name}: RESTART NOT CONFIRMED on {newest} yet; if it lands, the next run tells it to start its jobs again")
         notify(f"pit-stop: {name} /restart not confirmed; check its pane")
         return
@@ -1631,6 +1712,10 @@ def main():
             log(f"reload rule: skip this run: cannot read the installed plugin ({type(e).__name__})")
     TYPED.clear()
     PLANNED.clear()
+    try:
+        trust_sweep(now)   # G4.51: such a session is not in the live list, so its pane is read from its record
+    except Exception as e:
+        log(f"folder-trust records: skip: error {type(e).__name__}: {str(e)[:120]}")
     for s in sorted(sessions, key=lambda x: x["name"]):
         try:
             target = tty_map.get(pid_tty(s.get("pid")) or "") or hmap.get(s.get("sessionId") or "")

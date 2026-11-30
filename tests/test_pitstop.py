@@ -1061,7 +1061,7 @@ def _live(tmp_path, monkeypatch, ctx=300_000, idle=600, compact_age=None, confir
     monkeypatch.setattr(rab, "type_line", lambda t, text: (typed.append(text), (True, ""))[1])
     monkeypatch.setattr(rab, "ctx_and_idle", lambda s: (ctx, idle))
     monkeypatch.setattr(rab, "last_compact_age", lambda p, now=None: compact_age)
-    monkeypatch.setattr(rab, "confirm_restart", lambda s, newest, wait=150: confirm)
+    monkeypatch.setattr(rab, "confirm_restart", lambda s, newest, wait=150, target=None: confirm)
     monkeypatch.setattr(rab.time, "sleep", lambda n: None)
     return rab, typed
 
@@ -3792,7 +3792,7 @@ def test_G4_38_live_compact_then_restart_through_herdr(tmp_path, monkeypatch):
     calls, typed = _fake_herdr(rab, monkeypatch, box)
     monkeypatch.setattr(rab, "ctx_and_idle", lambda s: (300_000, 600))
     monkeypatch.setattr(rab, "last_compact_age", lambda p, now=None: None)
-    monkeypatch.setattr(rab, "confirm_restart", lambda s, newest, wait=150: True)
+    monkeypatch.setattr(rab, "confirm_restart", lambda s, newest, wait=150, target=None: True)
     now, counts = time.time(), {"restart": 0, "compact": 0}
     rab.handle(_sess(), "2.1.322", "herdr://p9", now, counts)
     assert typed == ["/compact"] and counts == {"restart": 0, "compact": 1}
@@ -6102,3 +6102,91 @@ def test_G1_18_a_record_is_read_whole_to_its_line_feed(tmp_path):
                    "session_id": "s-broken"}), env=env, capture_output=True, text=True, timeout=30)
     last = logf.read_text().splitlines()[-1]
     assert last.endswith("ALLOW break:turn-ended unreadable-lines=1") and "not json" not in last, last
+
+
+# Claude Code's folder-trust question as a restarted session showed it on a Linux desktop (2026-11-29), its rows as
+# tmux reads them (no escapes, blank rows dropped); only the folder is changed.
+TRUST_SCREEN = [
+    "─" * 120,
+    " Accessing workspace:",
+    " /home/you/project",
+    " Quick safety check: Is this a project you created or one you trust? (Like your own code, a well-known open source"
+    " project, or work from your",
+    " team). If not, take a moment to review what's in this folder first.",
+    " Claude Code'll be able to read, edit, and execute files here.",
+    " Trusting this folder loads .claude/settings.local.json.",
+    " Security guide",
+    " ❯ No, exit",
+    "   Yes, I trust this folder",
+    " Enter to confirm · Esc to cancel",
+]
+
+
+def test_G4_51_a_folder_trust_question_is_said_never_answered(tmp_path, monkeypatch, capsys):
+    """Row P101 (seen twice on 2026-11-29 on one Linux desktop: a session the helper restarted came back at Claude
+    Code's folder-trust question and waited there; the log said only that the restart was not confirmed). The words
+    are said in the log and the needs-you list, which leads with that session; no key is ever sent to it."""
+    first_load = _rab(tmp_path, monkeypatch)
+    real_type_line, real_confirm = first_load.type_line, first_load.confirm_restart   # _live fakes both; a reload
+    rab, typed = _live(tmp_path, monkeypatch, ctx=20_000, idle=90, compact_age=200)  # keeps the module's globals
+    said = "waiting at Claude Code's folder-trust question: the person's choice"
+    assert rab.TRUST_SAID == said
+    # (1) the dialog check reads the whole screen
+    assert rab.trust_question(TRUST_SCREEN) and rab.rows_busy(TRUST_SCREEN) and rab.input_box_text(TRUST_SCREEN) is None
+    tall = ["● an earlier reply, line %d" % i for i in range(20)] + TRUST_SCREEN + ["  (a row the screen holds)"] * 20
+    assert rab.trust_question(tall) and rab.rows_busy(tall)        # the question 20 rows above the bottom
+    other = [" Bash command", " Do you want to proceed?", " Enter to confirm"] + ["  ..."] * 20
+    assert rab.rows_busy(other)                                    # no input box: every row is read
+    border = "─" * 40
+    quoted = ["● The question reads: 'Yes, I trust this folder'.", border, "❯ ", border]
+    assert not rab.trust_question(quoted) and not rab.rows_busy(quoted)   # a reply that quotes it is not the question
+    # (2) no key is ever sent: the real typing path, its keys caught where they would leave
+    keys = []
+    monkeypatch.setattr(rab, "tmux", lambda *a: (keys.append(a), subprocess.CompletedProcess(a, 0, "", ""))[1])
+    monkeypatch.setattr(rab, "screen", lambda t, escapes=False: list(TRUST_SCREEN))
+    monkeypatch.setattr(rab, "input_empty", lambda t: rab.input_box_text(rab.screen(t, escapes=True)) == "")
+    monkeypatch.setattr(rab, "screen_busy", lambda t: rab.rows_busy(rab.screen(t)))
+    assert real_type_line("%7", "/restart") == (False, "busy") and not [k for k in keys if k[0] == "send-keys"]
+    # (3) a restart that comes back at the question: said, kept for the list, told once; nothing typed after
+    shown, told = [], []
+    monkeypatch.setattr(rab, "input_empty", lambda t: True)       # before the restart the box is empty
+    monkeypatch.setattr(rab, "screen", lambda t, escapes=False: list(TRUST_SCREEN) if shown else [])
+    monkeypatch.setattr(rab, "type_line", lambda t, text: (typed.append(text), shown.append(1), (True, ""))[2])
+    monkeypatch.setattr(rab, "confirm_restart", real_confirm)
+    monkeypatch.setattr(rab, "notify", lambda m: told.append(m))
+    monkeypatch.setattr(rab.pc, "registry_sessions", lambda: {})
+    now, counts = time.time(), {"restart": 0, "compact": 0}
+    capsys.readouterr()
+    rab.handle(_sess(), "2.1.322", "%7", now, counts)
+    out = capsys.readouterr().out
+    assert typed == ["/restart"] and f"Lane One: restarted, and {said}; nothing typed, no key pressed" in out, out
+    assert "NOT CONFIRMED" not in out
+    rec = os.path.join(rab.BASE, "state", rab.lane_key("Lane One", "abcd1234-0000") + ".trust")
+    assert json.load(open(rec))["name"] == "Lane One" and len(told) == 1 and said in told[0]
+    # (4) the next runs: listed or not, nothing is typed into it, and it is told only once
+    rab.handle(_sess(version="2.1.322"), "2.1.322", "%7", now + 300, counts)
+    rab.handle(_sess(), "2.1.322", "%7", now + 600, counts)
+    rab.trust_sweep(now + 900)
+    out = capsys.readouterr().out
+    assert typed == ["/restart"] and len(told) == 1 and os.path.isfile(rec)
+    assert f"Lane One wait: {said} (for 15 min)" in out, out
+    # a listed session found at the question before anything is typed (here one the helper did not restart)
+    rab.handle(_sess(name="Lane Three"), "2.1.322", "%8", now + 900, counts)
+    out = capsys.readouterr().out
+    assert typed == ["/restart"] and f"Lane Three: 2.1.319->2.1.322 skip: {said}; nothing typed, no key pressed" in out
+    assert len(told) == 2 and "Lane Three" in told[1]
+    os.remove(os.path.join(rab.BASE, "state", rab.lane_key("Lane Three", "abcd1234-0000") + ".trust"))
+    # (5) the needs-you list leads with it, its headline too
+    import needs_you as ny
+    d = ny.collect([], "2.1.322", now + 3 * 3600)
+    d["stuck"] = [("Lane Two", "2.1.300", 90_000, "it is in the middle of a turn right now")]
+    text = ny.render(d, now + 3 * 3600)
+    first = [ln for ln in text.splitlines()[3:] if ln.strip()]
+    assert first[0].startswith("Waiting at Claude Code's folder-trust question: the person's choice"), text
+    assert first[1] == "- Lane One (/work): 3 hours" and "Nothing needs you." not in text, text
+    assert ny.headline(d).startswith(f"pit-stop: 1 session(s) {said} (Lane One)")
+    # (6) answered (or the pane closed): the record is put away, and the list says nothing more of it
+    monkeypatch.setattr(rab, "screen", lambda t, escapes=False: [border, "❯ ", border])
+    rab.trust_sweep(now + 4000)
+    assert not os.path.exists(rec) and "no longer at Claude Code's folder-trust question" in capsys.readouterr().out
+    assert ny.collect([], "2.1.322", now + 4000)["trust"] == []
