@@ -6134,7 +6134,7 @@ def test_G4_51_a_folder_trust_question_is_said_never_answered(tmp_path, monkeypa
     # (1) the dialog check reads the whole screen
     assert rab.trust_question(TRUST_SCREEN) and rab.rows_busy(TRUST_SCREEN) and rab.input_box_text(TRUST_SCREEN) is None
     tall = ["● an earlier reply, line %d" % i for i in range(20)] + TRUST_SCREEN + ["  (a row the screen holds)"] * 20
-    assert rab.trust_question(tall) and rab.rows_busy(tall)        # the question 20 rows above the bottom
+    assert rab.rows_busy(tall)                                     # the question 20 rows above the bottom: no key
     other = [" Bash command", " Do you want to proceed?", " Enter to confirm"] + ["  ..."] * 20
     assert rab.rows_busy(other)                                    # no input box: every row is read
     border = "─" * 40
@@ -6185,6 +6185,21 @@ def test_G4_51_a_folder_trust_question_is_said_never_answered(tmp_path, monkeypa
     assert first[0].startswith("Waiting at Claude Code's folder-trust question: the person's choice"), text
     assert first[1] == "- Lane One (/work): 3 hours" and "Nothing needs you." not in text, text
     assert ny.headline(d).startswith(f"pit-stop: 1 session(s) {said} (Lane One)")
+    # an unreadable pane proves nothing (the record stays); a session that ended under the question is not waiting
+    def boom(*a, **k):
+        raise subprocess.TimeoutExpired("tmux", 15)
+    for unread in (lambda t, escapes=False: [], boom):
+        monkeypatch.setattr(rab, "screen", unread)
+        rab.trust_sweep(now + 1000, {"%7"})
+        assert os.path.isfile(rec) and "cannot be read now, its record is kept" in capsys.readouterr().out
+    ended = TRUST_SCREEN + ["you@host:~/project$ "]
+    assert not rab.trust_question(ended) and rab.rows_busy(ended)
+    for rows, listed, words in ((TRUST_SCREEN, {"%9"}, "is closed"), (ended, {"%7"}, "no longer at")):
+        kept = open(rec).read()
+        monkeypatch.setattr(rab, "screen", lambda t, escapes=False, r=rows: list(r))
+        rab.trust_sweep(now + 1100, listed)
+        assert not os.path.exists(rec) and words in capsys.readouterr().out
+        open(rec, "w").write(kept)
     # (6) answered (or the pane closed): the record is put away, and the list says nothing more of it
     monkeypatch.setattr(rab, "screen", lambda t, escapes=False: [border, "❯ ", border])
     rab.trust_sweep(now + 4000)

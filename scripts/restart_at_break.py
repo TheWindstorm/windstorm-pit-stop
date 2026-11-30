@@ -376,12 +376,19 @@ def input_empty(target):
     return input_box_text(screen(target, escapes=True)) == ""
 
 
-def trust_question(rows):
-    """True when the screen shows Claude Code's folder-trust question: its words on any row, with no
-    input box below them (a reply that only quotes the words has the input box under it). Pure, for tests."""
+def trust_words(rows):
+    """True when the folder-trust question's words are on any row with no input box below them (a reply that
+    only quotes them has the input box under it). Enough to send no key there. Pure, for tests."""
     rows = [ANSI.sub("", l.replace("\u00a0", " ").replace("\u202f", " ")) for l in rows]
     at = [i for i, l in enumerate(rows) if any(w in l for w in TRUST_WORDS)]
     return bool(at) and not any(l.startswith(PROMPT) for l in rows[at[-1] + 1:])
+
+
+def trust_question(rows):
+    """True when Claude Code's folder-trust question is the last thing on the screen: its words, and the
+    question's own last row at the bottom. A shell prompt under it means the session has ended. Pure, for tests."""
+    rows = [l for l in (ANSI.sub("", r) for r in rows) if l.strip()]
+    return trust_words(rows) and ("Enter to confirm" in rows[-1] or any(w in rows[-1] for w in TRUST_WORDS))
 
 
 def rows_busy(rows):
@@ -389,7 +396,7 @@ def rows_busy(rows):
     folder-trust question anywhere on it, and with no input box every row. With an input box, only the
     rows around it count: a question in Claude's last reply ("Do you want me to...?") further up is not
     a dialog. Pure, for tests."""
-    if trust_question(rows):
+    if trust_words(rows):
         return True
     rows = [ANSI.sub("", l.replace("\u00a0", " ").replace("\u202f", " ")) for l in rows]
     starts = [i for i, l in enumerate(rows) if l.startswith(PROMPT)]
@@ -883,9 +890,10 @@ def trust_waits():
     return sorted(out, key=lambda x: x[2])
 
 
-def trust_sweep(now):
-    """Each run: look again at every pane recorded at the folder-trust question. Still there: one quiet
-    line. Gone (answered, closed, or the pane is no more): the record is put away."""
+def trust_sweep(now, tmux_panes=()):
+    """Each run: look again at every pane recorded at the folder-trust question. Still there: one quiet line.
+    Gone from the screen, or a tmux pane that is not in TMUX_PANES (when that list was read): the record is put
+    away. A pane that cannot be read proves nothing: its record is kept, and that is said."""
     d = os.path.join(BASE, "state")
     try:
         names = sorted(n for n in os.listdir(d) if n.endswith(".trust"))
@@ -894,16 +902,24 @@ def trust_sweep(now):
     for n in names:
         f = os.path.join(d, n)
         rec = pc.read_json(f, None)
-        rec = rec if isinstance(rec, dict) else {}
-        who = rec.get("name") or n[:-len(".trust")]
-        try:
-            still = bool(rec.get("target")) and trust_question(screen(rec["target"]))
-        except Exception:
-            still = False
-        if still:
-            log(f"{who} wait: {TRUST_SAID} (for {int((now - float(rec.get('since') or now)) // 60)} min)")
+        if not isinstance(rec, dict) or not rec.get("target"):
+            log(f"{n[:-len('.trust')]} wait: its folder-trust record cannot be read; kept")
             continue
-        log(f"{who}: no longer at Claude Code's folder-trust question; its record is put away")
+        who, target = rec.get("name") or n[:-len(".trust")], rec["target"]
+        if tmux_panes and not is_herdr(target) and target not in tmux_panes:
+            log(f"{who}: the pane it waited in at Claude Code's folder-trust question is closed; its record is put away")
+        else:
+            try:
+                rows = screen(target)
+            except Exception:
+                rows = []
+            if not rows:
+                log(f"{who} wait: last seen {TRUST_SAID}; its pane cannot be read now, its record is kept")
+                continue
+            if trust_question(rows):
+                log(f"{who} wait: {TRUST_SAID} (for {int((now - float(rec.get('since') or now)) // 60)} min)")
+                continue
+            log(f"{who}: no longer at Claude Code's folder-trust question; its record is put away")
         if LIVE:
             os.remove(f)
 
@@ -1713,7 +1729,7 @@ def main():
     TYPED.clear()
     PLANNED.clear()
     try:
-        trust_sweep(now)   # G4.51: such a session is not in the live list, so its pane is read from its record
+        trust_sweep(now, set(tty_map.values()))   # G4.51: such a session is not in the live list, so its pane is read from its record
     except Exception as e:
         log(f"folder-trust records: skip: error {type(e).__name__}: {str(e)[:120]}")
     for s in sorted(sessions, key=lambda x: x["name"]):
