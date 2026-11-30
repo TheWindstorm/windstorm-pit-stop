@@ -1328,6 +1328,20 @@
    "proven": "",
    "moved_why": "",
    "moved_by_person": ""
+  },
+  {
+   "id": "P104",
+   "codon": "G2.37",
+   "issue": 171,
+   "owner": "maintainer",
+   "first_ship_in": "0.6.4",
+   "ship_in": "0.6.4",
+   "seen": "2026-11-29, a Linux server on which all running sessions had been started from an npm install of Claude Code, and Anthropic's native install was then added while they ran. The fleet helper checks only that a native install exists on disk, so at its next run it typed /restart at a break into a session still running the npm build. That build has no /restart: the session answered \"Unknown command: /restart\", stayed on its old version, and the helper logged the restart as not confirmed. It would have done the same to every other idle session on the old build. The sessions were then restarted by hand onto the native install, and the helper worked from there.",
+   "promise": "Before it types /restart, the helper reads the build the session itself is running (the program its process runs, not what is installed on disk). A session whose running build is not Anthropic's native install, or whose program file is gone, gets no keys: it is listed in the needs-you list as \"restart by hand once onto the native install\", with the session's name. Status counts these sessions. Nothing is typed into them.",
+   "test": "",
+   "proven": "",
+   "moved_why": "",
+   "moved_by_person": ""
   }
  ],
  "declined": []

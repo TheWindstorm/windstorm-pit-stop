@@ -194,6 +194,8 @@ An automatic compaction is held by a PreCompact hook until the session reaches a
 
 **G2.36 A tune cut off by its unit is said, not retried without end (open).** `under_service()` in `scripts/restart_at_break.py` reads the unit from the process's own cgroup line, whatever its name, so `start_tune()` starts no tune inside any such unit; a folder whose started tune left no stamp waits a day in `tune_due()`; `scripts/needs_you.py` names it. Proof: `test_G2_36_a_tune_cut_off_by_its_unit_is_said`.
 
+**G2.37 /restart only into a session whose own build has it (open).** `scripts/restart_at_break.py` reads each session's running program from `/proc/<pid>/exe` before typing; one not under the native versions folder, or removed, gets no keys and a needs-you line; `scripts/needs_you.py` names it. Proof: `test_G2_37_restart_only_into_a_native_build`.
+
 ### G3 Shared readers
 One shared module, `scripts/pitstop_common.py`, plus the hook generation file, reads Claude Code's transcripts, session listings, plugin records and Pit Stop's own state the same way for every part of the plugin.
 
