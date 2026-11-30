@@ -190,6 +190,12 @@ An automatic compaction is held by a PreCompact hook until the session reaches a
 
 **G2.34 A size taken from a model's name alone is said as assumed (open).** Where `recommend()` in `scripts/optimize.py` takes the context limit from a listed id alone, it says the size as assumed with `pass --context-limit`; as fact only where the session's own record or the person names the size, or the folder's peak has passed the smaller size. Filed: waits for a real report (row P93). Proof: `test_G2_34_a_size_from_a_models_name_alone_is_said_as_assumed`.
 
+**G2.35 A fleet tune started from the launch agent finishes after the run ends (open).** On macOS, a tune `restart_at_break.py` starts from Pit Stop's launch agent (in a session of its own) leaves the folder's stamp and its line in `autotune.log` after the helper's run has ended. The Linux form is G2.32 (row P60). Proof: `test_G2_35_a_tune_started_from_the_launch_agent_finishes_after_the_run_ends`.
+
+**G2.36 A tune cut off by its unit is said, not retried without end (open).** `under_service()` in `scripts/restart_at_break.py` reads the unit from the process's own cgroup line, whatever its name, so `start_tune()` starts no tune inside any such unit; a folder whose started tune left no stamp waits a day in `tune_due()`; `scripts/needs_you.py` names it. Proof: `test_G2_36_a_tune_cut_off_by_its_unit_is_said`.
+
+**G2.37 /restart only into a session whose own build has it (open).** `scripts/restart_at_break.py` reads each session's running program from `/proc/<pid>/exe` before typing; one not under the native versions folder, or removed, gets no keys and a needs-you line; `scripts/needs_you.py` names it. Proof: `test_G2_37_restart_only_into_a_native_build`.
+
 ### G3 Shared readers
 One shared module, `scripts/pitstop_common.py`, plus the hook generation file, reads Claude Code's transcripts, session listings, plugin records and Pit Stop's own state the same way for every part of the plugin.
 
@@ -317,6 +323,12 @@ The helper `scripts/restart_at_break.py` types `/compact`, `/restart` or a short
 
 **G4.49 One run of the helper at a time (open).** For one Pit Stop home, a run that starts while another is going changes nothing in any session, starts no update, and logs one line; the kernel holds the lock for the life of the process; a lock that cannot be made or read types nothing and says so; a run holding it past a bound is named by status. Proof: `test_G4_49_one_run_of_the_helper_at_a_time`.
 
+**G4.50 A question left for a turn that never comes is typed, or said (open).** `handle_ask()` in `scripts/restart_at_break.py`, for a session with its Stop hook loaded whose question has waited `ask_fallback_after` with no turn ended, types it under the typed path's checks and marks it delivered, so the hook never hands it over again. `scripts/needs_you.py` says the session is idle N days, the question waits for its next turn, and: send it any message; never "asked" before delivery. Proof: `test_G4_50_a_question_left_for_a_turn_that_never_comes_is_typed_or_said`.
+
+**G4.51 A folder-trust question is said, never answered (open).** `confirm_restart()` in `scripts/restart_at_break.py`, finding Claude Code's folder-trust question on the pane, logs and records "waiting at Claude Code's folder-trust question: the person's choice"; `scripts/needs_you.py` puts that session first; `rows_busy()` finds a dialog anywhere on the screen, so `type_line()` sends no key there. Proof: `test_G4_51_a_folder_trust_question_is_said_never_answered`, on the real screen's lines.
+
+**G4.52 The note's line on scheduled tasks rests on a sighting (open).** Both notes in `scripts/restart_at_break.py` that tell a restarted session to start its jobs again say `Scheduled session crons survive a restart.` while row P102 holds a sighting; a sighting of a task lost in a restart removes it. Proof: `test_G4_52_the_notes_line_on_scheduled_tasks`.
+
 ### G5 Hook reload
 
 With `reload_plugins: true` in `restart.json`, the helper types `/reload-plugins` (no turn starts) into a session whose Pit Stop hooks are missing or of the wrong hook generation, at a break, and confirms it from the screen.
@@ -379,6 +391,10 @@ Pit Stop tells which way Claude Code was installed on a machine, which version a
 
 **G6.20 "This machine has it" only when a Claude Code was found.** `describe()` in `scripts/install_method.py` adds "(this machine has it)" to the newest-release line only when the machine's own version was read; with no claude on PATH it says only the newest. Seen 2026-11-24 on a Mac test account with no Claude Code (the words came from 0.6.1). Proof: `test_G6_20_this_machine_has_it_only_when_a_claude_is_found`.
 
+**G6.21 Claude Code's stored update failure is read, stale or real (open).** `install_method.update_mark()` reads where Claude Code keeps its last update attempt; `describe()` says a failed one is stale when the sessions' install is current and real, with the one step, when it is behind. A mark that cannot be read is said so; nothing writes it. Proof: `test_G6_21_claude_codes_stored_update_failure_is_read`.
+
+**G6.22 Setup names the update switch where Claude Code cannot update itself (open).** `scripts/setup.py`'s plan, for a `mise` or `homebrew` method from `install_method.machine()`, says Claude Code cannot update it and names `--claude-updates auto`; only with that flag and `--apply` does it write `claude_updates` into `restart.json`, after a backup. Proof: `test_G6_22_setup_names_the_update_switch`.
+
 ### G7 Pit Stop keeps itself current
 
 Pit Stop switches on Claude Code's own updates for the marketplace it came from, brings plugins up to date with Claude Code's plugin commands before the helper restarts anyone, and tells a session once per version that a newer Claude Code is installed.
@@ -432,6 +448,10 @@ Pit Stop keeps a short list, `~/.claude/pit-stop/needs-you.md`, of what only a p
 **G8.8 Kept only by a live run of the whole fleet.** `main()` in `scripts/restart_at_break.py` calls `needs_you.refresh()` only in a live run (`--live`) without `--only` and with `"needs_you"` not false in `restart.json`; an error raised there does not stop `main()`. Proof: `test_G8_8_main_keeps_the_needs_you_list_only_in_a_live_run_of_the_whole_fleet`.
 
 **G8.9 A Herdr pane counts as a pane.** `collect(..., panes=...)` in `scripts/needs_you.py` gives no `tmux pane` reason to a stuck session that has a Herdr target (G4.36). A stuck session with neither gets the reason `not in a tmux pane or a Herdr pane`, so G8.4 still holds. Needs: G4.36, G8.4. Proof: `test_G8_9_needs_you_counts_a_herdr_pane_as_a_pane`.
+
+**G8.10 A hand-written allow list is said first (open).** `collect()` in `scripts/needs_you.py`, with a non-empty `allow_names` and a running session in the helper's server off it for a day, puts first: how many, that new sessions never join the list, and that an empty `allow_names` covers every session, `deny_names` leaving one out. `scripts/setup.py --fleet` prints the same for such a file and changes nothing. Proof: `test_G8_10_a_hand_written_allow_list_is_said_first`.
+
+**G8.11 One status file per machine (open).** `needs_you.refresh()` in a live run writes `status.json` in Pit Stop's state folder: the plugin's version, the run's time, sessions total and on the newest version, and the behind ones counted by reason; no session name or folder. Written atomically, readable by the account only. Proof: `test_G8_11_one_status_file_per_machine`.
 
 ### G9 Checkup
 
@@ -586,6 +606,10 @@ The `/pit-stop` skill's frontmatter avoids what strict YAML parsers reject (G12.
 **G12.53 Every printed command that holds a path goes through one function (open).** Each line of setup and the helper that prints a command holding a path read at run time gives the command only when each path can be carried as one shell word with none of the characters G12.50 stops; otherwise the step in words, the path shown changed and said to be so. Proof: `test_G12_53_every_printed_command_with_a_path_has_one_stop`.
 
 **G12.54 A settings file Pit Stop writes keeps its mode, and a link stays a link (open).** The account's `settings.json` and a folder's `settings.local.json` keep their mode when Pit Stop writes them; a symbolic link is written through to its target and stays a link; a link to a missing target is not written and the line says so; the backup line says where the copy is. Proof: `test_G12_54_a_settings_file_keeps_its_mode_and_a_link_stays_a_link`.
+
+**G12.55 One session left out by the person's word (open).** `scripts/setup.py --leave-out NAME` adds NAME to `deny_names` in `restart.json` after a backup, and `--leave-in NAME` takes it off; each prints the one change and is a no-op when it is already so; an unreadable file is never rewritten. No hook and no helper run calls either. Proof: `test_G12_55_one_session_left_out_by_the_persons_word`.
+
+**G12.56 Undo says setup changed the catalog entry only when its record holds that (open).** `scripts/setup.py --undo`, step 4: with no `marketplace` change in setup's record and no backup showing one, the line reads that setup changed nothing there, never "setup wrote true". What undo changes does not move. Proof: `test_G12_56_undo_catalog_line_from_the_record`.
 
 ### G13 Self-update for everyone (open)
 
