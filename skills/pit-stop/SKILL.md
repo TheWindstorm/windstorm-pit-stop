@@ -29,7 +29,7 @@ If you just installed Pit Stop for your user, do this before anything else.
 0. If there is no checkup yet (`~/.claude/pit-stop/checkup/baseline.json` is missing), run `/pit-stop checkup` first and show it: it is the "before" picture.
 1. Run `scripts/setup.py` with no arguments. It prints a plan and changes nothing. Show the plan.
 2. If the user runs several sessions in tmux, run `scripts/setup.py --fleet` too and show that part. Then run `scripts/restart_at_break.py` (no `--live`) and show what the pit stop would do right now.
-3. Only after the user agrees, run it again with `--apply` (and `--fleet` if they want it). That switches daily tuning on, fits the folder of every running session, and for fleet mode copies the launcher and installs a timer. It never changes an existing `restart.json` and never adds a second timer.
+3. Only after the user agrees, run it again with `--apply` (and `--fleet` if they want it). That switches daily tuning on, fits the folder of every running session, and for fleet mode copies the launcher and installs a timer. It never changes an existing `restart.json` (except, by its one key, when the user asks for `--claude-updates auto`) and never adds a second timer.
 4. Say plainly: new points take effect at each session's next start; fleet mode types `/restart`, `/compact` and at most one note into idle tmux panes.
 
 ### `/pit-stop status` (read-only)

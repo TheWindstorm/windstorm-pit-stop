@@ -12,6 +12,10 @@ Options:
                               fleet mode: what the helper keeps up to date
                               before it restarts sessions (default pit-stop;
                               written only into a NEW restart.json)
+  --claude-updates auto       fleet mode: let the helper run Claude Code's own
+                              update at a quiet time (mise and Homebrew installs
+                              cannot update themselves). With --apply it sets
+                              "claude_updates" in restart.json (backed up first)
   --no-tune-now               do not tune the folders of the running sessions now
   --no-self-update            leave Claude Code's auto-update for Pit Stop's
                               marketplace as it is
@@ -48,7 +52,7 @@ With --fleet it also:
      helper then brings this plugin, or all plugins, up to date with Claude
      Code's own commands before it restarts anyone, so one restart brings the
      newest Claude Code and the newest plugins). An existing file is never
-     changed.
+     changed, except by --claude-updates auto, by that one key.
   6. Installs a timer (systemd user timer on Linux, launchd on macOS) that
      runs the launcher with --live. If something already schedules
      restart_at_break.py, it changes nothing and prints the one line to edit.
@@ -74,6 +78,7 @@ place and names them; delete ~/.claude/pit-stop to remove them too.
 """
 import hashlib
 import argparse
+import json
 import glob
 import os
 import platform
@@ -1154,6 +1159,70 @@ def keep_claude(apply):
                    f"({p.replace(pc.HOME, '~')}); it is used only while no session is running to read it from")
 
 
+def restart_json():
+    return os.path.join(pc.STATE_DIR, "restart.json")
+
+
+def restart_settings():
+    """(settings, None), (None, None) when there is no restart.json, or (None, why) when it cannot be read as one
+    JSON object: such a file is never rewritten."""
+    if not os.path.lexists(restart_json()):
+        return None, None
+    try:
+        with open(restart_json()) as f:
+            d = json.load(f)
+        return (d, None) if isinstance(d, dict) else (None, "it does not hold one JSON object")
+    except Exception as e:
+        return None, f"it could not be read ({type(e).__name__})"
+
+
+def edit_restart(change):
+    """Back restart.json up, apply CHANGE(settings) and write it with its mode kept. None, or why nothing was changed."""
+    d, why = restart_settings()
+    if d is None:
+        return why or "there is none"
+    try:
+        pc.backup(restart_json())
+        change(d)
+        pc.write_json_atomic(restart_json(), d, os.stat(restart_json()).st_mode & 0o777)
+    except OSError as e:
+        return f"it could not be written ({type(e).__name__})"
+    return None
+
+
+def update_switch_lines(mach, asked):
+    """G6.22 (row P99): on a mise or Homebrew install, that Claude Code cannot update it by itself, and the one switch
+    that lets the fleet helper do it. Nothing is switched on unasked (ASKED: --claude-updates auto was given)."""
+    if not mach or mach.get("method") not in ("mise", "homebrew") or asked:
+        return []
+    name = {"mise": "mise", "homebrew": "Homebrew"}[mach["method"]]
+    d, why = restart_settings()
+    can = f"  Claude Code cannot update this install by itself: {name} does."
+    if why:
+        return [f"{can} Whether Pit Stop's update of it is on could not be told: restart.json, {why}."]
+    if d and d.get("claude_updates") == "auto":
+        return [f"{can} Pit Stop's fleet helper does it at a quiet time (claude_updates is \"auto\" in restart.json)."]
+    return [f"{can} Pit Stop's fleet helper can, at a quiet time; that is off unless you switch it on: run this setup "
+            f"with --fleet --claude-updates auto --apply."]
+
+
+def switch_updates_on(apply):
+    """--claude-updates auto on a restart.json that is there: the one key set, its value before kept for --undo."""
+    d, why = restart_settings()
+    if d is None:
+        return f"   claude_updates: NOT set: {why}; the file is left as it is"
+    if d.get("claude_updates") == "auto":
+        return "   claude_updates: already \"auto\"; nothing changed"
+    if not apply:
+        return "   claude_updates: would be set to \"auto\" (the file is backed up first; nothing else in it changes)"
+    note(UNDO, "claude_updates", {"had": "claude_updates" in d, "value": d.get("claude_updates")})
+    why = edit_restart(lambda x: x.update(claude_updates="auto"))
+    if why:
+        return f"   claude_updates: NOT set: {why}"
+    wrote(UNDO, "claude_updates", "auto")
+    return "   claude_updates: set to \"auto\" (the file was backed up first; nothing else in it changed)"
+
+
 def own_marketplace(claude_dir=None):
     """(name, source) of the marketplace this plugin was installed from for the user, or (None, None)."""
     claude_dir = claude_dir or pc.CLAUDE_DIR
@@ -1254,6 +1323,24 @@ def undo(ledger=None, run_cmd=None):
     others = [h for h in already_scheduled() if h not in (svc, tmr, PLIST) or not ours(h, ledger)]
     # G12.52: where what else runs the helper could not be read, the launcher and restart.json stay, said so (read
     # only where one of them would be removed)
+    switch_said = []
+    # first the one key --claude-updates set (G6.22), so a file setup wrote reads as setup wrote it
+    cu = rec.get("claude_updates") if isinstance(rec.get("claude_updates"), dict) else None
+    if cu and "set" in cu:
+        d, _ = restart_settings()
+        if d is None or d.get("claude_updates") != cu["set"]:
+            switch_said.append("2. claude_updates in restart.json: left as you set it since" if d is not None else
+                       "2. claude_updates in restart.json: not put back: the file is not there or could not be read")
+        else:
+            def put_switch(x):
+                if cu.get("had"):
+                    x["claude_updates"] = cu.get("value")
+                else:
+                    x.pop("claude_updates", None)
+            why = edit_restart(put_switch)
+            switch_said.append("2. claude_updates in restart.json: " + (f"NOT put back: {why}" if why else (
+                f"back to {json_word(cu.get('value'))}" if cu.get("had") else "removed (it was not set)")
+                + " (backed up first)"))
     rj = rec.get("restart_json") if isinstance(rec.get("restart_json"), dict) else None
     rj_ours = bool(rj and os.path.exists(rj.get("path") or "") and sha(rj["path"]) == rj.get("sha256"))
     unread = [u for u in schedule_read()[1] if u not in (svc, tmr, PLIST)] if not others and (
@@ -1278,6 +1365,7 @@ def undo(ledger=None, run_cmd=None):
             pass
         out.append(f"   launcher: removed {home(BIN)}")
     # 2. restart.json
+    out += switch_said
     # G12.52: while something else still runs the helper, its settings stay (the launcher's judge and words); where
     # what else runs it could not be read, they stay too, said so, never removed on that answer
     if rj and os.path.exists(rj.get("path") or "") and sha(rj["path"]) == rj.get("sha256") and others:
@@ -1616,6 +1704,8 @@ def main():
     ap.add_argument("--days", type=int, default=14)
     ap.add_argument("--budget", choices=op.BUDGETS)
     ap.add_argument("--plugin-updates", choices=("pit-stop", "all", "off"), default="pit-stop")
+    ap.add_argument("--claude-updates", choices=("auto",),
+                    help="fleet mode: let the helper run Claude Code's update at a quiet time")
     ap.add_argument("--crontab-has-no-pit-stop-line", action="store_true",
                     help="you ran crontab -l and it shows no Pit Stop line: fleet setup may make its timer")
     a = ap.parse_args()
@@ -1646,8 +1736,10 @@ def main():
     print(f"Pit Stop setup: {word}")
     print(f"  found {len(sessions)} running session(s) (from {source}); newest installed Claude Code: {newest or 'not found'}; "
           f"{len(behind)} behind it")
-    for line in said:
+    for line in said + update_switch_lines(mach, a.fleet and a.claude_updates):
         print(line)
+    if a.claude_updates and not a.fleet:
+        print("  --claude-updates needs --fleet (the fleet helper runs the update): nothing switched on")
     if mach and not mach.get("restart_ok"):
         print("  NOTE: Claude Code's /restart works only with Anthropic's native installer on macOS or Linux (not WSL), so "
               "Pit Stop cannot restart sessions onto a new version here; holding refreshes for a break and tuning work.")
@@ -1750,13 +1842,17 @@ def main():
         keep_record(BIN)
     rj = os.path.join(pc.STATE_DIR, "restart.json")
     if os.path.exists(rj):
-        print(f"5. {rj}: exists, left exactly as it is")
+        print(f"5. {rj}: exists, " + ("left as it is but for one key:" if a.claude_updates else "left exactly as it is"))
+        if a.claude_updates:
+            print(switch_updates_on(a.apply))
     else:
-        print(f"5. {rj}: new, with tmux_socket = {best!r} and plugin_updates = {a.plugin_updates!r} (add allow_names, "
+        print(f"5. {rj}: new, with tmux_socket = {best!r} and plugin_updates = {a.plugin_updates!r}"
+              + (" and claude_updates = 'auto'" if a.claude_updates else "") + " (add allow_names, "
               f"deny_names, deny_name_globs or deny_paths there to keep sessions out)")
         if a.apply:
             pc.write_json_atomic(rj, {"tmux_socket": best, "allow_names": [], "deny_names": [],
-                                      "deny_name_globs": [], "deny_paths": [], "plugin_updates": a.plugin_updates})
+                                      "deny_name_globs": [], "deny_paths": [], "plugin_updates": a.plugin_updates,
+                                      **({"claude_updates": "auto"} if a.claude_updates else {})})
             note(UNDO, "restart_json", {"path": rj, "sha256": sha(rj)})
     hits, unread, said = schedule_read(cron_none_said=a.crontab_has_no_pit_stop_line)
     placed = True

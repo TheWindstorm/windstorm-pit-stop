@@ -3830,6 +3830,90 @@ def _undo_home(tmp_path, monkeypatch):
                 bin_=bin_, ran=ran)
 
 
+def test_G6_22_setup_names_the_update_switch(tmp_path, monkeypatch, capsys):
+    """Row P99 (the owner's report: sessions showed "Run mise upgrade claude, update available"). Claude Code cannot
+    update a mise or Homebrew install by itself; setup's plan says so and names the one switch. Nothing is switched
+    on unasked; the switch is one key of restart.json, after a backup, and --undo puts it back."""
+    import install_method as im
+    h = _undo_home(tmp_path, monkeypatch)
+    su, pc, st = h["su"], h["pc"], h["st"]
+    rj, method = st / "restart.json", ["mise"]
+    monkeypatch.setattr(im, "machine", lambda *a, **k: _mach(method=method[0], restart_ok=True))
+    monkeypatch.setattr(su, "keep_claude", lambda apply: "")
+    quiet = ("--no-auto-tune", "--no-tune-now", "--no-self-update")
+
+    def go(*words):
+        monkeypatch.setattr(sys, "argv", ["setup.py", *quiet, *words])
+        capsys.readouterr()
+        su.main()
+        return capsys.readouterr().out
+    off = "that is off unless you switch it on: run this setup with --fleet --claude-updates auto --apply"
+    for m, name in (("mise", "mise"), ("homebrew", "Homebrew")):
+        method[0] = m
+        out = go()
+        assert f"Claude Code cannot update this install by itself: {name} does." in out and off in out, out
+    for m in ("native", "npm", "apt", "unknown"):
+        method[0] = m
+        assert "cannot update this install by itself" not in go()
+    method[0] = "mise"
+    assert not rj.exists() and not list(st.glob("restart.json*"))
+    # without --fleet the flag switches nothing on, and says so
+    assert "needs --fleet" in go("--claude-updates", "auto", "--apply") and not rj.exists()
+    # setup --fleet unasked: never written
+    go("--fleet", "--apply")
+    assert "claude_updates" not in json.loads(rj.read_text())
+    sha_first = su.sha(str(rj))
+    assert "left exactly as it is" in go("--fleet", "--apply") and su.sha(str(rj)) == sha_first    # nor later, unasked
+    # asked: the plan says what it would do and changes nothing; --apply sets the one key after a backup
+    out = go("--fleet", "--claude-updates", "auto")
+    assert "would be set to" in out and "left as it is but for one key" in out and su.sha(str(rj)) == sha_first
+    was = json.loads(rj.read_text())
+    os.chmod(rj, 0o640)
+    out = go("--fleet", "--claude-updates", "auto", "--apply")
+    assert json.loads(rj.read_text()) == dict(was, claude_updates="auto") and os.stat(rj).st_mode & 0o777 == 0o640
+    assert len(list(st.glob("restart.json.bak-pitstop-*"))) == 1 and "set to \"auto\"" in out
+    assert 'claude_updates: already "auto"; nothing changed' in go("--fleet", "--claude-updates", "auto", "--apply")
+    assert len(list(st.glob("restart.json.bak-pitstop-*"))) == 1                    # a no-op backs nothing up
+    out = go()
+    assert off not in out and "does it at a quiet time" in out
+    # undo: the key goes, and the file setup wrote is setup's again, so it goes too
+    out = go("--undo")
+    assert "claude_updates in restart.json: removed (it was not set)" in out and not rj.exists(), out
+    # a person's own file: its value before comes back, the rest is untouched
+    mine = {"allow_names": ["A"], "claude_updates": "off"}
+    rj.write_text(json.dumps(mine))
+    go("--fleet", "--claude-updates", "auto", "--apply")
+    assert json.loads(rj.read_text()) == dict(mine, claude_updates="auto")
+    assert "claude_updates in restart.json: back to off (backed up first)" in go("--undo")
+    assert json.loads(rj.read_text()) == mine
+    # changed by the person since: theirs
+    go("--fleet", "--claude-updates", "auto", "--apply")
+    rj.write_text(json.dumps(dict(mine, claude_updates="off", x=1)))
+    assert "left as you set it since" in go("--undo") and json.loads(rj.read_text())["x"] == 1
+    # a file that cannot be read is never rewritten, and never said to be off
+    for junk in ("{", "[1]", ""):
+        rj.write_text(junk)
+        out = go("--fleet", "--claude-updates", "auto", "--apply")
+        assert "claude_updates: NOT set:" in out and rj.read_text() == junk, junk
+        assert "could not be told" in go() and off not in go()
+    # what else runs the helper could not be read: the file setup wrote stays, though its key was put back (G12.52)
+    rj.unlink()
+    go("--undo")
+    go("--fleet", "--apply")
+    go("--fleet", "--claude-updates", "auto", "--apply")
+    with monkeypatch.context() as m:
+        m.setattr(su, "schedule_read", lambda *a, **k: ([], ["/x/unread.timer"], ""))
+        out = go("--undo")
+    assert "kept" in out and "could not be read" in out and "claude_updates" not in json.loads(rj.read_text())
+    # a new file holds it from the start, and goes whole
+    rj.unlink()
+    go("--undo")
+    assert "claude_updates = 'auto'" in go("--fleet", "--claude-updates", "auto", "--apply")
+    assert json.loads(rj.read_text())["claude_updates"] == "auto"
+    go("--undo")
+    assert not rj.exists()
+
+
 def test_G12_7_setup_undo_puts_back_what_apply_changed(tmp_path, monkeypatch, capsys):
     """Seen 2026-11-22: after claude plugin uninstall, autoUpdate true, config.json and checkup/ stayed.
     setup --undo puts back what --apply and --fleet changed, step by step, and names what it leaves."""
