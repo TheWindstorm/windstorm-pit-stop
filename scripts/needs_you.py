@@ -17,6 +17,8 @@ as a list:
   - CANNOT BE UPDATED: a session that has been behind the newest Claude Code
     for a day or more, and the reason (not on the list the helper may touch;
     background jobs that never stop; never quiet long enough).
+  - LEFT OUT BY A LIST WRITTEN BY HAND: allow_names in restart.json holds names,
+    and a running session the helper can reach has not been on it for a day.
   - NOT LOADED: sessions that started before the plugin was installed or last
     updated, so they run old hooks or none.
   - THIS MACHINE'S CLAUDE CODE: behind the newest release for a day or more,
@@ -45,12 +47,42 @@ STUCK_AFTER = 24 * 3600
 EVERY = 3600
 OFF_LIST_AFTER = 7 * 86400
 MACHINE_NAME = "(this machine's Claude Code)"
+ALLOW_NAME = "(sessions not on allow_names)"
 OPEN_NAME = "(writable by another account)"
 
 
 def _rab():
     import restart_at_break as rab   # reads its own options from sys.argv; imported late on purpose
     return rab
+
+
+def off_allow_list(sessions, cfg, reached, now=None):
+    """G8.10 (row P96): names of the running sessions a hand-written allow_names leaves out: the helper can reach them
+    (REACHED(s): in its tmux server or a Herdr pane), they are not on the list and no deny rule names them. With NOW:
+    only those that have run for a day. [] when allow_names is empty (every session) or not a list."""
+    import fnmatch
+    lst = cfg.get("allow_names")
+    if not lst or not isinstance(lst, list):
+        return []
+    out = set()
+    for s in sessions:
+        name, cwd, t = s.get("name"), s.get("cwd") or "", s.get("startedAt")
+        if not name or name in lst or name in (cfg.get("deny_names") or []) \
+                or any(fnmatch.fnmatchcase(name, g) for g in cfg.get("deny_name_globs") or []) \
+                or any(cwd.startswith(os.path.expanduser(p)) for p in cfg.get("deny_paths") or []) or not reached(s):
+            continue
+        if now is None or (isinstance(t, (int, float)) and now - t / 1000 >= STUCK_AFTER):
+            out.add(name)
+    return sorted(out)
+
+
+def allow_list_lines(names, home_shown="restart.json"):
+    """What both the needs-you list and setup --fleet say about them. Pit Stop never edits the list."""
+    if not names:
+        return []
+    return [f"{len(names)} running session(s) are not on allow_names in {home_shown}: {', '.join(names[:12])}"
+            f"{', ...' if len(names) > 12 else ''}. A list never grows by itself: a session started after it was written "
+            f"is not on it. An empty allow_names ([]) covers every session, and deny_names leaves one out."]
 
 
 def rab_trust_said():
@@ -159,6 +191,9 @@ def collect(sessions, newest, now, panes=None, machine=None, machine_behind_s=No
             "machine": machine if machine_behind_s is not None and machine_behind_s >= STUCK_AFTER else None,
             "machine_said": machine_said(machine), "machine_two": len((machine or {}).get("running") or []) > 1,
             "machine_behind_s": machine_behind_s, "open": open_ or [], "helper_stop": rab.CFG_STOP,
+            "off_allow": [] if rab.CFG_STOP or not (panes or herdr) else off_allow_list(
+                sessions, cfg, lambda s: (panes or {}).get(rab.pid_tty(s.get("pid")) or "")
+                or (herdr or {}).get(s.get("sessionId") or ""), now),
             "tunes": rab.tunes_unfinished(now), "tunes_still": rab.tunes_stand_still(sessions, now),
             "trust": [(n, c, max(0, now - t)) for n, c, t in rab.trust_waits()]}
 
@@ -188,12 +223,14 @@ def ask_seconds(ask, typed):
 def render(d, now):
     out = [f"# Pit Stop: what needs you ({time.strftime('%a %Y-%m-%d %H:%M %Z', time.localtime(now))})", ""]
     out.append(f"{d['on_newest']} of {d['total']} sessions are on the newest Claude Code ({d['newest'] or 'not found'}).")
+    if d.get("tunes_still") is not None:
+        out.append(f"The fleet tune has not finished one folder for {hours(d['tunes_still'])}.")
     if d.get("trust"):   # G4.51 (row P101): first, before everything else
         out += ["", f"{rab_trust_said()[0].upper()}{rab_trust_said()[1:]} (the helper sends no key there; open each "
                     f"session and answer the question yourself):"]
         out += [f"- {n}" + (f" ({c})" if c else "") + f": {hours(a)}" for n, c, a in d["trust"]]
-    if d.get("tunes_still") is not None:
-        out.append(f"The fleet tune has not finished one folder for {hours(d['tunes_still'])}.")
+    if d.get("off_allow"):
+        out += ["", "Left out by a list written by hand:"] + [f"- {x}" for x in allow_list_lines(d["off_allow"])]
     if d.get("tunes"):
         out += ["", "A tune the helper started did not finish (it left no line and no stamp; it is not started again for "
                     "a day. Folders are still tuned when a session there starts or ends a turn):"]
@@ -244,7 +281,8 @@ def render(d, now):
         out += ["", "Can be written by another account, by the permission bits (access lists are not read; until it is closed, "
                     "this is said here each time):"] + d["open"]
     if not (d["waiting"] or d["stuck"] or d.get("machine") or d.get("open") or d.get("helper_stop") or d.get("by_hand")
-            or d.get("trust") or d.get("machine_two") or d.get("tunes")):
+            or d.get("trust") or d.get("machine_two") or d.get("tunes")
+            or d.get("off_allow")):
         out += ["", "Nothing needs you."]
     return "\n".join(out) + "\n"
 
@@ -254,6 +292,8 @@ def headline(d):
     parts = []
     if d.get("trust"):   # G4.51: leads
         parts.append(f"{len(d['trust'])} session(s) {rab_trust_said()} ({d['trust'][0][0]})")
+    if d.get("off_allow"):
+        parts.append(f"{len(d['off_allow'])} session(s) not on restart.json's allow_names")
     if d.get("machine"):
         m = d["machine"]
         held = m.get("pin") and m["pin"][0] and m["pin"][1] and im_ver(m["pin"][1])
@@ -325,7 +365,7 @@ def refresh(sessions, newest, now, force=False, panes=None, herdr=None):
     if not rab.LIVE:
         return d
     names = sorted({n for n, _ in d["waiting"]} | {n for n, _, _, why in d["stuck"] if why != NOT_LISTED}
-                   | {n for n, _, _ in d.get("trust") or []}
+                   | {n for n, _, _ in d.get("trust") or []} | ({ALLOW_NAME} if d.get("off_allow") else set())
                    | ({MACHINE_NAME} if d.get("machine") else set()) | ({OPEN_NAME} if d.get("open") else set()))
     lastf = os.path.join(rab.BASE, "state", "needs-you.last")
     try:

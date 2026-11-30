@@ -1919,6 +1919,12 @@ def main():
         print(f"5. {rj}: exists, " + ("left as it is but for one key:" if a.claude_updates else "left exactly as it is"))
         if a.claude_updates:
             print(switch_updates_on(a.apply))
+        mine, _ = restart_settings()
+        if mine and mine.get("allow_names"):
+            import needs_you as ny
+            held = servers.get(mine.get("tmux_socket"), set())
+            for line in ny.allow_list_lines(ny.off_allow_list(sessions, mine, lambda s: session_tty(s.get("pid")) in held)):
+                print(foreign(f"   {line}"))
     else:
         print(f"5. {rj}: new, with tmux_socket = {best!r} and plugin_updates = {a.plugin_updates!r}"
               + (" and claude_updates = 'auto'" if a.claude_updates else "") + " (add allow_names, "

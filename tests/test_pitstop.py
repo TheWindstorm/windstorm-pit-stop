@@ -3990,6 +3990,74 @@ def test_G12_55_one_session_left_out_by_the_persons_word(tmp_path, monkeypatch, 
             assert "leave_out" not in t and "leave-out" not in t and ".leave(" not in t, f
 
 
+def test_G8_10_a_hand_written_allow_list_is_said_first(tmp_path, monkeypatch, capsys):
+    """Row P96 (seen on a Linux desktop: 13 of 102 sessions were not on an allow_names written by hand eleven days
+    before; the list named them only as a sub-line). Said first, with how such a list works; never edited."""
+    pc, rab, ny = _needs(tmp_path, monkeypatch, {"allow_names": ["A"], "deny_names": ["D"], "deny_name_globs": ["G*"],
+                                                 "deny_paths": ["/work/P"]})
+    now, day = time.time(), 86400
+    monkeypatch.setattr(rab, "pid_tty", lambda pid: {1: "t1", 2: "t2"}.get(pid))
+    def s(name, age_, pid=1, **kw):   # noqa: E306
+        return dict(_s(name, now=now, started_ago=age_), pid=pid, **kw)
+    rows = [s("A", 9 * day), s("B", 2 * day), s("C", day - 60), s("D", 9 * day), s("G1", 9 * day), s("P", 9 * day),
+            s("N", 9 * day, pid=3), s("B", 5 * day), s("", 9 * day)]
+    panes = {"t1": "%1"}
+    d = ny.collect(rows, "2.1.322", now, panes=panes)
+    assert d["off_allow"] == ["B"]             # not C (under a day), not the denied ones, not N (no pane the helper reaches)
+    text = ny.render(d, now)
+    assert "1 running session(s) are not on allow_names in restart.json: B." in text and "Nothing needs you" not in text
+    assert "a session started after it was written is not on it" in text
+    assert "An empty allow_names ([]) covers every session, and deny_names leaves one out" in text
+    # it leads: before every other section; only the folder-trust question stands before it, in the list and the headline
+    d2 = dict(d, waiting=[("W", 9000)], machine=_mach(), machine_behind_s=9e5, trust=[("T", "", 5)],
+              stuck=[("S", "2.1.319", 9e5, "x")], by_hand=[("H", "2.1.319", "y")], helper_stop="z")
+    t2 = ny.render(d2, now)
+    at = [t2.index(x) for x in (rab.TRUST_SAID[1:], "Left out by a list", "The restart helper is stopped", "behind the newest release",
+                                "Waiting for you", "Restart by hand", "Cannot be updated")]
+    assert at == sorted(at)
+    h = ny.headline(d2)
+    assert h.index("T") < h.index("1 session(s) not on restart.json's allow_names") < h.index("this machine's Claude Code")
+    assert ny.headline(d) != ""
+    assert ny.collect(rows, "2.1.322", now)["off_allow"] == []                       # panes not read: nothing is claimed
+    assert ny.collect(rows, "2.1.322", now, herdr={rows[6]["sessionId"]: "herdr://x"})["off_allow"] == ["N"]
+    monkeypatch.setattr(rab, "CFG_STOP", "restart.json could not be read")
+    assert ny.collect(rows, "2.1.322", now, panes=panes)["off_allow"] == []
+    monkeypatch.setattr(rab, "CFG_STOP", None)
+    for lst in ([], None, "A"):
+        monkeypatch.setitem(rab.CFG, "allow_names", lst)
+        assert ny.off_allow_list(rows, rab.CFG, lambda x: True, now) == []
+    assert "..." in ny.allow_list_lines([f"n{i}" for i in range(13)])[0] and ny.allow_list_lines([]) == []
+    # announced once, when it first appears
+    told = []
+    monkeypatch.setattr(rab, "notify", lambda m: told.append(m))
+    monkeypatch.setattr(rab, "LIVE", True)
+    monkeypatch.setattr(ny, "open_now", lambda: [])
+    monkeypatch.setattr(ny, "machine_now", lambda now, write: (None, None))
+    monkeypatch.setitem(rab.CFG, "allow_names", ["A"])
+    ny.refresh(rows, "2.1.322", now, force=True, panes=panes)
+    ny.refresh(rows, "2.1.322", now, force=True, panes=panes)
+    assert len(told) == 1 and "not on restart.json's allow_names" in told[0]
+
+
+def test_G8_10_setup_fleet_says_the_same_and_changes_nothing(tmp_path, monkeypatch, capsys):
+    h = _undo_home(tmp_path, monkeypatch)
+    su, pc, rj = h["su"], h["pc"], h["st"] / "restart.json"
+    rows = [{"name": n, "cwd": "/w", "pid": p, "startedAt": 1} for n, p in (("A", 1), ("B", 2), ("C", 3), ("D", 4))]
+    monkeypatch.setattr(pc, "live_sessions", lambda *a, **k: (rows, "registry"))
+    monkeypatch.setattr(su, "session_tty", lambda pid: f"t{pid}")
+    monkeypatch.setattr(su, "tmux_servers", lambda: {"lanes": {"t1", "t2", "t4"}, None: {"t3"}})
+    monkeypatch.setattr(sys, "argv", ["setup.py", "--fleet", "--apply", "--no-tune-now", "--no-auto-tune", "--no-self-update"])
+    for cfg, want in (({"allow_names": ["A"], "deny_names": ["D"], "tmux_socket": "lanes"}, "1 running session(s) are not on allow_names in restart.json: B."),
+                      ({"allow_names": [], "tmux_socket": "lanes"}, None), ({"allow_names": ["A", "B", "D"], "tmux_socket": "lanes"}, None)):
+        rj.write_text(json.dumps(cfg))
+        was = rj.read_bytes()
+        capsys.readouterr()
+        su.main()
+        out = capsys.readouterr().out
+        assert (want in out if want else "allow_names in restart.json:" not in out), (cfg, out)
+        assert rj.read_bytes() == was
+
+
 def test_G12_7_setup_undo_puts_back_what_apply_changed(tmp_path, monkeypatch, capsys):
     """Seen 2026-11-22: after claude plugin uninstall, autoUpdate true, config.json and checkup/ stayed.
     setup --undo puts back what --apply and --fleet changed, step by step, and names what it leaves."""
