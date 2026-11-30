@@ -789,8 +789,9 @@ def escalate_days(first, now, cfg=None):
 
 
 def handle_ask(s, key, target, ver, newest, okf, l, now):
-    """Background jobs: leave the ask for the session's Stop hook; type it only
-    for a session that has not loaded the hook, and only when that is cheap."""
+    """Background jobs: leave the ask for the session's Stop hook; type it only for a session that has
+    not loaded the hook, or whose hook has had no turn's end to hand it over at for ask_fallback_after
+    (G4.50, row P95: an idle session may never end one), and only when that is cheap."""
     sid = pc.safe_id(s.get("sessionId"))
     name = s["name"]
     askf = os.path.join(pc.ASKS, sid + ".json")
@@ -809,10 +810,11 @@ def handle_ask(s, key, target, ver, newest, okf, l, now):
         log(f"{name}: {ver}->{newest} background jobs: ask left for its Stop hook" + ("" if LIVE else " (DRY)"))
         return
     if a.get("delivered"):
-        log(f"{name}: {ver}->{newest} skip: asked by its Stop hook {int(now - float(a['delivered']))}s ago; "
+        log(f"{name}: {ver}->{newest} skip: asked {'in a typed note' if a.get('by') == 'typed' else 'by its Stop hook'} {int(now - float(a['delivered']))}s ago; "
             f"its jobs still run (asks again after {CFG['ask_again']}s)")
         return
-    if os.path.exists(os.path.join(pc.SEEN, sid)):
+    hooked = os.path.exists(os.path.join(pc.SEEN, sid))
+    if hooked and now - float(a.get("at") or now) < CFG["ask_fallback_after"]:
         log(f"{name}: {ver}->{newest} skip: ask waits for the end of its next turn (its Stop hook is loaded)")
         return
     if l.get("typing_blocked"):
@@ -834,10 +836,47 @@ def handle_ask(s, key, target, ver, newest, okf, l, now):
     if not input_empty(target) or screen_busy(target):
         log(f"{name}: {ver}->{newest} skip: text in the input box or a dialog on screen")
         return
-    sent, how = type_line(target, ask_note(newest, ver, okf, escalate_days(first, now)))
+    note = ask_note(newest, ver, okf, escalate_days(first, now))
+    # G4.50: one delivery. The ask is marked delivered BEFORE the note is typed (the turn it starts ends in the same
+    # Stop hook, also where that hook is loaded and has ended no turn yet), read again first in case that hook handed it over meanwhile, and unmarked when nothing was sent.
+    if LIVE and not mark_ask(askf, now):
+        log(f"{name}: {ver}->{newest} skip: its Stop hook has the ask, or it could not be marked as typed; not typed")
+        return
+    sent = False
+    try:
+        sent, how = type_line(target, note)
+    finally:
+        if LIVE and not sent:
+            unmark_ask(askf, now)
     note_typing(os.path.join(BASE, "state", key + ".mismatch"), sent, how, now)
+    if sent and hooked and LIVE:
+        log(f"{name}: {ver}->{newest} background jobs: no turn ended since the ask was left "
+            f"{int(now - float(a['at']))}s ago; typed it")
     if sent and LIVE:
         stamp(typedf, now)
+
+
+def mark_ask(askf, now):
+    """Mark a waiting ask delivered by typing (G4.50). False when it is no longer waiting or cannot be written."""
+    a = pc.read_json(askf, None)
+    if not isinstance(a, dict) or a.get("delivered"):
+        return False
+    try:
+        pc.write_json_atomic(askf, dict(a, delivered=now, by="typed"))
+        return True
+    except OSError:
+        return False
+
+
+def unmark_ask(askf, now):
+    """Put the ask back as waiting: the note marked at NOW was not sent. Any other mark stays."""
+    a = pc.read_json(askf, None)
+    if isinstance(a, dict) and a.get("by") == "typed" and a.get("delivered") == now:
+        a.pop("by")
+        try:
+            pc.write_json_atomic(askf, dict(a, delivered=None))
+        except OSError:
+            pass
 
 
 def confirm_restart(s, newest, wait=150, target=None):

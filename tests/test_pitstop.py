@@ -1071,6 +1071,145 @@ def _sess(status="idle", version="2.1.319", started=0, name="Lane One"):
             "startedAt": started, "pid": os.getpid()}
 
 
+def test_G4_50_a_question_left_for_a_turn_that_never_comes_is_typed_or_said(tmp_path, monkeypatch):
+    """Row P95 (seen 2026-11-29 on a Linux desktop: two idle sessions with a background shell stood behind for days;
+    the question waited for a turn's end that never came, and the needs-you list gave another reason). After
+    ask_fallback_after with no turn ended the helper types it, once, under the typed path's checks; while those keep
+    it out, the needs-you list says the session is idle, that the question waits, and the one step."""
+    import pitstop_common as pc
+    sid, key = "abcd1234-0000", None
+    real_hook = lambda home: _run("stop_pit_stop.py", {"session_id": sid}, tmp_path, {"CLAUDE_CONFIG_DIR": home})   # noqa: E731
+    rab, typed = _live(tmp_path, monkeypatch, ctx=60_000, idle=3 * 86400)
+    key = rab.lane_key("Lane One", sid)
+    askf, seen = os.path.join(pc.ASKS, sid + ".json"), os.path.join(pc.SEEN, sid)
+    typedf = os.path.join(rab.BASE, "state", key + ".asked")
+    os.makedirs(pc.SEEN)
+    open(seen, "w").write("1 x")                                    # its Stop hook has run: the plugin is loaded there
+    now, after = time.time(), rab.CFG["ask_fallback_after"]
+
+    def go(t):
+        rab.handle(_sess(status="shell"), "2.1.322", "pane", t, {"restart": 0, "compact": 0})
+        return json.load(open(askf))
+
+    def left(**kw):
+        json.dump(dict({"newest": "2.1.322", "ver": "2.1.319", "okf": os.path.join(rab.BASE, "ok", key), "at": now,
+                        "delivered": None, "first": now, "days": 0}, **kw), open(askf, "w"))
+        if os.path.exists(typedf):
+            os.remove(typedf)
+        typed.clear()
+    assert go(now)["delivered"] is None and typed == []              # left for its hook
+    assert go(now + after - 5)["delivered"] is None and typed == []  # not yet
+    assert "ask waits for the end of its next turn" in open(rab.LOG).read()
+    # no turn ended: typed, once, and marked delivered, so the hook at the end of the turn it starts hands over nothing
+    a = go(now + after + 5)
+    assert len(typed) == 1 and "AUTOMATED pit-stop restart" in typed[0] and "2.1.322" in typed[0]
+    assert a["delivered"] == now + after + 5 and a["by"] == "typed" and os.path.exists(typedf)
+    assert go(now + after + 400)["delivered"] == a["delivered"] and len(typed) == 1
+    log = open(rab.LOG).read()
+    assert "no turn ended since the ask was left" in log and "asked in a typed note" in log
+    code, out, err = real_hook(os.environ["CLAUDE_CONFIG_DIR"])
+    assert code == 0 and "background jobs" not in err, (code, err)
+    # asked afresh after ask_again: left for the hook again, then typed again
+    t = now + after + 5 + rab.CFG["ask_again"]
+    b = go(t)
+    assert b["delivered"] is None and "by" not in b and len(typed) == 1
+    go(t + after + 5)
+    assert len(typed) == 2
+
+    # every check of the typed path keeps it out, and the ask stays waiting, for the hook or a later run
+    late = now + after + 5
+    for what, ctx, idle, name, val in (("cold and large", 700_000, 3 * 86400, None, None),
+                                       ("not idle long enough", 60_000, 1, None, None),
+                                       ("text in the box", 60_000, 9000, "input_empty", lambda t: False),
+                                       ("a dialog", 60_000, 9000, "screen_busy", lambda t: True)):
+        left()
+        with monkeypatch.context() as m:
+            if name:
+                m.setattr(rab, name, val)
+            rab.handle_ask(_sess(), key, "pane", "2.1.319", "2.1.322", "/x", {"ctx": ctx, "idle": idle}, late)
+        assert typed == [] and json.load(open(askf))["delivered"] is None and not os.path.exists(typedf), what
+    left()
+    rab.handle_ask(_sess(), key, "pane", "2.1.319", "2.1.322", "/x",
+                   {"ctx": 60_000, "idle": 9000, "typing_blocked": "backing off"}, late)
+    assert typed == [] and json.load(open(askf))["delivered"] is None
+    # a large context with a warm cache is cheap: typed
+    left()
+    rab.handle_ask(_sess(), key, "pane", "2.1.319", "2.1.322", "/x",
+                   {"ctx": 700_000, "idle": 300, "call_age": 300}, late)
+    assert len(typed) == 1
+
+    # the box did not hold the text, or typing failed: not sent, so it waits again; no stamp says it was typed
+    def broken(t, text):
+        raise OSError("pane gone")
+    ok_line = {"ctx": 60_000, "idle": 9000}
+    left()
+    monkeypatch.setattr(rab, "type_line", lambda t, text: (False, "mismatch"))
+    rab.handle_ask(_sess(), key, "pane", "2.1.319", "2.1.322", "/x", ok_line, late)
+    assert json.load(open(askf))["delivered"] is None and "by" not in json.load(open(askf)) and not os.path.exists(typedf)
+    monkeypatch.setattr(rab, "type_line", broken)
+    with pytest.raises(OSError):
+        rab.handle_ask(_sess(), key, "pane", "2.1.319", "2.1.322", "/x", ok_line, late)
+    assert json.load(open(askf))["delivered"] is None
+    # marked before a key is sent; handed over by the hook between the read and the typing, or not writable: no keys
+    saw = []
+    monkeypatch.setattr(rab, "type_line", lambda t, text: (saw.append(json.load(open(askf)).get("by")), (True, ""))[1])
+    left()
+    rab.handle_ask(_sess(), key, "pane", "2.1.319", "2.1.322", "/x", ok_line, late)
+    assert saw == ["typed"]
+    left()
+
+    def hook_hands_it_over(t):
+        left(delivered=late - 1)
+        return False
+    with monkeypatch.context() as m:
+        m.setattr(rab, "screen_busy", hook_hands_it_over)
+        rab.handle_ask(_sess(), key, "pane", "2.1.319", "2.1.322", "/x", ok_line, late)
+    assert saw == ["typed"] and json.load(open(askf))["delivered"] == late - 1
+    left()
+    with monkeypatch.context() as m:
+        m.setattr(rab.pc, "write_json_atomic", lambda *a, **k: (_ for _ in ()).throw(OSError("full")))
+        rab.handle_ask(_sess(), key, "pane", "2.1.319", "2.1.322", "/x", ok_line, late)
+    assert saw == ["typed"] and not os.path.exists(typedf)
+    # a dry run types nothing and writes nothing
+    with monkeypatch.context() as m:
+        m.setattr(rab, "LIVE", False)
+        left()
+        rab.handle_ask(_sess(), key, "pane", "2.1.319", "2.1.322", "/x", ok_line, late)
+    assert json.load(open(askf))["delivered"] is None and not os.path.exists(typedf)
+    # a session not known to have the hook: typed as before, and marked too (its hook may be loaded and have ended no
+    # turn yet: seen on a stand-in 2026-11-30, the typed note's own turn then handed the same question over again)
+    left()
+    os.remove(seen)
+    rab.handle_ask(_sess(), key, "pane", "2.1.319", "2.1.322", "/x", ok_line, late)
+    assert json.load(open(askf))["by"] == "typed" and os.path.exists(typedf)
+    assert real_hook(os.environ["CLAUDE_CONFIG_DIR"])[0] == 0
+
+    # the needs-you list
+    (tmp_path / "ny").mkdir()
+    pc, rab, ny = _needs(tmp_path / "ny", monkeypatch, {"allow_names": ["A"]})
+    for d in (pc.ASKS, pc.SEEN, os.path.join(rab.BASE, "state")):
+        os.makedirs(d, exist_ok=True)
+    os.utime(os.path.join(pc.VERSIONS, "2.1.322"), (now - 6 * 86400, now - 6 * 86400))
+    ask, open_seen = os.path.join(pc.ASKS, "a-0000.json"), os.path.join(pc.SEEN, "a-0000")
+    open(open_seen, "w").write("1 x")
+
+    def why(status, **kw):
+        json.dump(dict({"newest": "2.1.322", "ver": "2.1.319", "at": now - 40_000, "delivered": None}, **kw), open(ask, "w"))
+        return ny.collect([_s("A", version="2.1.319", status=status, st_age=4 * 86400, now=now)], "2.1.322", now)["stuck"][0][3]
+    w = why("shell")
+    assert "it has been idle 4 days" in w and "waits for its next turn to end: send it any message" in w, w
+    assert "asked" not in w
+    # its jobs ended since (status idle): the old question is not what keeps it; a dialog or a turn is named as that
+    assert all("next turn" not in why(st) for st in ("idle", "waiting", "busy"))
+    assert "asked to list and stop them 2 hours ago" in why("shell", delivered=now - 7200)
+    assert "next turn" not in why("shell", ver="2.1.318") and "next turn" not in why("shell", newest="2.1.321")
+    os.remove(open_seen)                                            # no hook there: no message makes it come; not "asked"
+    w = why("shell")
+    assert "its background jobs never stop" in w and "asked" not in w and "next turn" not in w
+    open(os.path.join(rab.BASE, "state", rab.lane_key("A", "a-0000") + ".asked"), "w").write(str(now - 10_800))
+    assert "asked to list and stop them 3 hours ago" in why("shell")
+
+
 def test_G2_37_restart_only_into_a_native_build(tmp_path, monkeypatch, capsys):
     """Row P104 (seen 2026-11-29 on a Linux server: sessions started from an npm install, the native install added
     while they ran; the helper typed /restart into one and it answered "Unknown command: /restart"). Before typing,

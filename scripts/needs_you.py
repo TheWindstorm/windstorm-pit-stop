@@ -124,13 +124,17 @@ def collect(sessions, newest, now, panes=None, machine=None, machine_behind_s=No
                        f"with claude --resume")
             elif panes and not panes.get(rab.pid_tty(s.get("pid")) or "") and not (herdr or {}).get(s.get("sessionId") or ""):
                 why = "it is not in a tmux pane or a Herdr pane the helper can type into"
+            elif (jobs := jobs_wait(sid, st, ver, newest, st_age)):
+                why = jobs
             elif st == "waiting":
                 why = "it is waiting on a question or permission prompt"
             elif st == "shell":
                 ask = pc.read_json(os.path.join(pc.ASKS, sid + ".json"), None)
                 why = "its background jobs never stop, and Claude Code will not restart a session while they run"
-                if isinstance(ask, dict) and ask.get("at"):
-                    why += f" (asked to list and stop them {hours(max(0, now - float(ask['at'])))} ago)"
+                typed = rab.age_of(os.path.join(rab.BASE, "state", key + ".asked"), now)
+                asked = ask_seconds(ask, None if typed is None else now - typed)
+                if asked is not None:      # only a question that reached it (G4.50), never one still waiting
+                    why += f" (asked to list and stop them {hours(max(0, now - asked))} ago)"
             elif st == "busy":
                 why = "it is in the middle of a turn right now; the helper looks again every few minutes"
             else:
@@ -156,6 +160,28 @@ def collect(sessions, newest, now, panes=None, machine=None, machine_behind_s=No
             "machine_said": machine_said(machine), "machine_two": len((machine or {}).get("running") or []) > 1,
             "machine_behind_s": machine_behind_s, "open": open_ or [], "helper_stop": rab.CFG_STOP,
             "trust": [(n, c, max(0, now - t)) for n, c, t in rab.trust_waits()]}
+
+
+def jobs_wait(sid, st, ver, newest, idle_for):
+    """G4.50 (row P95): the reason for an idle session whose question about its background jobs still waits for a turn
+    to end: how long it has been idle, and the one step a person can take. None for any other session: one whose status
+    is "idle" has no background jobs now, so an old question on record is not what keeps it."""
+    if st != "shell" or not os.path.exists(os.path.join(pc.SEEN, sid)):
+        return None
+    a = pc.read_json(os.path.join(pc.ASKS, sid + ".json"), None)
+    if not isinstance(a, dict) or a.get("delivered") or a.get("ver") != ver or a.get("newest") != newest:
+        return None
+    idle = f"it has been idle {hours(idle_for)}" if idle_for is not None and idle_for >= 3600 else "it is idle"
+    return (f"{idle}, and the question about its background jobs waits for its next turn to end: send it any message "
+            f"(Claude Code will not restart a session while they run)")
+
+
+def ask_seconds(ask, typed):
+    """When the question about its background jobs REACHED a session (handed over, or TYPED by the helper), or None."""
+    times = [ask["delivered"]] if isinstance(ask, dict) and isinstance(ask.get("delivered"), (int, float)) \
+        and not isinstance(ask.get("delivered"), bool) else []
+    times += [typed] if typed is not None else []
+    return max(times) if times else None
 
 
 def render(d, now):
