@@ -4300,6 +4300,33 @@ def test_G12_56_undo_catalog_line_from_the_record(tmp_path, monkeypatch, capsys)
                     "(autoUpdate <not set>)")
     assert "setup wrote" not in line and json.loads(sp.read_text()) == declared
 
+def _setup_out(h, monkeypatch, capsys, *words):
+    """Setup's printed lines in _undo_home's made home."""
+    monkeypatch.setattr(sys, "argv", ["setup.py", *words])
+    capsys.readouterr()
+    h["su"].main()
+    return capsys.readouterr().out
+
+
+def test_G12_39_setups_tuning_line_says_what_config_json_holds(tmp_path, monkeypatch, capsys):
+    """Row P58 (seen 2026-11-25 on a stock guest): with --no-auto-tune, step 1 said "left off" while config.json held
+    auto_tune true and kept the same bytes. It says what the file holds now; it changes nothing."""
+    h = _undo_home(tmp_path, monkeypatch)
+    cfg = h["st"] / "config.json"
+    for text, want in (('{"auto_tune": true}', "auto_tune true, so daily tuning stays ON"),
+                       ('{"auto_tune": false}', "auto_tune false, so daily tuning is off"),
+                       ('{"nudge": false}', "auto_tune <not set>, so daily tuning is off"),
+                       ('{"auto_tune": tr', "config.json could not be read")):
+        for mode in ((), ("--apply",)):
+            cfg.write_text(text)
+            out = _setup_out(h, monkeypatch, capsys, *mode, "--no-auto-tune", "--no-tune-now", "--no-self-update")
+            line = next(x for x in out.splitlines() if x.startswith("1. Tuning: "))
+            assert line.startswith(f"1. Tuning: setting left as it is (--no-auto-tune): {want}; usage budget:"), line
+            assert "left off" not in line and cfg.read_text() == text
+    line = _setup_out(h, monkeypatch, capsys, "--no-tune-now", "--no-self-update").splitlines()
+    assert any(x.startswith("1. Tuning: ON (auto_tune: true), daily") for x in line)
+
+
 # ---- 0.6.0: Claude Code updated by Pit Stop, whatever installed it ----
 
 def test_G6_2_classify_version_manager_shims():

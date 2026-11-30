@@ -1819,7 +1819,15 @@ def main():
               "Pit Stop cannot restart sessions onto a new version here; holding refreshes for a break and tuning work.")
 
     budget = a.budget or (pc.config().get("budget") if pc.config().get("budget") in op.BUDGETS else None) or "balanced"
-    print("1. Tuning: " + ("left off (--no-auto-tune)" if a.no_auto_tune else "ON (auto_tune: true), daily")
+    if a.no_auto_tune:      # G12.39 (row P58): what config.json holds, never what the flag's name suggests
+        held, unread = pc.read_json_strict(pc.CONFIG)
+        tuning = ("setting left as it is (--no-auto-tune): " + (
+            "config.json could not be read" if unread or not isinstance(held, dict) else
+            "auto_tune true, so daily tuning stays ON" if held.get("auto_tune") is True else
+            f"auto_tune {json_word(held.get('auto_tune', MISSING))}, so daily tuning is off"))
+    else:
+        tuning = "ON (auto_tune: true), daily"
+    print("1. Tuning: " + tuning
           + f"; usage budget: {budget}" + ("" if a.budget else " (change it with --budget economy|balanced|roomy)"))
     if a.apply and (a.budget or not a.no_auto_tune):
         cfg, err = pc.read_json_strict(pc.CONFIG)
