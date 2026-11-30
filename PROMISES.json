@@ -1188,6 +1188,20 @@
    "moved_why": "",
    "moved_by_person": "",
    "filed": "By the maintainer's word, 2026-11-28: waits for a real report. A session on a listed model at a smaller size than the list's has not been seen; the public model table gives each listed model the list's size."
+  },
+  {
+   "id": "P94",
+   "codon": "G2.35",
+   "issue": 161,
+   "owner": "maintainer",
+   "first_ship_in": "0.6.4",
+   "ship_in": "0.6.4",
+   "seen": "2026-11-28, read in the code, not seen: on macOS the fleet helper runs from Pit Stop's launch agent and starts a folder's tune in a session of its own, and then its run ends. Whether launchd lets that tune finish after the job's own process has ended has not been seen: on a Mac test account the helper logged 'tune started' twice from the launch agent, each in a folder with no history, so each tune ended at once. The Linux form was seen: a systemd unit that ends what a run starts cut each tune short (row P60).",
+   "promise": "On macOS, a tune the fleet helper starts from Pit Stop's launch agent runs to its end after the helper's run has ended: the folder gets its stamp and autotune.log its line. Seen on a Mac test account in a folder with history, the tune read after the job's process has ended.",
+   "test": "",
+   "proven": "",
+   "moved_why": "",
+   "moved_by_person": ""
   }
  ],
  "declined": []

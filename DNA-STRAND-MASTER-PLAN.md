@@ -190,6 +190,8 @@ An automatic compaction is held by a PreCompact hook until the session reaches a
 
 **G2.34 A size taken from a model's name alone is said as assumed (open).** Where `recommend()` in `scripts/optimize.py` takes the context limit from a listed id alone, it says the size as assumed with `pass --context-limit`; as fact only where the session's own record or the person names the size, or the folder's peak has passed the smaller size. Filed: waits for a real report (row P93). Proof: `test_G2_34_a_size_from_a_models_name_alone_is_said_as_assumed`.
 
+**G2.35 A fleet tune started from the launch agent finishes after the run ends (open).** On macOS, a tune `restart_at_break.py` starts from Pit Stop's launch agent (in a session of its own) leaves the folder's stamp and its line in `autotune.log` after the helper's run has ended. The Linux form is G2.32 (row P60). Proof: `test_G2_35_a_tune_started_from_the_launch_agent_finishes_after_the_run_ends`.
+
 ### G3 Shared readers
 One shared module, `scripts/pitstop_common.py`, plus the hook generation file, reads Claude Code's transcripts, session listings, plugin records and Pit Stop's own state the same way for every part of the plugin.
 
