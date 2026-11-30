@@ -4362,6 +4362,31 @@ def test_G12_34_setup_does_not_say_left_as_it_is_after_closing_a_mode(tmp_path, 
     assert f"5. {rj}: exists, left exactly as it is" in out
 
 
+def test_G2_31_setups_tune_now_leaves_out_what_tune_folders_leaves_out(tmp_path, monkeypatch, capsys):
+    """Row P57 (read in the code 2026-11-25): setup's tune now wrote points into the folders daily tuning leaves
+    alone. It reads the same tune_folders list; a left-out folder is named and nothing is written in it."""
+    h = _undo_home(tmp_path, monkeypatch)
+    other = tmp_path / "other"
+    other.mkdir()
+    su, pc, proj, local = h["su"], h["pc"], h["proj"], h["local"]
+    before = open(local).read()
+    monkeypatch.setattr(pc, "live_sessions", lambda *a, **k: ([{"cwd": proj, "version": "2.1.319"},
+                                                               {"cwd": str(other), "version": "2.1.319"}], "registry"))
+    cfg = h["st"] / "config.json"
+    cfg.write_text(json.dumps({"tune_folders": [str(other)]}))
+    out = _setup_out(h, monkeypatch, capsys, "--apply", "--no-auto-tune", "--no-self-update")
+    assert f"{proj}: left out: not in config.json's tune_folders list; nothing written" in out.replace("~", pc.HOME)
+    assert "2. Tune now: 1 folder(s)" in out and open(local).read() == before
+    assert not (other / ".claude").exists()                                              # listed, no history: as before
+    cfg.write_text(json.dumps({"tune_folders": [str(other), proj]}))                     # listed: tuned
+    out = _setup_out(h, monkeypatch, capsys, "--apply", "--no-auto-tune", "--no-self-update")
+    assert "left out" not in out and open(local).read() != before
+    open(local, "w").write(before)
+    cfg.write_text("{}")                                                                 # no list: every folder
+    out = _setup_out(h, monkeypatch, capsys, "--apply", "--no-auto-tune", "--no-self-update")
+    assert "left out" not in out and open(local).read() != before
+
+
 # ---- 0.6.0: Claude Code updated by Pit Stop, whatever installed it ----
 
 def test_G6_2_classify_version_manager_shims():

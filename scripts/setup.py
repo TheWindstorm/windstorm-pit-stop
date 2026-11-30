@@ -1849,7 +1849,13 @@ def main():
     if a.no_tune_now:
         print("2. Tune now: skipped (--no-tune-now)")
     else:
+        # G2.31 (row P57): the folders daily tuning leaves out are left out here too
+        tcfg = pc.config()
+        out_ = [d for d in folders if not pc.tune_wanted(d, tcfg)]
+        folders = [d for d in folders if d not in out_]
         print(f"2. Tune now: {len(folders)} folder(s)")
+        for d in out_:
+            print(foreign(f"   {d.replace(pc.HOME, '~')}: left out: not in config.json's tune_folders list; nothing written"))
         for d in folders:
             if not os.path.isdir(d):
                 continue

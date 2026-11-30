@@ -300,7 +300,7 @@ Pit Stop writes in these places only.
 - **PreCompact** (automatic compactions only). It writes `precompact.log` and `holds/<session>`.
 
 **Installing Pit Stop does not tune a folder.** A folder gets its two points in one of three ways:
-- from `/pit-stop setup`, which tunes the folder of every session running at that moment and the folder setup is run in (it does not read a `tune_folders` list; `--no-tune-now` skips this);
+- from `/pit-stop setup`, which tunes the folder of every session running at that moment and the folder setup is run in, unless a `tune_folders` list in `config.json` leaves the folder out (it is named as left out; `--no-tune-now` skips this step);
 - from `/pit-stop optimize --apply`, run in that folder;
 - from daily tuning when it is on, at a session's start and at its turn ends, unless a `tune_folders` list in `config.json` leaves the folder out.
 
