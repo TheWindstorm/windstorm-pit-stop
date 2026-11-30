@@ -26,8 +26,8 @@ ASKS = os.path.join(STATE_DIR, "asks")             # background-jobs asks waitin
 SEEN = os.path.join(STATE_DIR, "seen")             # sessions whose Stop hook has run (the plugin is loaded there)
 # Every name Pit Stop itself writes at the top of STATE_DIR (G12.10). A test holds it against the code. A log
 # rotates to "<name>.1"; a settings copy is "<name>.bak-pitstop-<UTC time>". Anything else there is not ours.
-STATE_NAMES = frozenset({"asks", "autotune.log", "bin", "checkup", "config.json", "folders", "holds", "lanes",
-                         "machine-behind.json", "needs-you.md", "nudged", "precompact.log", "released.json",
+STATE_NAMES = frozenset({"asks", "autotune.log", "bin", "checkup", "claude-path.json", "config.json", "folders",
+                         "holds", "lanes", "machine-behind.json", "needs-you.md", "nudged", "precompact.log", "released.json",
                          "restart", "restart.json", "seen", "setup-undo.json", "started", "stop.log", "tuned"})
 
 
@@ -223,7 +223,7 @@ def newest_installed_version():
 def newest_local_version():
     """The newest Claude Code a new session on this machine can start, whatever
     installed it: the native installer's newest, else the version of the
-    claude on PATH (npm, Homebrew, WinGet, mise, ...: see install_method.py).
+    claude sessions run (npm, Homebrew, WinGet, mise, ...: see install_method.py).
     None when neither is found. Restarts with /restart still need the native
     install; this is for judging and reporting "behind"."""
     v = newest_installed_version()

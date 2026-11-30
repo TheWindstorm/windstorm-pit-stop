@@ -3061,6 +3061,8 @@ def _no_release_fetch(tmp_path, monkeypatch):
     import install_method as im
     monkeypatch.setattr(im, "RELEASED_FILE", str(tmp_path / "released.json"))
     monkeypatch.setattr(im, "BEHIND_FILE", str(tmp_path / "machine-behind.json"))
+    monkeypatch.setattr(im, "KEPT_FILE", str(tmp_path / "claude-path.json"))
+    monkeypatch.setattr(im, "SYSTEM_PLACES", ())        # this machine's own copies are no part of a test
 
 
 def test_G6_1_every_install_method_is_named_from_where_claude_really_lives():
@@ -3116,6 +3118,225 @@ def test_G6_4_a_version_manager_pin_is_found_nearest_folder_first(tmp_path):
     (home / ".tool-versions").write_text("nodejs 22.1.0\nclaude 2.1.300\n")
     assert im.tool_pin("asdf", str(proj), str(home)) == (str(home / ".tool-versions"), "2.1.300")
     assert im.tool_pin("npm", str(proj), str(home)) == (None, None)
+
+
+def test_G6_19_the_claude_named_is_the_one_sessions_run(tmp_path, monkeypatch):
+    """Row P17 (seen 2026-11-23 and 2026-11-29 on two Linux machines: a helper with a short PATH named a root-owned
+    npm copy nothing runs, called the machine behind, and gave two sessions npm's reason). What running sessions
+    execute comes first, then the claude setup kept, else "could not be told"; never a PATH alone. A second install
+    is named, two running ones are both named and nothing is updated, and a read that fails is never "none"."""
+    import shutil as sh
+    import install_method as im
+    import pitstop_common as pc
+    home, reg = tmp_path / "home", tmp_path / "sessions"
+    vers, nat_bin = home / ".local" / "share" / "claude" / "versions", home / ".local" / "bin"
+    pkg, npm_bin = tmp_path / "npm" / "lib" / "node_modules" / "@anthropic-ai" / "claude-code", tmp_path / "npm" / "bin"
+    for d in (reg, vers, nat_bin, pkg, npm_bin):
+        d.mkdir(parents=True)
+    sleep = sh.which("sleep") or "/bin/sleep"
+    for v in ("2.1.319", "2.1.332"):
+        sh.copy2(sleep, vers / v)
+    os.symlink(vers / "2.1.332", nat_bin / "claude")
+    (pkg / "package.json").write_text(json.dumps({"version": "2.1.280"}))
+    (pkg / "cli.js").write_text("import time\ntime.sleep(60)\n")      # stands for node's script: python runs it here
+    (pkg / "cli.js").chmod(0o755)
+    os.symlink(pkg / "cli.js", npm_bin / "claude")
+    for k, v in (("HOME", str(home)), ("VERSIONS", str(vers)), ("SESSIONS", str(reg))):
+        monkeypatch.setattr(pc, k, v)
+    monkeypatch.setenv("PATH", f"{npm_bin}{os.pathsep}{os.environ['PATH'].split(os.pathsep)[0]}")   # the timer's: npm first
+    shutil_which = sh.which
+    monkeypatch.setattr(im.shutil, "which", lambda n, path=None: None if n == "claude" and path and "stubs" in path
+                        else shutil_which(n, path=path))
+    rel = dict(now=1000, fetch=lambda ch: "2.1.333", allowed=True, write=False)
+    procs = []
+
+    def start(argv, **kw):
+        p = subprocess.Popen(argv)
+        procs.append(p)
+        (reg / f"{p.pid}.json").write_text(json.dumps(dict({"pid": p.pid, "sessionId": f"s{p.pid}", "kind": "interactive",
+                                                            "entrypoint": "cli"}, **kw)))
+        return p
+
+    def lines(m):
+        return "\n".join(im.describe(m, 1000))
+    try:
+        # nothing running and nothing kept: not told, however much the PATH offers; nothing is updated
+        m = im.machine(**rel)
+        assert (m["method"], m["installed"], m["told"], m["behind"], m["restart_ok"]) == ("unknown", None, False, False, False)
+        assert "could not be told which one your sessions run: no session is running" in lines(m)
+        assert "Another Claude Code is here: npm 2.1.280" in lines(m) and "is not known" in lines(m)
+        assert im.update_plan(m, cfg={}, env={}, settings={})[0] is None and im.find_claude() == (None, None)
+
+        # (1) a session on the native build, an old version of it: the native install is named, at its newest
+        a = start([str(vers / "2.1.319"), "60"])
+        time.sleep(0.2)
+        m = im.machine(**rel)
+        assert (m["method"], m["installed"], m["source"], m["restart_ok"]) == ("native", "2.1.332", "sessions", True)
+        assert "Another Claude Code is here: npm 2.1.280" in lines(m) and "no session runs it" in lines(m)
+        assert im.update_plan(m, cfg={}, env={}, settings={})[0] == [str(nat_bin / "claude"), "update"]
+        assert "To move it: ~/.local/bin/claude update" in lines(m)               # which copy, with two here
+        assert "to move it: ~/.local/bin/claude update" in __import__("needs_you").headline(
+            {"machine": m, "waiting": [], "stuck": [], "by_hand": []})
+        assert "To move it: claude update" in lines(dict(m, others=[]))
+        assert "/npm/" not in "\n".join(im.describe(m, 1000, paths=False))         # the page to show others
+        (vers / "2.1.319").unlink()                                               # an update removed its file
+        assert im.machine(**rel)["method"] == "native"
+        # ... first even over what setup kept, when that is the other copy; both named
+        kept = tmp_path / "claude-path.json"
+        kept.write_text(json.dumps({"path": str(npm_bin / "claude")}))
+        m = im.machine(**rel)
+        assert m["method"] == "native" and [k[0] for _, _, k in m["others"]] == ["npm"]
+        # needs-you: the note of the other copy, and no step asked of a person for it
+        ny = __import__("needs_you")
+        assert ny.machine_said(m) == im.disagreement(m) and len(ny.machine_said(m)) == 1
+
+        # two installs running (the npm build runs as another program: its script is read): both named, none updated
+        b = start([sys.executable, str(pkg / "cli.js")])
+        time.sleep(0.3)
+        assert im.program_of(b.pid) == str(pkg / "cli.js")
+        m = im.machine(**rel)
+        assert "Sessions here run more than one Claude Code" in lines(m) and "npm, its folder at 2.1.280" in lines(m)
+        assert "1 session(s) run Anthropic's native installer" in lines(m) and m["restart_ok"] is True
+        plan, why = im.update_plan(m, cfg={}, env={}, settings={})
+        assert plan is None and "more than one Claude Code" in why
+        rab = __import__("restart_at_break")
+        monkeypatch.setitem(rab.CFG, "claude_updates", "auto")
+        ran = []
+        rab.update_claude_code(99_000.0, run=lambda c, t: ran.append(c), machine=dict(m, behind=True))
+        assert ran == []
+        # npm updates by renaming the package's folder and deleting it under the running session: the same install
+        moved = pkg.parent / ".claude-code-5iQmzSUX"
+        moved.mkdir()
+        sh.copy2(sleep, moved / "claude.exe")
+        e = subprocess.Popen([str(moved / "claude.exe"), "60"])
+        procs.append(e)
+        time.sleep(0.2)
+        (moved / "claude.exe").unlink()
+        moved.rmdir()
+        assert im.program_of(e.pid) == str(pkg / "claude.exe") and im.install_key(im.program_of(e.pid)) == ("npm", str(pkg))
+        # the needs-you list says it, as something that needs a person; a third npm session changes no /restart answer
+        now = time.time()
+        monkeypatch.setattr(ny, "open_now", lambda: [])
+        c = start([sys.executable, str(pkg / "cli.js")])
+        time.sleep(0.3)
+        m2 = im.machine(**rel)
+        assert m2["method"] == "npm" and m2["restart_ok"] is True
+        text = ny.render(ny.collect([], "2.1.332", now, machine=m2), now)
+        assert "Which Claude Code this machine's sessions run:" in text and "- Sessions here run more than one" in text
+        assert "Nothing needs you" not in text
+        # only the npm copy running, with the native install beside it: never updated by Pit Stop (Claude Code's own
+        # npm update can remove the native claude command), and the advice says so; with no native one it is updated
+        one = dict(m2, behind=True, blocked=None, running=[], others=m["others"] + [["/h/.local/bin/claude", "/h/v", ["native", "/h"]]])
+        plan, why = im.update_plan(one, cfg={}, env={}, settings={})
+        assert plan is None and "can remove the native install's claude command" in why
+        assert "choose first which one stays" in im.mover(dict(one, update="claude update"))
+        alone = dict(one, others=[])
+        assert im.update_plan(alone, cfg={}, env={}, settings={})[0] == [str(npm_bin / "claude"), "update"]
+        (reg / f"{c.pid}.json").unlink()
+        # a row whose process id is another process's now (Linux: its start time) is not a session
+        if os.path.isdir("/proc/self"):
+            d = json.loads((reg / f"{b.pid}.json").read_text())
+            (reg / f"{b.pid}.json").write_text(json.dumps(dict(d, procStart="1")))
+            assert len(im.machine(**rel)["running"]) == 1
+        # an editor's session runs the editor's own copy: not counted
+        (reg / f"{b.pid}.json").write_text(json.dumps({"pid": b.pid, "kind": "interactive", "entrypoint": "claude-vscode"}))
+        assert len(im.machine(**rel)["running"]) == 1
+
+        # each read that can fail, in turn: never "none", and never an update
+        for row, proc_ok in (("{", True), (json.dumps({"pid": b.pid, "entrypoint": "cli"}), False)):
+            (reg / f"{b.pid}.json").write_text(row)
+            real_po = im.program_of
+            progs = im.session_programs(lambda pid: real_po(pid) if proc_ok or pid != b.pid else None)
+            assert progs[1] == 1 and "could not be read" in progs[2], row
+            m = im.machine(programs=progs, **rel)
+            assert m["method"] == "native" and "could not be read" in lines(m)
+            plan, why = im.update_plan(dict(m, behind=True), cfg={}, env={}, settings={})
+            assert plan is None and "could not be read" in why
+        m = im.machine(programs=([], 2, "the program 2 running session(s) execute could not be read"), **rel)   # (2), said so
+        assert m["source"] == "setup" and "The program 2 running" in lines(m)
+        assert im.update_plan(m, cfg={}, env={}, settings={})[0] is None
+        monkeypatch.setattr(im.os, "listdir", lambda p, real=os.listdir: (_ for _ in ()).throw(PermissionError())
+                            if str(p) == str(reg) else real(p))
+        assert im.session_programs()[1:] == (1, "Claude Code's list of running sessions could not be read (PermissionError)")
+    finally:
+        for p in procs:
+            p.kill(), p.wait()
+
+
+STUBS_PATH = os.environ["PATH"]                # as conftest set it: its stubs first
+
+
+def test_G6_19_what_setup_keeps_is_used_only_where_no_session_runs(tmp_path, monkeypatch):
+    """Row P17, source (2): the note setup keeps has three answers (there, not there, could not be read); gone or not
+    read is "could not be told", never the PATH. Only setup writes it, its plan names it, undo removes it."""
+    import install_method as im
+    import pitstop_common as pc
+    import setup as su
+    im_, path, _work = _oc3(tmp_path, monkeypatch)
+    monkeypatch.setattr(pc, "SESSIONS", str(tmp_path / "no-sessions"))
+    claude, kept = os.path.join(path, "claude"), tmp_path / "claude-path.json"
+    monkeypatch.setenv("PATH", path)
+    rel = dict(now=1000, fetch=lambda ch: "2.1.325", allowed=True, write=False)
+    line = su.keep_claude(False)                                         # the plan: named, not written
+    assert "would keep" in line and str(kept) in line and "/.local/bin/claude" in line and not kept.exists()
+    assert "kept in" in su.keep_claude(True) and json.loads(kept.read_text()) == {"path": claude}
+    m = im.machine(**rel)
+    assert (m["source"], m["method"], m["installed"]) == ("setup", "mise", "2.1.322") and m["blocked"] is None
+    assert im.update_plan(m, cfg={}, which=lambda n: "/usr/bin/" + n, env={}, settings={})[0]
+    monkeypatch.setenv("PATH", str(tmp_path / "empty"))                  # a short PATH changes nothing
+    assert im.machine(**rel)["source"] == "setup"
+    assert "no note of it kept" in su.keep_claude(True) and json.loads(kept.read_text()) == {"path": claude}
+    for content, said in (("{", "could not be read (JSONDecodeError)"), ("[]", "could not be read (TypeError)"),
+                          ('{"path": "claude"}', "could not be read (ValueError)"),
+                          (json.dumps({"path": str(tmp_path / "gone")}), "is no longer there"), (None, "has not kept")):
+        monkeypatch.setenv("PATH", path)
+        kept.unlink() if content is None else kept.write_text(content)
+        m = im.machine(**rel)
+        assert m["told"] is False and said in m["why"] and said in "\n".join(im.describe(m, 1000)), content
+        assert im.update_plan(m, cfg={}, env={}, settings={}) == (None, m["blocked"])
+    ny = __import__("needs_you")
+    assert ny.machine_said(m)[0].startswith("Claude Code here: could not be told")
+    # a count kept for another install starts again; the same install's goes on
+    b = str(tmp_path / "b.json")
+    one, two = {"behind": True, "key": ["npm", "/x"]}, {"behind": True, "key": ["native", "/y"]}
+    assert im.behind_for(one, 1000, b) == 0 and im.behind_for(one, 5000, b) == 4000 and im.behind_for(two, 6000, b) == 0
+    # the update's program is never one found on a PATH, and a version manager's own program goes first
+    w = lambda n: "/usr/bin/" + n   # noqa: E731
+    assert im.update_plan(_mach(path=None), cfg={}, which=w, env={}, settings={}) == (None, "no claude program found")
+    cask = str(tmp_path / "hb" / "Caskroom" / "claude-code" / "2.1.322" / "claude")
+    assert im.update_plan(_mach(method="homebrew", real=cask), cfg={}, which=w, env={}, settings={})[0] is None
+    (tmp_path / "hb" / "bin").mkdir(parents=True)
+    (tmp_path / "hb" / "bin" / "brew").write_text("")
+    assert im.update_plan(_mach(method="homebrew", real=cask), cfg={}, which=w, env={}, settings={})[0][0] == \
+        str(tmp_path / "hb" / "bin" / "brew")
+    assert im.update_plan(_mach(method="mise", real="/opt/m/mise"), cfg={}, which=w, env={}, settings={})[0][0] == "/opt/m/mise"
+    # setup itself, in a home of its own: the plan names the note and writes none, --apply writes it, --undo removes it
+    h = tmp_path / "h"
+    (h / "bin").mkdir(parents=True)
+    (h / "bin" / "claude").write_text("#!/bin/sh\necho '2.1.322 (Claude Code)'\n")
+    (h / "bin" / "claude").chmod(0o755)
+    env = dict(os.environ, HOME=str(h), CLAUDE_CONFIG_DIR=str(h / ".claude"), PATH=f"{h / 'bin'}{os.pathsep}{STUBS_PATH}")
+
+    def setup_run(*words):
+        r = subprocess.run([sys.executable, "-I", os.path.join(ROOT, "scripts", "setup.py"), *words], env=env, cwd=str(h),
+                           capture_output=True, text=True, timeout=60, stdin=subprocess.DEVNULL)
+        return r.stdout + r.stderr
+    f, flags = h / ".claude" / "pit-stop" / "claude-path.json", ("--no-auto-tune", "--no-tune-now", "--no-self-update")
+    out = setup_run(*flags)
+    assert "would keep in ~/.claude/pit-stop/claude-path.json" in out and not f.exists(), out
+    assert "Claude Code here: 2.1.322" in out and "newest installed Claude Code: 2.1.322" in out, out
+    setup_run(*flags, "--apply")
+    assert json.loads(f.read_text()) == {"path": str(h / "bin" / "claude")}
+    assert "claude-path.json" in setup_run("--undo") and not f.exists()
+    # undo removes the note, by name
+    assert pc.state_name_is_ours("claude-path.json")
+    os.makedirs(pc.STATE_DIR, exist_ok=True)
+    note = os.path.join(pc.STATE_DIR, "claude-path.json")
+    with open(note, "w") as f:
+        f.write("{}")
+    monkeypatch.setattr(su, "already_scheduled", lambda: [])
+    out = "\n".join(su.undo(ledger=str(tmp_path / "none.json"), run_cmd=lambda *a, **k: None))
+    assert "claude-path.json" in out and not os.path.exists(note)
 
 
 def test_G6_5_channel_follows_the_cask_name_or_the_settings(tmp_path):

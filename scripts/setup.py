@@ -1138,6 +1138,22 @@ def close_open(apply, home=None):
 SETTINGS = os.path.join(pc.CLAUDE_DIR, "settings.json")
 
 
+def keep_claude(apply):
+    """G6.19: keep which claude this session's own PATH starts, for a helper run while no session is open to read it
+    from. Only setup writes it; --undo removes it. Returns the line to print."""
+    import install_method as im
+    p, where = shutil.which("claude"), im.KEPT_FILE.replace(pc.HOME, "~")
+    if not p or not os.path.isabs(p):
+        return f"  no claude on this session's PATH: no note of it kept in {where}"
+    if apply:
+        try:
+            pc.write_json_atomic(im.KEPT_FILE, {"path": p}, mode=0o644)
+        except OSError as e:
+            return f"  a note of the claude this session's PATH starts could NOT be kept in {where} ({type(e).__name__})"
+    return foreign(f"  {'kept' if apply else 'would keep'} in {where} which claude this session's PATH starts "
+                   f"({p.replace(pc.HOME, '~')}); it is used only while no session is running to read it from")
+
+
 def own_marketplace(claude_dir=None):
     """(name, source) of the marketplace this plugin was installed from for the user, or (None, None)."""
     claude_dir = claude_dir or pc.CLAUDE_DIR
@@ -1396,7 +1412,7 @@ def undo(ledger=None, run_cmd=None):
     if os.path.exists(ledger):
         os.remove(ledger)
     gone = []
-    for x in ("released.json", "machine-behind.json"):          # Pit Stop's own reading of the newest release
+    for x in ("released.json", "machine-behind.json", "claude-path.json"):   # Pit Stop's own readings
         p = os.path.join(pc.STATE_DIR, x)
         if os.path.isfile(p) and not os.path.islink(p):
             os.remove(p)
@@ -1618,19 +1634,20 @@ def main():
         note(UNDO, "config_file", {"existed": cfg_was})
     word = "DOING" if a.apply else "PLAN (nothing is changed; add --apply)"
     sessions, source = pc.live_sessions()
-    newest = pc.newest_local_version()
+    try:
+        import install_method as im
+        mach = im.machine(os.getcwd(), write=a.apply, path_env=os.environ.get("PATH", os.defpath))
+        said = [f"  {line}" for line in im.describe(mach)] + [keep_claude(a.apply)]
+    except Exception as e:
+        mach = None
+        said = [f"  (could not read how Claude Code is installed here: {type(e).__name__})"]
+    newest = pc.newest_local_version() or (mach or {}).get("installed")
     behind = [s for s in sessions if newest and s.get("version") and pc.vkey(s["version"]) < pc.vkey(newest)]
     print(f"Pit Stop setup: {word}")
     print(f"  found {len(sessions)} running session(s) (from {source}); newest installed Claude Code: {newest or 'not found'}; "
           f"{len(behind)} behind it")
-    try:
-        import install_method as im
-        mach = im.machine(os.getcwd(), write=a.apply)
-        for line in im.describe(mach):
-            print(f"  {line}")
-    except Exception as e:
-        mach = None
-        print(f"  (could not read how Claude Code is installed here: {type(e).__name__})")
+    for line in said:
+        print(line)
     if mach and not mach.get("restart_ok"):
         print("  NOTE: Claude Code's /restart works only with Anthropic's native installer on macOS or Linux (not WSL), so "
               "Pit Stop cannot restart sessions onto a new version here; holding refreshes for a break and tuning work.")

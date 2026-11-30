@@ -153,6 +153,7 @@ def collect(sessions, newest, now, panes=None, machine=None, machine_behind_s=No
     return {"newest": newest, "total": len(sessions), "on_newest": on_newest, "waiting": waiting, "stuck": stuck,
             "behind_new": behind_new, "by_hand": by_hand, "unloaded": unloaded, "nohook": nohook, "off_reasons": off_reasons(cfg), "reload_on": bool(cfg.get("reload_plugins")),
             "machine": machine if machine_behind_s is not None and machine_behind_s >= STUCK_AFTER else None,
+            "machine_said": machine_said(machine), "machine_two": len((machine or {}).get("running") or []) > 1,
             "machine_behind_s": machine_behind_s, "open": open_ or [], "helper_stop": rab.CFG_STOP,
             "trust": [(n, c, max(0, now - t)) for n, c, t in rab.trust_waits()]}
 
@@ -170,6 +171,9 @@ def render(d, now):
         import install_method as im
         out += ["", f"This machine's Claude Code is behind the newest release (for {hours(d['machine_behind_s'])}):"]
         out += [f"- {x}" for x in im.describe(d["machine"], now)]
+    elif d.get("machine_said"):
+        out += ["", "Which Claude Code this machine's sessions run:"]
+        out += [f"- {x}" for x in d["machine_said"]]
     if d["waiting"]:
         out += ["", "Waiting for you (a question or permission prompt on screen):"]
         out += [f"- {n}: {hours(a)}" for n, a in sorted(d["waiting"], key=lambda x: -x[1])]
@@ -207,7 +211,7 @@ def render(d, now):
         out += ["", "Can be written by another account, by the permission bits (access lists are not read; until it is closed, "
                     "this is said here each time):"] + d["open"]
     if not (d["waiting"] or d["stuck"] or d.get("machine") or d.get("open") or d.get("helper_stop") or d.get("by_hand")
-            or d.get("trust")):
+            or d.get("trust") or d.get("machine_two")):
         out += ["", "Nothing needs you."]
     return "\n".join(out) + "\n"
 
@@ -221,7 +225,7 @@ def headline(d):
         m = d["machine"]
         held = m.get("pin") and m["pin"][0] and m["pin"][1] and im_ver(m["pin"][1])
         parts.append(f"this machine's Claude Code is {m.get('installed')}, newest {m.get('released')}"
-                     + (f" (held by {m['method']})" if held else "") + (f"; to move it: {m['update']}" if m.get("update") else ""))
+                     + (f" (held by {m['method']})" if held else "") + (f"; to move it: {im_mover(m)}" if m.get("update") else ""))
     if d["waiting"]:
         n, a = max(d["waiting"], key=lambda x: x[1])
         parts.append(f"{len(d['waiting'])} session(s) waiting for you ({n}, {hours(a)})")
@@ -237,6 +241,14 @@ def headline(d):
     return ("pit-stop: " + "; ".join(parts) + f"; see {OUT}") if parts else ""
 
 
+def machine_said(m):
+    """G6.19: what to say about which Claude Code sessions run: two installs running, another one here, or not told."""
+    import install_method as im
+    if not m:
+        return []
+    return im.describe(m)[:1] + im.disagreement(m) if m.get("told") is False else im.disagreement(m)
+
+
 def machine_now(now, write):
     """(install_method.machine(), seconds behind) for this machine, or (None, None) when it cannot be read."""
     try:
@@ -245,6 +257,11 @@ def machine_now(now, write):
         return m, im.behind_for(m, now, write=write)
     except Exception:
         return None, None
+
+
+def im_mover(m):
+    import install_method as im
+    return im.mover(m)
 
 
 def im_ver(v):
