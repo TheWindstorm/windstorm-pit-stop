@@ -1342,6 +1342,20 @@
    "proven": "",
    "moved_why": "",
    "moved_by_person": ""
+  },
+  {
+   "id": "P105",
+   "codon": "G12.56",
+   "issue": 172,
+   "owner": "maintainer",
+   "first_ship_in": "0.6.4",
+   "ship_in": "0.6.4",
+   "seen": "2026-11-30, twice, each on a fresh stock Linux guest (Ubuntu 24.04, Claude Code 2.1.332, Pit Stop 0.6.3 from a catalog served inside the guest). `setup.py --fleet --apply --no-self-update` said \"Pit Stop's own updates: left as they are (--no-self-update)\", and the sum of settings.json did not change through the whole run. `setup.py --undo` then printed \"4. marketplace entry thewindstorm: left as you set it since (autoUpdate <not set>); setup wrote true\". Setup wrote no such value. The line is printed whenever the entry exists without autoUpdate true, whether or not setup's record holds a change to it. What undo does is right (it leaves the entry alone); only the line is false.",
+   "promise": "Undo's line for the catalog entry says setup wrote autoUpdate true only when setup's record holds that change, or a backup shows it. With neither, the line says setup changed nothing there. What undo changes does not move.",
+   "test": "",
+   "proven": "",
+   "moved_why": "",
+   "moved_by_person": ""
   }
  ],
  "declined": []

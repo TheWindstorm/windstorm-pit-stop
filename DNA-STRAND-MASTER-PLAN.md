@@ -609,6 +609,8 @@ The `/pit-stop` skill's frontmatter avoids what strict YAML parsers reject (G12.
 
 **G12.55 One session left out by the person's word (open).** `scripts/setup.py --leave-out NAME` adds NAME to `deny_names` in `restart.json` after a backup, and `--leave-in NAME` takes it off; each prints the one change and is a no-op when it is already so; an unreadable file is never rewritten. No hook and no helper run calls either. Proof: `test_G12_55_one_session_left_out_by_the_persons_word`.
 
+**G12.56 Undo says setup changed the catalog entry only when its record holds that (open).** `scripts/setup.py --undo`, step 4: with no `marketplace` change in setup's record and no backup showing one, the line reads that setup changed nothing there, never "setup wrote true". What undo changes does not move. Proof: `test_G12_56_undo_catalog_line_from_the_record`.
+
 ### G13 Self-update for everyone (open)
 
 Every install, not only fleet mode, moves to a new Pit Stop release by itself and tells the person once.
