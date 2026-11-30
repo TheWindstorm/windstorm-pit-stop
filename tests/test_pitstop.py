@@ -195,6 +195,9 @@ def _rab(tmp_path, monkeypatch, installed=True):
     import importlib
     import pitstop_common
     importlib.reload(pitstop_common)
+    # G2.37: a reload puts back the real build reader; the made-up sessions stand for native ones (their pid is the
+    # test runner's, which runs Python). A test about another build sets pitstop_common.running_build after this.
+    monkeypatch.setattr(pitstop_common, "running_build", lambda pid: ("native", "2.1.319"))
     import restart_at_break as rab
     importlib.reload(rab)
     return rab
@@ -1066,6 +1069,65 @@ def _live(tmp_path, monkeypatch, ctx=300_000, idle=600, compact_age=None, confir
 def _sess(status="idle", version="2.1.319", started=0, name="Lane One"):
     return {"name": name, "cwd": "/work", "version": version, "sessionId": "abcd1234-0000", "status": status,
             "startedAt": started, "pid": os.getpid()}
+
+
+def test_G2_37_restart_only_into_a_native_build(tmp_path, monkeypatch, capsys):
+    """Row P104 (seen 2026-11-29 on a Linux server: sessions started from an npm install, the native install added
+    while they ran; the helper typed /restart into one and it answered "Unknown command: /restart"). Before typing,
+    the helper reads the build the session's own process runs. Not native, removed since it started, or unread: no
+    keys at all, and the needs-you list names it to restart by hand once onto the native install."""
+    import shutil as sh
+    import pitstop_common as pc_real
+    # (1) the reader, on real processes (/proc/<pid>/exe on Linux, ps on macOS): a native version file, the same file
+    # removed while it runs, any other program
+    vers = tmp_path / ".local" / "share" / "claude" / "versions"
+    vers.mkdir(parents=True)
+    prog = vers / "2.1.332"
+    sh.copy2(sh.which("sleep") or "/bin/sleep", prog)
+    native = subprocess.Popen([str(prog), "30"])
+    other = subprocess.Popen(["sleep", "30"])
+    try:
+        time.sleep(0.2)
+        assert pc_real.running_build(native.pid) == ("native", "2.1.332")
+        assert pc_real.running_build(other.pid) == ("other", "sleep")
+        prog.unlink()                               # an update removed the file the session still runs
+        assert pc_real.running_build(native.pid) == ("gone", str(prog))
+    finally:
+        native.kill(), other.kill(), native.wait(), other.wait()
+    assert pc_real.running_build(native.pid)[0] == "unread" and pc_real.running_build(None) == ("unread", "no process id")
+
+    # (2) the helper: a session behind the newest gets no keys unless its own build reads native
+    for build, said in ((("other", "node"), "it runs node, not Anthropic's native install"),
+                        (("gone", "/x/versions/2.1.319"), "its program file was removed since it started"),
+                        (("unread", "PermissionError"), "its running program could not be read (PermissionError)")):
+        rab, typed = _live(tmp_path / build[0], monkeypatch)
+        monkeypatch.setattr(rab.pc, "running_build", lambda pid, b=build: b)
+        now, counts = time.time(), {"restart": 0, "compact": 0}
+        capsys.readouterr()
+        for k in range(3):                          # run after run: never an ask, a /compact or a /restart
+            rab.handle(_sess(), "2.1.322", "pane", now + k * 400, counts)
+        out = capsys.readouterr().out
+        assert typed == [] and counts == {"restart": 0, "compact": 0}, build
+        assert f"Lane One: 2.1.319->2.1.322 skip: {said}; nothing typed (restart it by hand once onto the native install)" in out
+        assert not os.listdir(os.path.join(rab.BASE, "ok"))           # no re-arm list: nobody was asked to stop jobs
+    rab, typed = _live(tmp_path / "native", monkeypatch)              # the same session on the native build: as before
+    rab.handle(_sess(), "2.1.322", "pane", time.time(), {"restart": 0, "compact": 0})
+    assert typed == ["/compact"]
+
+    # (3) the needs-you list (what /pit-stop status shows) names it at once, and its headline counts it
+    (tmp_path / "ny").mkdir()
+    pc, rab, ny = _needs(tmp_path / "ny", monkeypatch, {"allow_names": ["A", "B"]})
+    now = time.time()
+    builds = {"A": ("other", "node"), "B": ("native", "2.1.319")}
+    monkeypatch.setattr(pc, "running_build", lambda pid: builds["A" if pid == 101 else "B"])
+    a_, b_ = _s("A", version="2.1.319", now=now), _s("B", version="2.1.319", now=now)
+    a_["pid"], b_["pid"] = 101, 102
+    d = ny.collect([a_, b_], "2.1.322", now)
+    assert d["by_hand"] == [("A", "2.1.319", "it runs node, not Anthropic's native install")]
+    assert "A" not in d["behind_new"] and "B" in d["behind_new"]
+    text = ny.render(d, now)
+    assert "Restart by hand once onto the native install" in text and "- A (on 2.1.319): it runs node" in text
+    assert "Nothing needs you" not in text and "1 to restart by hand once onto the native install" in ny.headline(d)
 
 
 def test_G4_18_live_compact_first_then_restart_and_nothing_typed_after(tmp_path, monkeypatch):

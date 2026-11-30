@@ -358,6 +358,48 @@ def pid_version(pid):
     return base if re.fullmatch(r"\d+\.\d+\.\d+", base) else None
 
 
+NATIVE_VERSIONS = "/.local/share/claude/versions/"
+
+
+def running_build(pid):
+    """G2.37: what a session's own process runs, read from the process, not from what is installed on disk.
+    (kind, what): ("native", "2.1.332") for Anthropic's native install, its program file there; ("gone", path) when
+    the program file it runs was removed since it started; ("other", name) for any other program (an npm build runs
+    as node); ("unread", why) when the process could not be read. Linux reads /proc/<pid>/exe; macOS has no /proc
+    and reads the program's path from ps."""
+    try:
+        pid = int(pid)
+    except (TypeError, ValueError):
+        return "unread", "no process id"
+    try:
+        exe = os.readlink(f"/proc/{pid}/exe")
+    except OSError as e:
+        if os.path.isdir("/proc/self"):
+            return "unread", type(e).__name__
+        try:
+            exe = subprocess.run(["ps", "-o", "comm=", "-p", str(pid)], capture_output=True, text=True,
+                                 timeout=10).stdout.strip()
+        except Exception as e2:   # noqa: BLE001
+            return "unread", type(e2).__name__
+        if not exe:
+            return "unread", "no such process"
+    deleted = exe.endswith(" (deleted)")
+    path = exe[: -len(" (deleted)")] if deleted else exe
+    if deleted or (os.path.isabs(path) and not os.path.exists(path)):
+        return "gone", path
+    base = os.path.basename(path)
+    if NATIVE_VERSIONS in path.replace(os.sep, "/") and re.fullmatch(r"\d+\.\d+\.\d+", base):
+        return "native", base
+    return "other", base or path
+
+
+def build_said(kind, what):
+    """One plain phrase for a running_build() answer that is not native (log, needs-you, status)."""
+    return {"gone": "its program file was removed since it started",
+            "other": f"it runs {what}, not Anthropic's native install",
+            "unread": f"its running program could not be read ({what})"}.get(kind, f"it runs {what}")
+
+
 def registry_sessions():
     """Rows from Claude Code's local session registry (~/.claude/sessions/*.json).
     Not a public interface: it carries what the documented listing lacks

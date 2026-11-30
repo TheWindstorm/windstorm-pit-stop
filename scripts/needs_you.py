@@ -96,7 +96,7 @@ def collect(sessions, newest, now, panes=None, machine=None, machine_behind_s=No
         info = rab.plugin_info()
     except Exception:
         info = {"root": None, "gen": None, "versions": []}
-    waiting, stuck, behind_new, unloaded, nohook = [], [], [], [], []
+    waiting, stuck, behind_new, unloaded, nohook, by_hand = [], [], [], [], [], []
     for s in sorted(sessions, key=lambda x: x.get("name") or ""):
         name, ver, st = s.get("name") or "(no name)", s.get("version"), s.get("status")
         sid = pc.safe_id(s.get("sessionId"))
@@ -104,7 +104,11 @@ def collect(sessions, newest, now, panes=None, machine=None, machine_behind_s=No
         st_age = now - s["statusUpdatedAt"] / 1000 if s.get("statusUpdatedAt") else None
         if st == "waiting" and st_age is not None and st_age >= WAITING_AFTER:
             waiting.append((name, st_age))
-        if newest and ver and pc.vkey(ver) < pc.vkey(newest):
+        kind, what = (pc.running_build(s.get("pid")) if newest and ver and pc.vkey(ver) < pc.vkey(newest)
+                      else ("native", None))
+        if kind != "native":       # G2.37 (row P104): the helper types nothing into it; only a person moves it
+            by_hand.append((name, ver, pc.build_said(kind, what)))
+        elif newest and ver and pc.vkey(ver) < pc.vkey(newest):
             since = behind_since(ver)
             if rab.CFG_STOP:        # G4.46: its lists are not known, never the defaults
                 why = "the restart helper does nothing while restart.json cannot be read (said above)"
@@ -143,7 +147,7 @@ def collect(sessions, newest, now, panes=None, machine=None, machine_behind_s=No
                     nohook.append(name)
     on_newest = sum(1 for s in sessions if newest and s.get("version") and pc.vkey(s["version"]) >= pc.vkey(newest))
     return {"newest": newest, "total": len(sessions), "on_newest": on_newest, "waiting": waiting, "stuck": stuck,
-            "behind_new": behind_new, "unloaded": unloaded, "nohook": nohook, "off_reasons": off_reasons(cfg), "reload_on": bool(cfg.get("reload_plugins")),
+            "behind_new": behind_new, "by_hand": by_hand, "unloaded": unloaded, "nohook": nohook, "off_reasons": off_reasons(cfg), "reload_on": bool(cfg.get("reload_plugins")),
             "machine": machine if machine_behind_s is not None and machine_behind_s >= STUCK_AFTER else None,
             "machine_behind_s": machine_behind_s, "open": open_ or [], "helper_stop": rab.CFG_STOP}
 
@@ -160,6 +164,10 @@ def render(d, now):
     if d["waiting"]:
         out += ["", "Waiting for you (a question or permission prompt on screen):"]
         out += [f"- {n}: {hours(a)}" for n, a in sorted(d["waiting"], key=lambda x: -x[1])]
+    if d.get("by_hand"):
+        out += ["", "Restart by hand once onto the native install (the helper types nothing into these: /restart is "
+                    "a command only in Anthropic's native build, and these do not run it):"]
+        out += [f"- {n} (on {v}): {why}" for n, v, why in d["by_hand"]]
     if d["stuck"]:
         out += ["", "Cannot be updated by Pit Stop (behind for a day or more):"]
         out += [f"- {n} (on {v}, {hours(a)}): {why}" for n, v, a, why in sorted(d["stuck"], key=lambda x: -x[2])
@@ -189,7 +197,7 @@ def render(d, now):
     if d.get("open"):
         out += ["", "Can be written by another account, by the permission bits (access lists are not read; until it is closed, "
                     "this is said here each time):"] + d["open"]
-    if not (d["waiting"] or d["stuck"] or d.get("machine") or d.get("open") or d.get("helper_stop")):
+    if not (d["waiting"] or d["stuck"] or d.get("machine") or d.get("open") or d.get("helper_stop") or d.get("by_hand")):
         out += ["", "Nothing needs you."]
     return "\n".join(out) + "\n"
 
@@ -205,6 +213,8 @@ def headline(d):
     if d["waiting"]:
         n, a = max(d["waiting"], key=lambda x: x[1])
         parts.append(f"{len(d['waiting'])} session(s) waiting for you ({n}, {hours(a)})")
+    if d.get("by_hand"):
+        parts.append(f"{len(d['by_hand'])} to restart by hand once onto the native install")
     stuck = [x for x in d["stuck"] if x[3] != NOT_LISTED]
     if stuck:
         parts.append(f"{len(stuck)} cannot be updated")

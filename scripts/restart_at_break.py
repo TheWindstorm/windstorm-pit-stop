@@ -1087,6 +1087,16 @@ def handle(s, newest, target, now, counts):
         log(f"{tag} re-arm list put away: it does not answer an ask on record (left over from another time)")
         archive(okf, "stale", now)
 
+    if behind:
+        # G2.37 (row P104): /restart is a command only in Anthropic's native build. The build is read from the
+        # session's own process; one that is not native, removed or unread gets no keys at all (no ask, no
+        # /compact, no /restart), and the needs-you list names it.
+        kind, what = pc.running_build(s.get("pid"))
+        if kind != "native":
+            log(f"{tag} skip: {pc.build_said(kind, what)}; nothing typed (restart it by hand once onto the native "
+                f"install)")
+            return
+
     blocked = None
     if behind and last_age is not None and last_age < CFG["restart_cooldown"]:
         blocked = f"a restart was tried by this helper {int(last_age)}s ago (waits {CFG['restart_cooldown']}s)"
