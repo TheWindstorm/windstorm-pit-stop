@@ -1314,6 +1314,20 @@
    "proven": "",
    "moved_why": "",
    "moved_by_person": ""
+  },
+  {
+   "id": "P103",
+   "codon": "G2.36",
+   "issue": 170,
+   "owner": "maintainer",
+   "first_ship_in": "0.6.4",
+   "ship_in": "0.6.4",
+   "seen": "2026-11-29, a Linux desktop with many sessions whose fleet helper runs from a systemd timer unit made by hand before setup existed, under another name than the one setup installs. The helper's check for its own unit knows only setup's name, so every run started the fleet tune in the background, and the unit's end killed it within seconds, before it wrote its line or its stamp. The next run picked the same folder again: about 2,660 starts in nearly five days, every two minutes, and no other folder was reached by the fleet tune in that time. Folders were still tuned when a session started there. Run by hand, the same tune finished in seconds.",
+   "promise": "The helper tells it runs inside a systemd unit that ends what it starts by the unit its own process is in, whatever that unit is named, and then starts no tune, as it does for setup's unit. A folder whose tune was started and left no line and no stamp is not picked again for a day, and the needs-you list says the tune did not finish, with the folder. Status says when the fleet tune has not finished one folder for a day.",
+   "test": "",
+   "proven": "",
+   "moved_why": "",
+   "moved_by_person": ""
   }
  ],
  "declined": []

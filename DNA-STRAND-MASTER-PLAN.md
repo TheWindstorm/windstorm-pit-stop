@@ -192,6 +192,8 @@ An automatic compaction is held by a PreCompact hook until the session reaches a
 
 **G2.35 A fleet tune started from the launch agent finishes after the run ends (open).** On macOS, a tune `restart_at_break.py` starts from Pit Stop's launch agent (in a session of its own) leaves the folder's stamp and its line in `autotune.log` after the helper's run has ended. The Linux form is G2.32 (row P60). Proof: `test_G2_35_a_tune_started_from_the_launch_agent_finishes_after_the_run_ends`.
 
+**G2.36 A tune cut off by its unit is said, not retried without end (open).** `under_service()` in `scripts/restart_at_break.py` reads the unit from the process's own cgroup line, whatever its name, so `start_tune()` starts no tune inside any such unit; a folder whose started tune left no stamp waits a day in `tune_due()`; `scripts/needs_you.py` names it. Proof: `test_G2_36_a_tune_cut_off_by_its_unit_is_said`.
+
 ### G3 Shared readers
 One shared module, `scripts/pitstop_common.py`, plus the hook generation file, reads Claude Code's transcripts, session listings, plugin records and Pit Stop's own state the same way for every part of the plugin.
 
