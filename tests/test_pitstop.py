@@ -198,6 +198,8 @@ def _rab(tmp_path, monkeypatch, installed=True):
     # G2.37: a reload puts back the real build reader; the made-up sessions stand for native ones (their pid is the
     # test runner's, which runs Python). A test about another build sets pitstop_common.running_build after this.
     monkeypatch.setattr(pitstop_common, "running_build", lambda pid: ("native", "2.1.319"))
+    # G4.53: likewise the made-up folders stand for trusted ones; a test about trust sets pitstop_common.folder_trust
+    monkeypatch.setattr(pitstop_common, "folder_trust", lambda cwd: ("trusted", None))
     import restart_at_break as rab
     importlib.reload(rab)
     return rab
@@ -1261,6 +1263,153 @@ def test_G4_50_a_question_left_for_a_turn_that_never_comes_is_typed_or_said(tmp_
     assert "its background jobs never stop" in w and "asked" not in w and "next turn" not in w
     open(os.path.join(rab.BASE, "state", rab.lane_key("A", "a-0000") + ".asked"), "w").write(str(now - 10_800))
     assert "asked to list and stop them 3 hours ago" in why("shell")
+
+
+def _account(home, flags):
+    """A made account file as Claude Code writes it; only the trust flag matters here."""
+    (home / ".claude.json").write_text(json.dumps({"projects": {k: {"hasTrustDialogAccepted": v, "other": 1}
+                                                                for k, v in flags.items()}, "oauthAccount": {"x": 1}}))
+
+
+def test_G4_53_folder_trust_answers_as_claude_code_was_seen_to(tmp_path, monkeypatch):
+    """Whether a restart would stop at the folder-trust question, read the way Claude Code 2.1.332 and 2.1.333 were
+    seen to answer on stock Linux guests (2026-12-01): by the folder's real path, up to the first folder that holds a
+    .git of any kind. Three answers; what could not be read is neither of the other two."""
+    import importlib
+    monkeypatch.delenv("CLAUDE_CONFIG_DIR", raising=False)
+    import pitstop_common as pc
+    importlib.reload(pc)
+    home = tmp_path / "home"
+    R = home / "r"
+    for d in ("repo/sub/deep", "repo/inner/.git", "repo/modu", "plain/a/b", "empty/.git", "garb", "wt", "lonely"):
+        (R / d).mkdir(parents=True)
+    (R / "repo" / ".git" / "worktrees" / "wt").mkdir(parents=True)
+    (R / "repo" / ".git" / "modules" / "modu").mkdir(parents=True)
+    (R / "garb" / ".git").write_text("garbage\n")
+    (R / "repo" / "modu" / ".git").write_text("gitdir: ../.git/modules/modu\n")
+    (R / "wt" / ".git").write_text(f"gitdir: {R}/repo/.git/worktrees/wt\n")
+    (R / "repo" / ".git" / "worktrees" / "wt" / "gitdir").write_text(f"{R}/wt/.git\n")
+    (R / "repo" / ".git" / "modules" / "modu" / "gitdir").write_text(f"{R}/repo/modu/.git\n")   # not under worktrees
+    (R / "lonely" / ".git").write_text(f"gitdir: {R}/repo/.git/worktrees/wt\n")      # it names a worktree that is not it
+    (home / "via").mkdir()
+    for n, t in (("repo", "repo"), ("sub", "repo/sub"), ("all", "."), ("plain", "plain")):
+        (home / "via" / n).symlink_to(R / t)
+    monkeypatch.setattr(pc, "HOME", str(home))
+    r, v, repo, wt = str(R), str(home / "via"), str(R / "repo"), str(R / "wt")
+    ok, no = ("trusted", None), ("untrusted", None)
+    cases = [(repo, ["/"], no), (repo, ["/", repo], ok), (repo + "/sub", ["/", repo], ok), (r + "/plain", ["/"], ok),
+             (r + "/plain", [], no), (r + "/plain/a/b", [r + "/plain/a"], ok), (r + "/plain", [r], ok),
+             (repo + "/sub", [repo + "/sub"], ok), (repo + "/sub/deep", [repo + "/sub"], ok), (repo, [repo + "/sub"], no),
+             (repo + "/inner", ["/", repo], no), (repo + "/modu", ["/"], no), (repo + "/modu", ["/", repo], no),
+             (repo + "/modu", ["/", repo + "/modu"], ok), (r + "/empty", ["/"], no), (r + "/garb", ["/"], no),
+             (wt, ["/"], no), (wt, ["/", repo], ok), (wt, ["/", wt], ok), (r + "/lonely", ["/", repo], no),
+             (str(home), [], no), (str(home), [str(home)], ok), (str(home), ["/"], ok),
+             (v + "/repo", ["/"], no), (v + "/repo", ["/", repo], ok), (v + "/repo", [repo], ok),
+             (v + "/repo", ["/", v + "/repo"], no), (v + "/sub", ["/"], no), (v + "/sub", ["/", repo], ok),
+             (v + "/all/repo", ["/"], no), (v + "/all/repo", ["/", repo], ok),
+             (v + "/all/repo", ["/", v + "/all/repo"], no), (v + "/plain", ["/"], ok)]
+    for n, (folder, flags, want) in enumerate(cases):
+        _account(home, {f: True for f in flags})
+        os.utime(home / ".claude.json", (n + 1, n + 1))
+        assert pc.folder_trust(folder) == want, (folder, flags)
+    for odd in ("true", 1, False, None):                                       # only the boolean true is a trust
+        _account(home, {r: odd})
+        os.utime(home / ".claude.json", (hash(str(odd)) % 10**6 + 10**6,) * 2)
+        assert pc.folder_trust(r + "/plain") == no, odd
+    os.symlink(str(R / "nowhere"), str(R / "loop"))
+    monkeypatch.chdir(home)                                                    # a relative path is no folder of ours
+    for bad in (str(R / "gone"), "", None, "r/plain", str(R / "loop")):        # no folder there: not known
+        assert pc.folder_trust(bad)[0] == "unread", bad
+    f = home / ".claude.json"
+    for n, text in enumerate(("", "{", "[]", "{}", '{"projects": []}', '{"projects": {"/": 1}}')):
+        f.write_text(text)
+        os.utime(f, (5000 + n, 5000 + n))
+        assert pc.folder_trust(r + "/plain")[0] == "unread", text
+        assert "oauth" not in pc.folder_trust(r + "/plain")[1]
+    f.unlink()
+    assert pc.folder_trust(r + "/plain")[0] == "unread"
+    _account(home, {"/": True, repo: True})
+    real_lstat = os.lstat
+
+    def lstat(path, *a, **k):
+        if str(path) == r + "/plain/.git":
+            raise PermissionError(13, "no")
+        return real_lstat(path, *a, **k)
+    monkeypatch.setattr(pc.os, "lstat", lstat)
+    _account(home, {str(home): True})
+    os.utime(f, (9000, 9000))
+    assert pc.folder_trust(r + "/plain") == ("unread", "a folder above it: PermissionError")
+    monkeypatch.setattr(pc.os, "lstat", real_lstat)
+    (tmp_path / "alt").mkdir()                                                  # its own account file, with its own answer
+    _account(tmp_path / "alt", {r + "/plain": True})
+    _account(home, {})
+    os.utime(f, (9100, 9100))
+    assert pc.folder_trust(r + "/plain") == no
+    monkeypatch.setenv("CLAUDE_CONFIG_DIR", str(tmp_path / "alt"))
+    assert pc.folder_trust(r + "/plain") == ok
+    before = f.read_bytes()
+    pc.folder_trust(r + "/plain")
+    assert f.read_bytes() == before and list(pc._TRUST.values())[0] == frozenset({r + "/plain"})   # that and nothing else
+    _account(tmp_path / "alt", {"/x": True})                                    # a file that changed is read again
+    assert pc.folder_trust(r + "/plain") == no
+
+
+def test_G4_53_a_folder_that_could_be_asked_about_is_not_restarted(tmp_path, monkeypatch, capsys):
+    """Seen on a real machine (2026-11-29): a restart left a session standing at Claude Code's folder-trust question
+    for a day. A session whose folder is not trusted, or could not be read, gets no ask, no /compact and no /restart;
+    a session that already stopped its jobs is told to start them again; the log and the needs-you list say why; a
+    trusted folder is restarted as before. Nothing is written to the account file."""
+    for ans, said in ((("untrusted", None), "a restart would stop at Claude Code's folder-trust question: its folder is "
+                       "not marked trusted"),
+                      (("unread", "X"), "whether a restart would stop at Claude Code's folder-trust question could not be "
+                       "read (X)")):
+        for st in ("idle", "shell"):
+            rab, typed = _live(tmp_path / (ans[0] + st), monkeypatch)
+            asked = []
+            monkeypatch.setattr(rab.pc, "folder_trust", lambda cwd, a=ans: asked.append(cwd) or a)
+            now, counts = time.time(), {"restart": 0, "compact": 0}
+            capsys.readouterr()
+            for k in range(3):
+                rab.handle(_sess(status=st), "2.1.322", "pane", now + k * 400, counts)
+            out = capsys.readouterr().out
+            assert typed == [] and counts == {"restart": 0, "compact": 0} and asked[0] == "/work"
+            assert f"skip: {said}; nothing typed (the person's choice, in that folder)" in out, out
+            assert not os.path.isdir(rab.pc.ASKS) or not os.listdir(rab.pc.ASKS)
+    rab, typed = _live(tmp_path / "ok", monkeypatch)
+    rab.handle(_sess(), "2.1.322", "pane", time.time(), {"restart": 0, "compact": 0})
+    assert typed == ["/compact"]                                                # trusted (the harness's answer): as before
+    rab, typed = _live(tmp_path / "newest", monkeypatch)                        # on the newest: nothing to read
+    monkeypatch.setattr(rab.pc, "folder_trust", lambda cwd: (_ for _ in ()).throw(AssertionError("read")))
+    rab.CFG.update(idle_compact_after=1)
+    rab.handle(_sess(version="2.1.322"), "2.1.322", "pane", time.time(), {"restart": 0, "compact": 0})
+    rab, typed = _live(tmp_path / "jobs", monkeypatch, confirm=True)            # it stopped its jobs; no restart is coming
+    monkeypatch.setattr(rab.pc, "folder_trust", lambda cwd: ("untrusted", None))
+    told = []
+    monkeypatch.setattr(rab, "tell_rearm", lambda *a, **k: told.append(a) or True)
+    now = time.time()
+    key = rab.lane_key("Lane One", rab.pc.safe_id("abcd1234-0000"))
+    old = now - rab.CFG["consent_timeout"] - 100
+    for path, text in ((os.path.join(rab.BASE, "ok", key), "watcher: ./w.sh\n"),
+                       (os.path.join(rab.BASE, "state", key + ".asked"), str(old - 10))):
+        with open(path, "w") as h:
+            h.write(text)
+    os.utime(os.path.join(rab.BASE, "ok", key), (old, old))
+    rab.handle(_sess(), "2.1.322", "pane", now, {"restart": 0, "compact": 0})
+    assert len(told) == 1 and typed == []
+
+    (tmp_path / "ny").mkdir()
+    pc, rab, ny = _needs(tmp_path / "ny", monkeypatch, {"allow_names": ["A", "B", "C"]})
+    ans = {"/work/A": ("untrusted", None), "/work/B": ("unread", "X"), "/work/C": ("trusted", None)}
+    monkeypatch.setattr(pc, "folder_trust", lambda cwd: ans[cwd])
+    now = time.time()
+    rows = [_s(n, version="2.1.319", now=now) for n in "ABC"] + [_s("N", now=now)]   # N is on the newest: not read
+    d = ny.collect(rows, "2.1.322", now)
+    assert [n for n, _, _ in d["untrusted"]] == ["A", "B"] and d["behind_new"] == ["C"] and d["stuck"] == []
+    assert d["reasons"]["its folder is not marked trusted"] == 1 and d["reasons"]["its folder's trust could not be read"] == 1
+    text = ny.render(d, now)
+    assert "- A (on 2.1.319): a restart would stop at" in text and "could not be read (X)" in text
+    assert "never answers it or marks a folder trusted" in text and "Nothing needs you" not in text
+    assert "2 not restarted: the folder-trust question could come up" in ny.headline(d)
 
 
 def test_G2_37_restart_only_into_a_native_build(tmp_path, monkeypatch, capsys):

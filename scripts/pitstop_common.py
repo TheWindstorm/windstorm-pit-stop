@@ -12,6 +12,7 @@ import re
 import subprocess
 import sys
 import time
+import unicodedata
 
 HOME = os.path.expanduser("~")
 CLAUDE_DIR = os.environ.get("CLAUDE_CONFIG_DIR", os.path.join(HOME, ".claude"))
@@ -456,6 +457,84 @@ def build_said(kind, what):
     return {"gone": "its program file was removed since it started",
             "other": f"it runs {what}, not Anthropic's native install",
             "unread": f"its running program could not be read ({what})"}.get(kind, f"it runs {what}")
+
+
+_TRUST = {}    # what was read of the account file: {(path, size, time): {folder: True} or an error's name}
+
+
+def trusted_folders():
+    """({folder, ...}, None): the folders Claude Code's account file marks trusted, that one boolean and nothing else
+    kept of it; (None, why) when it could not be read. Never written. Read once for each state of the file."""
+    d = os.environ.get("CLAUDE_CONFIG_DIR")
+    f = os.path.join(d, ".claude.json") if d else os.path.join(HOME, ".claude.json")
+    try:
+        st = os.stat(f)
+        k = (f, st.st_size, st.st_mtime_ns)
+        if k not in _TRUST:
+            with open(f, encoding="utf-8") as h:
+                pr = json.load(h)["projects"]
+            _TRUST.clear()
+            _TRUST[k] = frozenset(unicodedata.normalize("NFC", p) for p, v in pr.items()
+                                  if v.get("hasTrustDialogAccepted") is True)
+        return _TRUST[k], None
+    except (OSError, ValueError, KeyError, TypeError, AttributeError) as e:
+        return None, f"Claude Code's account file: {type(e).__name__}"
+
+
+def main_of_worktree(top):
+    """The main repository's folder when TOP is a git worktree of it: TOP/.git is a file that names
+    MAIN/.git/worktrees/NAME, whose own gitdir file names TOP/.git back. None for anything else (a submodule is)."""
+    try:
+        with open(os.path.join(top, ".git"), encoding="utf-8") as h:
+            line = h.read(4096).strip()
+        inner = os.path.realpath(os.path.join(top, line[len("gitdir:"):].strip())) if line.startswith("gitdir:") else ""
+        trees = os.path.dirname(inner)
+        if os.path.basename(trees) != "worktrees" or os.path.basename(os.path.dirname(trees)) != ".git":
+            return None
+        with open(os.path.join(inner, "gitdir"), encoding="utf-8") as h:
+            back = h.read(4096).strip()
+        return os.path.dirname(os.path.dirname(trees)) if os.path.realpath(back) == os.path.join(top, ".git") else None
+    except (OSError, ValueError):
+        return None
+
+
+def folder_trust(cwd):
+    """G4.53: whether Claude Code would start in CWD without its folder-trust question. ("trusted", None),
+    ("untrusted", None), or ("unread", why). Claude Code goes by the folder's REAL path: trusted when that folder, or
+    one above it, is marked trusted, and nothing above the first folder that holds a ".git" of any kind counts (a
+    submodule and an inner repository are their own; a worktree counts as its main repository too). As seen on
+    2.1.332 and 2.1.333 on Linux; a question it still asks is said, never answered (G4.51)."""
+    try:
+        real = os.path.realpath(cwd) if cwd and os.path.isabs(cwd) else ""
+    except (OSError, ValueError):
+        real = ""
+    if not real or not os.path.isdir(real):
+        return "unread", "its folder is not there or could not be read"
+    good, why = trusted_folders()
+    if good is None:
+        return "unread", why
+    p = real
+    while True:
+        if unicodedata.normalize("NFC", p) in good:
+            return "trusted", None
+        try:
+            os.lstat(os.path.join(p, ".git"))
+            main = main_of_worktree(p)
+            return ("trusted" if main and unicodedata.normalize("NFC", main) in good else "untrusted"), None
+        except FileNotFoundError:
+            pass
+        except OSError as e:
+            return "unread", f"a folder above it: {type(e).__name__}"
+        if p == os.path.dirname(p):
+            return "untrusted", None
+        p = os.path.dirname(p)
+
+
+def trust_said(kind, why):
+    """One plain phrase for a folder_trust() answer that is not trusted (log, needs-you, status)."""
+    return ("a restart would stop at Claude Code's folder-trust question: its folder is not marked trusted" if
+            kind == "untrusted" else f"whether a restart would stop at Claude Code's folder-trust question could not be read "
+                                     f"({why})")
 
 
 def registry_sessions():

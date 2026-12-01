@@ -45,6 +45,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import pitstop_common as pc  # noqa: E402
 
 OUT = os.path.join(pc.STATE_DIR, "needs-you.md")
+TRUST_CODES = {"untrusted": "its folder is not marked trusted", "unread": "its folder's trust could not be read"}   # G4.53
 NOT_LISTED = "not on the list the helper may touch"
 WAITING_AFTER = 2 * 3600
 STUCK_AFTER = 24 * 3600
@@ -167,7 +168,7 @@ def collect(sessions, newest, now, panes=None, machine=None, machine_behind_s=No
         info = rab.plugin_info()
     except Exception:
         info = {"root": None, "gen": None, "versions": []}
-    waiting, stuck, behind_new, unloaded, nohook, by_hand = [], [], [], [], [], []
+    waiting, stuck, behind_new, unloaded, nohook, by_hand, untrusted = [], [], [], [], [], [], []
     reasons = {}
 
     def count(code):
@@ -186,6 +187,7 @@ def collect(sessions, newest, now, panes=None, machine=None, machine_behind_s=No
             count("its program is not the native install")
         elif newest and ver and pc.vkey(ver) < pc.vkey(newest):
             since, jobs = behind_since(ver), jobs_wait(sid, st, ver, newest, st_age)
+            trust, t_why = pc.folder_trust(s.get("cwd") or "")
             if rab.CFG_STOP:        # G4.46: its lists are not known, never the defaults
                 why, code = "the restart helper does nothing while restart.json cannot be read (said above)", "restart.json unread"
             elif not rab.allowed(name, s.get("cwd") or "", cfg):
@@ -197,6 +199,8 @@ def collect(sessions, newest, now, panes=None, machine=None, machine_behind_s=No
                 code = "this machine cannot /restart"
             elif panes and not panes.get(rab.pid_tty(s.get("pid")) or "") and not (herdr or {}).get(s.get("sessionId") or ""):
                 why, code = "it is not in a tmux pane or a Herdr pane the helper can type into", "no pane the helper reaches"
+            elif trust != "trusted":     # G4.53 (said at once, in its own list, not after a day)
+                why, code = pc.trust_said(trust, t_why), TRUST_CODES[trust]
             elif jobs:
                 why, code = jobs, "background jobs: question waits for a turn"
             elif st == "waiting":
@@ -215,7 +219,9 @@ def collect(sessions, newest, now, panes=None, machine=None, machine_behind_s=No
                 why = "it is never quiet long enough with a small enough context (it waits for a compaction or an idle hour)"
                 code = "not at a break yet"
             count(code)
-            if since is not None and now - since >= STUCK_AFTER:
+            if code in TRUST_CODES.values():
+                untrusted.append((name, ver, why))
+            elif since is not None and now - since >= STUCK_AFTER:
                 stuck.append((name, ver, now - since, why))
             else:
                 behind_new.append(name)
@@ -231,7 +237,7 @@ def collect(sessions, newest, now, panes=None, machine=None, machine_behind_s=No
                     nohook.append(name)
     on_newest = sum(1 for s in sessions if newest and s.get("version") and pc.vkey(s["version"]) >= pc.vkey(newest))
     return {"newest": newest, "total": len(sessions), "on_newest": on_newest, "waiting": waiting, "stuck": stuck,
-            "behind_new": behind_new, "by_hand": by_hand, "unloaded": unloaded, "nohook": nohook, "off_reasons": off_reasons(cfg), "reload_on": bool(cfg.get("reload_plugins")),
+            "behind_new": behind_new, "by_hand": by_hand, "untrusted": untrusted, "unloaded": unloaded, "nohook": nohook, "off_reasons": off_reasons(cfg), "reload_on": bool(cfg.get("reload_plugins")),
             "machine": machine if machine_behind_s is not None and machine_behind_s >= STUCK_AFTER else None,
             "reasons": reasons, "machine_said": machine_said(machine), "machine_two": len((machine or {}).get("running") or []) > 1,
             "machine_behind_s": machine_behind_s, "open": open_ or [], "helper_stop": rab.CFG_STOP,
@@ -298,6 +304,11 @@ def render(d, now):
         out += ["", "Restart by hand once onto the native install (the helper types nothing into these: /restart is "
                     "a command only in Anthropic's native build, and these do not run it):"]
         out += [f"- {n} (on {v}): {why}" for n, v, why in d["by_hand"]]
+    if d.get("untrusted"):
+        out += ["", "Not restarted, because Claude Code could ask whether the folder is trusted and the session would wait at "
+                    "that question (the helper types nothing into these and never answers it or marks a folder trusted; "
+                    "to have them restarted, start claude once in that folder yourself and answer it):"]
+        out += [f"- {n} (on {v}): {why}" for n, v, why in d["untrusted"]]
     if d["stuck"]:
         out += ["", "Cannot be updated by Pit Stop (behind for a day or more):"]
         out += [f"- {n} (on {v}, {hours(a)}): {why}" for n, v, a, why in sorted(d["stuck"], key=lambda x: -x[2])
@@ -328,7 +339,7 @@ def render(d, now):
         out += ["", "Can be written by another account, by the permission bits (access lists are not read; until it is closed, "
                     "this is said here each time):"] + d["open"]
     if not (d["waiting"] or d["stuck"] or d.get("machine") or d.get("open") or d.get("helper_stop") or d.get("by_hand")
-            or d.get("trust") or d.get("machine_two") or d.get("tunes")
+            or d.get("trust") or d.get("untrusted") or d.get("machine_two") or d.get("tunes")
             or d.get("off_allow") or (d.get("last_run") or (None,))[0] == "failed"):
         out += ["", "Nothing else here needs you." if run_said else "Nothing needs you."]
     return "\n".join(out) + "\n"
@@ -351,6 +362,8 @@ def headline(d):
         parts.append(f"{len(d['waiting'])} session(s) waiting for you ({n}, {hours(a)})")
     if d.get("by_hand"):
         parts.append(f"{len(d['by_hand'])} to restart by hand once onto the native install")
+    if d.get("untrusted"):
+        parts.append(f"{len(d['untrusted'])} not restarted: the folder-trust question could come up")
     stuck = [x for x in d["stuck"] if x[3] != NOT_LISTED]
     if stuck:
         parts.append(f"{len(stuck)} cannot be updated")
@@ -443,7 +456,7 @@ def refresh(sessions, newest, now, force=False, panes=None, herdr=None):
     if not rab.LIVE:
         return d
     names = sorted({n for n, _ in d["waiting"]} | {n for n, _, _, why in d["stuck"] if why != NOT_LISTED}
-                   | {n for n, _, _ in d.get("trust") or []} | ({ALLOW_NAME} if d.get("off_allow") else set())
+                   | {n for n, _, _ in d.get("trust") or []} | {n for n, _, _ in d.get("untrusted") or []} | ({ALLOW_NAME} if d.get("off_allow") else set())
                    | ({MACHINE_NAME} if d.get("machine") else set()) | ({OPEN_NAME} if d.get("open") else set())
                    | ({RUN_NAME} if d["last_run"][0] == "failed" else set()))
     lastf = os.path.join(rab.BASE, "state", "needs-you.last")

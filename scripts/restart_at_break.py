@@ -1231,6 +1231,10 @@ def handle(s, newest, target, now, counts):
     blocked = None
     if behind and last_age is not None and last_age < CFG["restart_cooldown"]:
         blocked = f"a restart was tried by this helper {int(last_age)}s ago (waits {CFG['restart_cooldown']}s)"
+    if behind:   # G4.53: read before anything is typed toward a restart; the flag is never written
+        kind, what = pc.folder_trust(cwd)
+        if kind != "trusted":
+            blocked = f"{pc.trust_said(kind, what)}; nothing typed (the person's choice, in that folder)"
     ctx, idle = ctx_and_idle(s)
     if s.get("statusUpdatedAt") and idle >= 0:
         idle = min(now - s["statusUpdatedAt"] / 1000, idle)
