@@ -281,6 +281,75 @@ def test_G4_1_restart_helper_reads_the_input_box(tmp_path, monkeypatch):
     assert rab.input_box_text(["no prompt here"]) is None
 
 
+def box_screens():
+    with open(os.path.join(ROOT, "tests", "fixtures", "box_screens.json"), encoding="utf-8") as f:
+        return json.load(f)["screens"]
+
+
+def test_G4_65_a_box_with_only_claude_codes_suggestion_is_empty(tmp_path, monkeypatch):
+    """Row P114: Claude Code's own suggestion, drawn with the cursor on its first letter, was read as a person's text, so
+    nothing was typed there. The screens are read as drawn on a real session. Anything a person put there stays text,
+    and so does every form not read as drawn."""
+    rab = _rab(tmp_path, monkeypatch)
+    seen, read = box_screens(), rab.input_box_text
+    for n in ("suggestion", "after-own-line-cleared", "mode-cycled", "mode-cycled-2", "empty", "after-clear"):
+        assert read(seen[n]) == "", n
+    for n, want in {"one-letter": "x", "one-letter-cursor-on-it": "x", "text": "hello there",
+                    "text-cursor-first": "hello there", "slash-res": "/res", "slash-res-cursor-first": "/res",
+                    "slash-only": "/", "prefix-hel": "hel", "at-sign": "@", "suggestion-one-letter": "h",
+                    "pasted-block": "[Pasted text #1 +40 lines]"}.items():
+        assert read(seen[n]) == want, n
+    for n in ("bang-mode", "bang-ls"):                  # the shell mode's box has no prompt mark: not empty, not known
+        assert read(seen[n]) is None, n
+    # the helper's own line with a suggestion standing: before Enter the box is that line, whole
+    assert rab.same_text(read(seen["own-line-over-suggestion"]), "/restart")
+    e, border = "\x1b", "\u2500" * 40
+    box = lambda row, more=(): [border, row, *more, border, "  status"]                                        # noqa: E731
+    sug = f"{e}[39m\u276f\u00a0{e}[7mO{e}[0;2mnce fixed{e}[0m"
+    assert read(box(sug)) == ""
+    # the same cells, written with the numbers apart
+    assert read(box(f"\u276f {e}[7mO{e}[0m{e}[2mnce fixed{e}[0m")) == "" == read(box(f"\u276f {e}[7mO{e}[27;2mnce{e}[22m"))
+    assert read(box(f"\u276f {e}[7mO{e}[m{e}[2mnce fixed{e}[m")) == "" == read(box(sug + f"   {e}[39m"))
+    for n, row in {
+            "a letter under the cursor, typed text after it": f"\u276f\u00a0{e}[7mh{e}[0mello",
+            "typed text, then a dim completion": f"\u276f\u00a0/re{e}[7ms{e}[0;2mtart{e}[0m",
+            "one typed letter, then a dim completion": f"\u276f\u00a0h{e}[7me{e}[0;2mllo{e}[0m",
+            "a letter not dim in the middle": f"\u276f\u00a0{e}[7mO{e}[0;2mnce{e}[0m x{e}[2m fixed{e}[0m",
+            "a letter not dim at the end": f"\u276f\u00a0{e}[7mO{e}[0;2mnce{e}[0m!",
+            "the 2 of a colour is not dim": f"\u276f\u00a0{e}[7mO{e}[0;38;2;9;9;9mnce fixed{e}[0m",
+            "a colour on the dim cells": f"\u276f\u00a0{e}[7mO{e}[0;2;31mnce fixed{e}[0m",
+            "a bold number": f"\u276f\u00a0{e}[7mO{e}[0;1;2mnce fixed{e}[0m",
+            "a sequence that is no style": f"\u276f\u00a0{e}[7mO{e}[0;2mnce{e}]8;;x{e}\\ fixed{e}[0m",
+            "a reversed cell in the dim ones": f"\u276f\u00a0{e}[7mO{e}[0;2mn{e}[7mce{e}[0m",
+            "a dim first cell that is reversed": f"\u276f\u00a0{e}[2;7mO{e}[0;2mnce{e}[0m",
+            "dim taken off before the last letter": f"\u276f\u00a0{e}[7mO{e}[0;2mnce{e}[22m!",
+            "the cursor drawn after the dim cells": f"\u276f\u00a0{e}[7mO{e}[0;2mnce{e}[0m {e}[7m {e}[0m",
+            "the cursor cell alone": f"\u276f\u00a0{e}[7mO{e}[0m",
+            "a first cell not reversed": f"\u276f\u00a0O{e}[0;2mnce fixed{e}[0m",
+            "the prompt mark in a colour": f"{e}[31m\u276f\u00a0{e}[7mO{e}[0;2mnce fixed{e}[0m"}.items():
+        assert read(box(row)) != "", n
+        assert read(box(row)), n
+    # a second row in the box: a form not read as drawn, so text
+    assert read(box(sug, [f"  {e}[2mand more{e}[0m".replace(f"{e}[2m", f"{e}[0;2m")]))
+    # the blank cursor and then dim cells: not read as drawn; the dim reading of before stays
+    assert not rab.only_a_suggestion(f"\u276f\u00a0{e}[7m {e}[0;2mnce{e}[0m")
+    # the helper types its line into such a session, and its last look before Enter holds
+    for after, sent in ((seen["own-line-over-suggestion"], True), (box(f"\u276f\u00a0/restartx{e}[7m {e}[0m"), False)):
+        shows, sends = [seen["suggestion"]], []
+        monkeypatch.setattr(rab, "LIVE", True)
+        monkeypatch.setattr(rab, "screen", lambda t, escapes=False: shows[0])
+        monkeypatch.setattr(rab, "pane_in_mode", lambda t: False)
+        monkeypatch.setattr(rab, "clear_ours", lambda t, x: True)
+        monkeypatch.setattr(rab.time, "sleep", lambda s: None)
+
+        def tmux(*a, after=after):
+            sends.append(a)
+            shows[0] = after
+        monkeypatch.setattr(rab, "tmux", tmux)
+        assert rab.type_line("pane", "/restart")[0] is sent
+        assert (("send-keys", "-t", "pane", "Enter") in sends) is sent and sends[0][-1] == "/restart"
+
+
 def _rab(tmp_path, monkeypatch, installed=True):
     monkeypatch.setenv("CLAUDE_CONFIG_DIR", str(tmp_path / "cfg"))
     reg = tmp_path / "cfg" / "plugins" / "installed_plugins.json"

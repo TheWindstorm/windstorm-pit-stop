@@ -359,9 +359,49 @@ def screen(target, escapes=False):
     return rows[-40:]
 
 
+def only_a_suggestion(row):
+    """True when an input box row, with its styles, holds Claude Code's own suggestion and nothing else (G4.65): after
+    the prompt mark one reversed cell (the cursor, on the suggestion's first letter), then dim cells to the end. Read
+    cell by cell from the SGR numbers. Any other number or sequence, a cell that is neither, or no dim cell: not told,
+    so False, and the box counts as text. A person's own text is not dim; what is not read as drawn is not guessed.
+    Pure, for tests."""
+    m = re.fullmatch(r"((?:\x1b\[39m|\x1b\[0?m)*)" + PROMPT + r"[ \u00a0]([^\n]*)", row.rstrip())
+    if not m:
+        return False
+    cells, dim, rev, rest = [], False, False, m.group(2)
+    while rest:
+        e = re.match(r"\x1b\[([0-9;]*)m", rest)
+        if e:
+            for n in (e.group(1) or "0").split(";"):
+                if n == "0":
+                    dim = rev = False
+                elif n == "2":
+                    dim = True
+                elif n == "22":
+                    dim = False
+                elif n == "7":
+                    rev = True
+                elif n == "27":
+                    rev = False
+                elif n not in ("39", "49"):
+                    return False        # a colour, a form not read as drawn
+            rest = rest[e.end():]
+            continue
+        c, rest = rest[0], rest[1:]
+        if c == "\x1b":
+            return False
+        cells.append((c, dim, rev))
+    while cells and cells[-1][0].isspace() and not cells[-1][2]:
+        cells.pop()
+    return (len(cells) > 1 and cells[0][2] and not cells[0][1] and not cells[0][0].isspace()
+            and all(d and not v for _, d, v in cells[1:]))
+
+
 def input_box_text(rows):
     """The text in the input box: from the last prompt row down to the box's
-    bottom border, dimmed suggestion text removed, as one string."""
+    bottom border, dimmed suggestion text removed, as one string. A box of one row that holds only Claude Code's own
+    suggestion reads as empty."""
+    raw = list(rows)
     rows = [ANSI.sub("", DIM_SEG.sub("", l.replace("\u00a0", " ").replace("\u202f", " "))) for l in rows]
     starts = [i for i, l in enumerate(rows) if l.startswith(PROMPT)]
     if not starts:
@@ -371,6 +411,8 @@ def input_box_text(rows):
         if out and re.fullmatch(r"\s*[\u2500\u2501-]{10,}.*", l):
             break
         out.append(l)
+    if len(out) == 1 and only_a_suggestion(raw[starts[-1]]):
+        return ""
     return " ".join(out)[len(PROMPT):].strip()
 
 
