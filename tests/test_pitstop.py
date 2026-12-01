@@ -4786,6 +4786,7 @@ def test_G12_39_setups_tuning_line_says_what_config_json_holds(tmp_path, monkeyp
             line = next(x for x in out.splitlines() if x.startswith("1. Tuning: "))
             assert line.startswith(f"1. Tuning: setting left as it is (--no-auto-tune): {want}; usage budget:"), line
             assert "left off" not in line and cfg.read_text() == text
+    assert '"left off"' not in open(os.path.join(ROOT, "README.md"), encoding="utf-8").read()
     line = _setup_out(h, monkeypatch, capsys, "--no-tune-now", "--no-self-update").splitlines()
     assert any(x.startswith("1. Tuning: ON (auto_tune: true), daily") for x in line)
 
