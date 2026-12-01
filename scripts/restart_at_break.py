@@ -1830,6 +1830,11 @@ def main():
     sessions, _ = pc.live_sessions()
     if not sessions:
         log("no running sessions found (registry and `claude agents --json` both empty); exit")
+        if trust_waits():   # G4.51: the only session may be the one at the question, and it is on no list
+            try:
+                trust_sweep(time.time(), set(panes().values()))
+            except Exception as e:
+                log(f"folder-trust records: skip: error {type(e).__name__}: {str(e)[:120]}")
         try:
             os.listdir(pc.SESSIONS)
             unread = None

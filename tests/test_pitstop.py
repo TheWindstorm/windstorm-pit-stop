@@ -7779,6 +7779,25 @@ def test_G4_51_a_folder_trust_question_is_said_never_answered(tmp_path, monkeypa
         rab.trust_sweep(now + 1100, listed)
         assert not os.path.exists(rec) and words in capsys.readouterr().out
         open(rec, "w").write(kept)
+    # with no other session on the machine the record is still looked at (seen: the run ended before it)
+    monkeypatch.setattr(rab.pc, "live_sessions", lambda *a, **k: ([], False))
+    monkeypatch.setattr(rab, "leave_status", lambda *a, **k: None)
+    monkeypatch.setattr(rab.sys, "argv", ["restart_at_break.py", "--live"])
+    monkeypatch.setattr(rab, "gone_line", lambda: None)
+    monkeypatch.setattr(rab, "screen", lambda t, escapes=False: list(TRUST_SCREEN))
+    for listed, there, words in (({"a": "%7"}, True, f"Lane One wait: {said}"), ({"a": "%9"}, False, "is closed"),
+                                 (boom, True, "folder-trust records: skip: error TimeoutExpired")):
+        kept = open(rec).read()
+        monkeypatch.setattr(rab, "panes", listed if callable(listed) else lambda m=listed: m)
+        rab.main()
+        out = capsys.readouterr().out
+        assert "no running sessions found" in out and words in out and os.path.exists(rec) is there, out
+        open(rec, "w").write(kept)
+    os.rename(rec, rec + ".away")                                  # no record: nothing is asked of tmux
+    rab.main()
+    assert "folder-trust" not in capsys.readouterr().out
+    os.rename(rec + ".away", rec)
+    assert typed == ["/restart"]
     # (6) answered (or the pane closed): the record is put away, and the list says nothing more of it
     monkeypatch.setattr(rab, "screen", lambda t, escapes=False: [border, "❯ ", border])
     rab.trust_sweep(now + 4000)
