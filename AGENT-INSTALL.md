@@ -1,0 +1,104 @@
+# Installing Windstorm Pit Stop: for an AI agent
+
+You are an agent and a person asked you to add Windstorm Pit Stop. Follow these steps in order. Run each command on
+its own and read its output before the next one. Do not change anything this file does not name. You need no key, no
+sign-in and no password for any of it: do not look for one, and do not open the person's ssh folder or saved logins.
+
+## 0. Check where you are
+
+Pit Stop is a plugin for **Claude Code**. Run:
+
+```bash
+claude --version
+```
+
+If this prints no version (the command is not found), or you are running in a different tool (Cursor, Codex, Replit,
+Lovable, another harness) with no Claude Code on this computer, **stop here** and tell the person plainly:
+"Pit Stop is a plugin for Claude Code, and Claude Code is not installed here, so I cannot install it." Do not install
+anything else in its place, and do not say it was installed.
+
+Pit Stop also needs Python, as `python3` (or as `python` where `python3` is not a real interpreter). The README's
+Requirements line, in its Install section, names the oldest version it runs on. Run:
+
+```bash
+python3 --version
+```
+
+If it is missing or older, tell the person, and go on only if they say so. Claude Code fetches the catalog with git:
+
+```bash
+git --version
+```
+
+If git is not found, **stop here** and tell the person that git is needed first. Do not install it yourself.
+
+## 1. Tell Claude Code where Pit Stop is
+
+```bash
+claude plugin marketplace add TheWindstorm/windstorm-pit-stop
+```
+
+It should end with `Successfully added marketplace: thewindstorm` (or, where it was added before, with
+`Marketplace 'thewindstorm' already on disk`). No GitHub key and no sign-in are needed: the catalog is fetched over
+https, and a line saying that SSH is not configured is no error. If it ends with `Failed to add marketplace`, **stop
+here**: do not go on to step 2, and show the person what it printed, word for word.
+
+## 2. Install it
+
+```bash
+claude plugin install windstorm-pit-stop@thewindstorm
+```
+
+It should end with `Successfully installed plugin: windstorm-pit-stop@thewindstorm` (or, where it was there before, with
+`is already installed`). Check it:
+
+```bash
+claude plugin list
+```
+
+`windstorm-pit-stop@thewindstorm` should be in the list, with its version and `Status: ✔ enabled`. If a step printed an
+error instead, stop and show the person that error word for word. Do not try other ways to install it, even one the
+error suggests.
+
+## 3. Setup is the person's choice
+
+Setup changes the person's settings: it switches on daily tuning and Pit Stop's own updates, and can offer fleet mode.
+It shows a plan first and changes nothing until it is told to. Do not run setup's apply step yourself unless the
+person has read the plan and said yes.
+
+Tell the person to type these into Claude Code, one at a time:
+
+```text
+/reload-plugins
+```
+
+```text
+/pit-stop setup
+```
+
+## 4. What to tell the person
+
+Say what you saw, and nothing more:
+
+- the Claude Code version from step 0;
+- that steps 1 and 2 ended as described, and that `claude plugin list` shows Pit Stop (or the exact error if not);
+- that Pit Stop's hooks load in a session started after the install, or after `/reload-plugins`;
+- that `/pit-stop setup` is the next thing to type, and that it shows a plan before it changes anything.
+
+Do not say Pit Stop is set up, tuned or keeping itself up to date until `/pit-stop setup` has been run and its output
+says so.
+
+## To update it later
+
+```bash
+claude plugin marketplace update thewindstorm
+```
+
+```bash
+claude plugin update windstorm-pit-stop@thewindstorm
+```
+
+## To take it off
+
+Ask the person first. The plugin uninstall alone does not take fleet mode's timer off: the README's "What Pit Stop
+changes on your computer" and "Safety" sections give the order.
