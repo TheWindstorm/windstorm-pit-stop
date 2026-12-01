@@ -1,5 +1,5 @@
 {
   "generation": 2,
-  "hook_files_sha256": "59f51fb8e448638c43333f05ec1e1a183207304912d679a5947286599270bf2e",
+  "hook_files_sha256": "607d325c138f459d1c26fdee0109c694eaf4b79d05c1668ee89ce7129d0c6ae5",
   "note": "Raise 'generation' only when a session that is already running must reload to work properly with this release (a hook added or removed, or a change an older running hook cannot live with). After any change to hooks/hooks.json or hooks/*.py, re-record hook_files_sha256 here (tests/test_pitstop.py prints the new value) and decide: same generation, or the next one. 0.1.x had no such file and counts as generation 1."
 }
