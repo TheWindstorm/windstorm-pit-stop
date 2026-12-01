@@ -6985,6 +6985,27 @@ def test_G12_49_the_stand_in_answers_as_systemd_was_seen_to(tmp_path):
 SECRET = "madeup-not-a-secret-7f3a"
 
 
+def test_setup_without_tmux_says_nothing_of_fleet_mode_was_made(tmp_path):
+    """Seen in a made-up home: with --apply --fleet and no tmux, setup wrote its settings in the steps before and then
+    said "Nothing done." The line speaks of fleet mode only, and nothing of fleet mode is there after it."""
+    h, b = tmp_path / "h", tmp_path / "b"
+    (h / "proj").mkdir(parents=True)
+    b.mkdir()
+    env = dict(os.environ, HOME=str(h), CLAUDE_CONFIG_DIR=str(h / ".claude"), PATH=str(b))
+    said = "  tmux is not installed or not on PATH: fleet mode needs it. Fleet mode: nothing of it was made."
+    for words in (("--fleet",), ("--fleet", "--apply")):
+        r = subprocess.run([sys.executable, "-I", os.path.join(ROOT, "scripts", "setup.py"), "--no-tune-now", *words],
+                           env=env, cwd=str(h / "proj"), capture_output=True, text=True, timeout=60,
+                           stdin=subprocess.DEVNULL)
+        assert r.returncode == 1 and said in r.stdout.splitlines(), (r.stdout[-600:], r.stderr[-300:])
+        assert "nothing done" not in r.stdout.lower(), r.stdout[-600:]
+        cfg = h / ".claude" / "pit-stop" / "config.json"
+        assert cfg.exists() == ("--apply" in words)                          # the steps before did write
+        made = {p.relative_to(h).as_posix() for p in h.rglob("*")}
+        assert not [p for p in made if p.startswith((".config", "Library")) or "/bin" in p or p.endswith("restart.json")], made
+    assert json.loads(cfg.read_text())["auto_tune"] is True
+
+
 @pytest.mark.parametrize("case", ["0.6.2's unit, a home with a space", "an ordinary home", "a manager that cannot be asked",
                                   "a person's unit with the exact argument", "a person's unit of another shape",
                                   "a person's file at setup's path", "a person's drop-in adding a variable",
