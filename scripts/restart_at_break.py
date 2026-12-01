@@ -665,6 +665,8 @@ def plan(l, cfg):
         # that cannot come; and if it already stopped them, do not leave it waiting.
         if given_up:
             return "rearm", f"it listed its jobs {int(l['consent_age'])}s ago and no restart is coming ({l['blocked']})"
+        if l.get("untrusted") and quiet_stop:   # G4.53: no restart follows, so this compaction is for its own sake
+            return "compact", quiet_why
         return "skip", l["blocked"]
     if st == "shell":
         if given_up:
@@ -1228,13 +1230,14 @@ def handle(s, newest, target, now, counts):
                 f"install)")
             return
 
-    blocked = None
+    blocked, untrusted = None, False
     if behind and last_age is not None and last_age < CFG["restart_cooldown"]:
         blocked = f"a restart was tried by this helper {int(last_age)}s ago (waits {CFG['restart_cooldown']}s)"
     if behind:   # G4.53: read before anything is typed toward a restart; the flag is never written
         kind, what = pc.folder_trust(cwd)
         if kind != "trusted":
-            blocked = f"{pc.trust_said(kind, what)}; nothing typed (the person's choice, in that folder)"
+            blocked = f"{pc.trust_said(kind, what, cwd)}; nothing typed (the person's choice, in that folder)"
+            untrusted = True
     ctx, idle = ctx_and_idle(s)
     if s.get("statusUpdatedAt") and idle >= 0:
         idle = min(now - s["statusUpdatedAt"] / 1000, idle)
@@ -1242,7 +1245,7 @@ def handle(s, newest, target, now, counts):
          "compact_age": last_compact_age(transcript_path(s), now=now),
          "consented": consented, "consent_age": consent_age, "compact_ask_age": age_of(compf, now),
          "idle_point": pc.points(cwd, s.get("sessionId"))["idle_point"],
-         "blocked": blocked, "typing_blocked": typing_blocked}
+         "blocked": blocked, "untrusted": untrusted, "typing_blocked": typing_blocked}
     action, why = plan(l, CFG)
     if action in ("restart", "compact", "rearm"):
         PLANNED.add(target)   # this run has something to type here (now or next run): nothing else is typed into it

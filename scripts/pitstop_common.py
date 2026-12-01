@@ -534,8 +534,15 @@ def folder_trust(cwd):
         p = os.path.dirname(p)
 
 
-def trust_said(kind, why):
+def is_home(cwd):
+    return bool(cwd) and os.path.realpath(cwd) == os.path.realpath(HOME)
+
+
+def trust_said(kind, why, cwd=None):
     """One plain phrase for a folder_trust() answer that is not trusted (log, needs-you, status)."""
+    if kind == "untrusted" and is_home(cwd):
+        return ("Claude Code asked the folder-trust question for the home folder at each start seen where the home "
+                "folder is not marked trusted, so Pit Stop does not restart this session; restart it yourself")
     return ("a restart would stop at Claude Code's folder-trust question: its folder is not marked trusted" if
             kind == "untrusted" else f"whether a restart would stop at Claude Code's folder-trust question could not be read "
                                      f"({why})")

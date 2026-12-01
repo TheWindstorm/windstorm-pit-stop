@@ -1459,19 +1459,40 @@ def test_G4_53_a_folder_that_could_be_asked_about_is_not_restarted(tmp_path, mon
     rab.handle(_sess(), "2.1.322", "pane", now, {"restart": 0, "compact": 0})
     assert len(told) == 1 and typed == []
 
+    # a compaction for its own sake (idle_compact_after) goes on, behind or not; the one before a restart does not
+    for ans in (("untrusted", None), ("unread", "X")):
+        for st in ("idle", "shell"):
+            rab, typed = _live(tmp_path / ("quiet" + ans[0] + st), monkeypatch, ctx=300_000, idle=1200)
+            monkeypatch.setattr(rab.pc, "folder_trust", lambda cwd, a=ans: a)
+            for after, want in ((None, []), (600, ["/compact"])):
+                rab.CFG.update(idle_compact_after=after, min_idle_before_compact=1, compact_before_restart=True)
+                rab.handle(_sess(status=st), "2.1.322", "pane", now, {"restart": 0, "compact": 0})
+                assert typed == want, (ans, st, after)
+
+    rab, typed = _live(tmp_path / "cool", monkeypatch, ctx=300_000, idle=1200)      # tried lately: as before, no compaction
+    rab.CFG.update(idle_compact_after=600)
+    rab.stamp(os.path.join(rab.BASE, "state", key + ".last"), now - 60)
+    rab.handle(_sess(), "2.1.322", "pane", now, {"restart": 0, "compact": 0})
+    assert typed == []
+
     (tmp_path / "ny").mkdir()
-    pc, rab, ny = _needs(tmp_path / "ny", monkeypatch, {"allow_names": ["A", "B", "C"]})
-    ans = {"/work/A": ("untrusted", None), "/work/B": ("unread", "X"), "/work/C": ("trusted", None)}
+    pc, rab, ny = _needs(tmp_path / "ny", monkeypatch, {"allow_names": ["A", "B", "C", "H"]})
+    ans = {"/work/A": ("untrusted", None), "/work/B": ("unread", "X"), "/work/C": ("trusted", None),
+           "/work/H": ("untrusted", None)}
+    monkeypatch.setattr(pc, "HOME", "/work/H")
     monkeypatch.setattr(pc, "folder_trust", lambda cwd: ans[cwd])
     now = time.time()
-    rows = [_s(n, version="2.1.319", now=now) for n in "ABC"] + [_s("N", now=now)]   # N is on the newest: not read
+    rows = [_s(n, version="2.1.319", now=now) for n in "ABCH"] + [_s("N", now=now)]   # N is on the newest: not read
     d = ny.collect(rows, "2.1.322", now)
-    assert [n for n, _, _ in d["untrusted"]] == ["A", "B"] and d["behind_new"] == ["C"] and d["stuck"] == []
-    assert d["reasons"]["its folder is not marked trusted"] == 1 and d["reasons"]["its folder's trust could not be read"] == 1
+    assert [n for n, _, _ in d["untrusted"]] == ["A", "B", "H"] and d["behind_new"] == ["C"] and d["stuck"] == []
+    assert d["reasons"]["its folder is not marked trusted"] == 2 and d["reasons"]["its folder's trust could not be read"] == 1
     text = ny.render(d, now)
-    assert "- A (on 2.1.319): a restart would stop at" in text and "could not be read (X)" in text
+    step = "restart that session yourself once and answer the question; after that Pit Stop restarts it"
+    line = {n: next(x for x in text.splitlines() if x.startswith(f"- {n} (on 2.1.319): ")) for n in "ABH"}
+    assert "a restart would stop at" in line["A"] and line["A"].endswith(step) and text.count(step) == 1
+    assert "could not be read (X)" in line["B"] and "so Pit Stop does not restart this session; restart it yourself" in line["H"]
     assert "never answers it or marks a folder trusted" in text and "Nothing needs you" not in text
-    assert "2 not restarted: the folder-trust question could come up" in ny.headline(d)
+    assert "3 not restarted: the folder-trust question could come up" in ny.headline(d)
 
 
 def test_G2_37_restart_only_into_a_native_build(tmp_path, monkeypatch, capsys):

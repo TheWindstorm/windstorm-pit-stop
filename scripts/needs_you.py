@@ -200,7 +200,10 @@ def collect(sessions, newest, now, panes=None, machine=None, machine_behind_s=No
             elif panes and not panes.get(rab.pid_tty(s.get("pid")) or "") and not (herdr or {}).get(s.get("sessionId") or ""):
                 why, code = "it is not in a tmux pane or a Herdr pane the helper can type into", "no pane the helper reaches"
             elif trust != "trusted":     # G4.53 (said at once, in its own list, not after a day)
-                why, code = pc.trust_said(trust, t_why), TRUST_CODES[trust]
+                why = pc.trust_said(trust, t_why, s.get("cwd")) + (
+                    "; restart that session yourself once and answer the question; after that Pit Stop restarts it"
+                    if trust == "untrusted" and not pc.is_home(s.get("cwd")) else "")
+                code = TRUST_CODES[trust]
             elif jobs:
                 why, code = jobs, "background jobs: question waits for a turn"
             elif st == "waiting":
@@ -306,8 +309,7 @@ def render(d, now):
         out += [f"- {n} (on {v}): {why}" for n, v, why in d["by_hand"]]
     if d.get("untrusted"):
         out += ["", "Not restarted, because Claude Code could ask whether the folder is trusted and the session would wait at "
-                    "that question (the helper types nothing into these and never answers it or marks a folder trusted; "
-                    "to have them restarted, start claude once in that folder yourself and answer it):"]
+                    "that question (the helper types no restart into these and never answers it or marks a folder trusted):"]
         out += [f"- {n} (on {v}): {why}" for n, v, why in d["untrusted"]]
     if d["stuck"]:
         out += ["", "Cannot be updated by Pit Stop (behind for a day or more):"]
