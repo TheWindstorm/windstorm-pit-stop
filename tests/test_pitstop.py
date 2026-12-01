@@ -2692,7 +2692,7 @@ def test_G8_3_needs_you_counts_sessions_whose_hooks_are_missing_or_wrong(tmp_pat
     assert ny.collect(sessions, "2.1.322", now)["unloaded"] == ["NoHook"]            # merely older is not listed
 
 
-def test_G8_12_the_list_says_a_sentence_that_is_true_for_every_skip(tmp_path, monkeypatch, capsys):
+def test_G8_13_the_list_says_a_sentence_that_is_true_for_every_skip(tmp_path, monkeypatch, capsys):
     """Row P115: an idle session the helper skips for text in its box, a dialog, copy mode, a backing-off or a context
     too big is listed with one sentence that is so for each, and the log is named; never with a wait it is not in."""
     pc, rab, ny = _needs(tmp_path, monkeypatch, {"allow_names": ["D"]})

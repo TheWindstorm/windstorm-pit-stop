@@ -227,7 +227,7 @@ def collect(sessions, newest, now, panes=None, machine=None, machine_behind_s=No
             elif st == "busy":
                 why, code = "it is in the middle of a turn right now; the helper looks again every few minutes", "working"
             else:
-                why, code = NO_BREAK, "no break it could use yet"     # G8.12: true for every skip that comes here
+                why, code = NO_BREAK, "no break it could use yet"     # G8.13: true for every skip that comes here
             count(code)
             if code == NO_RESTART:
                 norestart.append((name, ver, why))
