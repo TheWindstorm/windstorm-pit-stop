@@ -1759,7 +1759,7 @@ def test_G4_64_a_session_that_did_not_restart_is_not_typed_into_again_and_again(
             assert f"it is typed again, not before {when}" in capsys.readouterr().out
     rec, out = json.load(open(rab.tries_file(sid))), capsys.readouterr().out
     assert typed == ["/restart"] * 4 and rec["tries"] == [] and len(rec["refused"]) == 4 and no_ask(rab)
-    assert "its screen showed \"Can't restart this session here.\"" in out and "/work/mine" not in out + json.dumps(rec)
+    assert "its screen showed \"Can't restart this session here\"" in out and "/work/mine" not in out + json.dumps(rec)
     assert "/restart was typed 4 times (" in out and "not typed again while this process runs" in out
     rab, typed = world("mixed", False, [])                                   # in a row: another answer ends the row
     inner2, more = rab.screen, []
@@ -1777,6 +1777,10 @@ def test_G4_64_a_session_that_did_not_restart_is_not_typed_into_again_and_again(
         handle(rab, now)
         assert json.load(open(rab.tries_file(sid)))["answer"] == "unconfirmed", n
     assert rab.refused_rows(["  \u23bf  Can\u2019t restart\x07 while it runs", "say Can't restart"]) == ["Can\u2019t restart while it runs"]
+    # G4.64: what is carried off the screen holds letters, digits, spaces, commas and apostrophes only
+    assert rab.refused_rows(["Can't restart (2 jobs), <b>`rm`</b> $(x) | ~/work: 'no' \u2028\u202e."]) == [
+        "Can't restart 2 jobs, brmb x  work 'no'"]
+    assert re.fullmatch(r"[A-Za-z0-9 ,'\u2019]+", rab.refused_rows(["Can't restart \x1b[31mred\x1b[0m \u00e9!"])[0])
 
     # (6) not sent, refused, or at the folder-trust question: no try is counted; killed in its wait: one is
     for name, change, left in (("unsent", "type", None), ("refused", "refused", "refused"), ("trust", "trust", None),

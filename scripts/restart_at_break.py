@@ -1037,7 +1037,8 @@ def refused_rows(rows):
     """The rows of the screen that are Claude Code's refusal of /restart, its first sentence each (a later one can
     name a folder). Pure."""
     found = (re.match(r"[^A-Za-z/]*(Can['\u2019]t restart[^.]*\.?)", ANSI.sub("", r)) for r in rows)
-    return ["".join(c for c in m.group(1).strip() if c.isprintable())[:120] for m in found if m]
+    # the screen's words are not ours: only letters, digits, spaces, commas and apostrophes go to the log and the lists
+    return [re.sub(r"[^A-Za-z0-9 ,'\u2019]", "", m.group(1)).strip()[:120] for m in found if m]
 
 
 def trust_wait(name, key, target, cwd, now, head):
