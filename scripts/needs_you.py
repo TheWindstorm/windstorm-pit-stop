@@ -24,6 +24,8 @@ as a list:
   - THIS MACHINE'S CLAUDE CODE: behind the newest release for a day or more,
     however it was installed (native, npm, Homebrew, WinGet, apt/dnf/apk, mise,
     asdf, nix), with what holds it and the one command that moves it.
+  - THE HELPER'S LAST RUN: the timer or launch agent setup wrote failed at its
+    last run, or how that run ended could not be read.
   - WRITABLE BY ANOTHER ACCOUNT: what Pit Stop wrote, or a folder on the way
     to what it runs, that another account can reach and write by the
     permission bits (an earlier setup under a wide-open umask; access lists
@@ -49,6 +51,7 @@ OFF_LIST_AFTER = 7 * 86400
 MACHINE_NAME = "(this machine's Claude Code)"
 ALLOW_NAME = "(sessions not on allow_names)"
 OPEN_NAME = "(writable by another account)"
+RUN_NAME = "(the restart helper's last run)"
 
 
 def _rab():
@@ -117,6 +120,36 @@ def open_now():
     first = [f"{len(mine)} of Pit Stop's own files or folders (such as {mine[0][0].replace(pc.HOME, '~', 1)}, "
              f"{oct(mine[0][1])[2:]}): run Pit Stop's setup with --apply once (/pit-stop setup); it closes them."] if mine else []
     return su.open_lines(scan, first)
+
+
+def last_run_now(tries=5):
+    """G4.48 (row P87): (how the helper's last run ended, the command that shows it), from setup.last_run(); (None,
+    None) when setup wrote no timer. A run in flight is read again for up to TRIES seconds: most end in that time."""
+    try:
+        import setup as su
+        got = su.last_run()
+        while got == "in-run" and tries > 0:
+            time.sleep(1)
+            tries -= 1
+            got = su.last_run()
+        return got, (su.last_run_look() if got else None)
+    except Exception:
+        return "unread", None
+
+
+def last_run_lines(d):
+    """What status says of it: nothing for a run that ended well, or where there is none to read."""
+    got, look = d.get("last_run") or (None, None)
+    see = f": {look}"
+    if got == "failed":
+        return ["The restart helper's last run failed:", f"- To see why{see}" if look else "- Its service manager shows why."]
+    if got == "in-run":
+        return ["The restart helper is in a run now:", "- How its last run ended cannot be read while one runs. Ask for "
+                "this list again in a few minutes."]
+    if got == "unread":
+        return ["How the restart helper's last run ended could not be read:", f"- To read it yourself{see}" if look else
+                "- Its service manager shows it."]
+    return []
 
 
 def collect(sessions, newest, now, panes=None, machine=None, machine_behind_s=None, herdr=None, open_=None):
@@ -246,6 +279,9 @@ def render(d, now):
         out += [f"- {f.replace(pc.HOME, '~')}: started {hours(a)} ago" for f, a in d["tunes"]]
     if d.get("helper_stop"):
         out += ["", "The restart helper is stopped:", f"- {d['helper_stop']}"]
+    run_said = last_run_lines(d)      # G4.48
+    if run_said:
+        out += ["", *run_said]
     if d.get("machine"):
         import install_method as im
         out += ["", f"This machine's Claude Code is behind the newest release (for {hours(d['machine_behind_s'])}):"]
@@ -291,8 +327,8 @@ def render(d, now):
                     "this is said here each time):"] + d["open"]
     if not (d["waiting"] or d["stuck"] or d.get("machine") or d.get("open") or d.get("helper_stop") or d.get("by_hand")
             or d.get("trust") or d.get("machine_two") or d.get("tunes")
-            or d.get("off_allow")):
-        out += ["", "Nothing needs you."]
+            or d.get("off_allow") or (d.get("last_run") or (None,))[0] == "failed"):
+        out += ["", "Nothing else here needs you." if run_said else "Nothing needs you."]
     return "\n".join(out) + "\n"
 
 
@@ -320,6 +356,8 @@ def headline(d):
         parts.append(f"{len(d['open'])} thing(s) another account can write")
     if d.get("helper_stop"):
         parts.append("the restart helper is stopped: restart.json could not be read")
+    if (d.get("last_run") or (None,))[0] == "failed":
+        parts.append("the restart helper's last run failed")
     return ("pit-stop: " + "; ".join(parts) + f"; see {OUT}") if parts else ""
 
 
@@ -392,6 +430,9 @@ def refresh(sessions, newest, now, force=False, panes=None, herdr=None):
     rab = _rab()
     m, mb = machine_now(now, write=rab.LIVE)
     d = collect(sessions, newest, now, panes, m, mb, herdr=herdr, open_=open_now())
+    d["last_run"] = last_run_now(0 if rab.LIVE else 5)
+    if rab.LIVE and d["last_run"][0] == "in-run":
+        d["last_run"] = (None, None)      # the run in flight is this one: the list it writes is of now
     os.makedirs(os.path.dirname(OUT), exist_ok=True)
     tmp = OUT + ".tmp-pitstop"
     with open(tmp, "w") as f:
@@ -401,7 +442,8 @@ def refresh(sessions, newest, now, force=False, panes=None, herdr=None):
         return d
     names = sorted({n for n, _ in d["waiting"]} | {n for n, _, _, why in d["stuck"] if why != NOT_LISTED}
                    | {n for n, _, _ in d.get("trust") or []} | ({ALLOW_NAME} if d.get("off_allow") else set())
-                   | ({MACHINE_NAME} if d.get("machine") else set()) | ({OPEN_NAME} if d.get("open") else set()))
+                   | ({MACHINE_NAME} if d.get("machine") else set()) | ({OPEN_NAME} if d.get("open") else set())
+                   | ({RUN_NAME} if d["last_run"][0] == "failed" else set()))
     lastf = os.path.join(rab.BASE, "state", "needs-you.last")
     try:
         with open(lastf) as f:
@@ -454,6 +496,7 @@ def main():
     else:
         m, mb = machine_now(now, write=False)
         d = collect(sessions, newest, now, panes, m, mb, herdr=herdr, open_=open_now())
+        d["last_run"] = last_run_now()
     sys.stdout.write(render(d, now))
     return 0
 

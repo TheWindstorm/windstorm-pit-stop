@@ -4621,6 +4621,145 @@ def test_G12_43_auto_update_is_named_as_the_catalogs_setting(tmp_path, monkeypat
         assert "The setting belongs to that marketplace, so it covers every plugin you installed from it" in f.read()
 
 
+def _last_run_world(tmp_path, monkeypatch, system="Linux", ours=True):
+    """Setup's timer (or launch agent) in a made home, and what systemd or launchd answers. Forms seen on systemd 255
+    (an own timer, an unknown unit, no user bus) and in the tree's launchctl prints; a launchd job that failed is by
+    the code and has not been seen on a Mac by us."""
+    import setup as su
+    units, plist = tmp_path / "units", tmp_path / "agent.plist"
+    units.mkdir()
+    monkeypatch.setattr(su, "UNIT_DIR", str(units))
+    monkeypatch.setattr(su, "PLIST", str(plist))
+    monkeypatch.setattr(su, "UNDO", str(tmp_path / "setup-undo.json"))
+    monkeypatch.setattr(su.platform, "system", lambda: system)
+    f = plist if system == "Darwin" else units / "pit-stop-restart.service"
+    f.write_text("a made file of setup's, pit-stop-restart\n")
+    if ours:
+        su.keep_record(str(f))
+    else:
+        f.write_text("a person's own file\n")
+    asked, answers = [], []
+    monkeypatch.setattr(su, "run", lambda c, t=30, env=None: asked.append(c) or (
+        answers.pop(0) if len(answers) > 1 else answers[0]))
+    return su, asked, answers
+
+
+def _show(active="inactive", result="success", at="12345", load="loaded", rc=0, err=""):
+    return subprocess.CompletedProcess(["systemctl"], rc, "" if rc else (
+        f"LoadState={load}\nActiveState={active}\nResult={result}\nExecMainExitTimestampMonotonic={at}\n"), err)
+
+
+def _print(state="not running", code="0", sig=None, rc=0):
+    inner = "\tsub = {\n\t\tstate = running\n\t\tlast exit code = 1\n\t}\n"
+    return subprocess.CompletedProcess(["launchctl"], rc, "" if rc else (
+        "gui/501/x = {\n" + (f"\tstate = {state}\n" if state else "") + inner
+        + (f"\tlast exit code = {code}\n" if code is not None else "")
+        + (f"\tlast terminating signal = {sig}\n" if sig else "") + "}\nxstate = running\n"), "Bad request." if rc else "")
+
+
+@pytest.mark.parametrize("system,answer,want", [
+    ("Linux", _show(), "ok"), ("Linux", _show(at="0"), "never"), ("Linux", _show(at=""), "unread"),
+    *[("Linux", _show("failed", w), "failed") for w in ("exit-code", "timeout", "signal", "core-dump", "watchdog",
+                                                       "start-limit-hit", "oom-kill", "protocol", "resources")],
+    ("Linux", _show("inactive", "exit-code"), "failed"), ("Linux", _show("failed", "a-new-word"), "failed"),
+    ("Linux", _show("inactive", "a-new-word"), "unread"), ("Linux", _show("a-new-state"), "unread"),
+    ("Linux", _show("activating", at="0"), "in-run"), ("Linux", _show("active"), "in-run"),
+    ("Linux", _show("deactivating"), "in-run"), ("Linux", _show("reloading"), "in-run"),
+    ("Linux", _show(load="not-found", at="0"), "unread"), ("Linux", _show(result=""), "unread"),
+    ("Linux", _show(active=""), "unread"), ("Linux", _show(rc=1, err="Failed to connect to bus: No medium found"), "unread"),
+    ("Linux", subprocess.CompletedProcess([], 1, "LoadState=loaded\nActiveState=inactive\nResult=success\n"
+                                          "ExecMainExitTimestampMonotonic=1\n", ""), "unread"),
+    ("Linux", None, "unread"),
+    ("Darwin", _print(), "ok"), ("Darwin", _print(code="1"), "failed"), ("Darwin", _print(code="78: EX_CONFIG"), "failed"),
+    ("Darwin", _print(code="-9"), "failed"), ("Darwin", _print(code="(never exited)"), "never"),
+    ("Darwin", _print(sig="Killed: 9"), "failed"), ("Darwin", _print(state="running"), "in-run"),
+    ("Darwin", _print(state="spawn scheduled", code="1"), "in-run"), ("Darwin", _print(state=None), "unread"),
+    ("Darwin", _print(code=None), "unread"), ("Darwin", _print(code="a word"), "unread"),
+    ("Darwin", _print(rc=113), "unread"), ("Darwin", None, "unread")])
+def test_G4_48_the_last_run_is_read_and_never_guessed(tmp_path, monkeypatch, system, answer, want):
+    su, asked, answers = _last_run_world(tmp_path, monkeypatch, system)
+    answers.append(answer)
+    assert su.last_run() == want, (asked, answer)
+    assert len(asked) == 1 and asked[0][1] in ("--user", "print") and ("show" in asked[0] or "print" in asked[0])
+
+
+@pytest.mark.parametrize("system", ["Linux", "Darwin"])
+def test_G4_48_status_says_when_the_helpers_last_run_failed(tmp_path, monkeypatch, capsys, system):
+    """Row P87 (seen 2026-11-26 on a stock guest): the timer setup wrote failed at each run and status said "Nothing
+    needs you." A failed run is named with the one next step; one that cannot be read, or is hidden behind a run in
+    flight, is said as that; a good one adds nothing. None of the service manager's own words is printed."""
+    (tmp_path / "w").mkdir()
+    su, asked, answers = _last_run_world(tmp_path / "w", monkeypatch, system)
+    pc, rab, ny = _needs(tmp_path, monkeypatch)
+    for mod, k, v in ((pc, "live_sessions", lambda *a, **k: ([], "registry")), (pc, "newest_local_version", lambda: "2.1.322"),
+                      (ny, "machine_now", lambda now, write: (None, None)), (ny, "open_now", lambda: []),
+                      (rab, "panes", lambda: {}), (rab, "herdr_targets", lambda cfg: {}), (ny, "_rab", lambda: rab),
+                      (ny.time, "sleep", lambda s: slept.append(s))):
+        monkeypatch.setattr(mod, k, v)
+    slept, told, darwin = [], [], system == "Darwin"
+    good, bad = (_print(), _print(code="1")) if darwin else (_show(), _show("failed", "exit-code"))
+    flight = _print(state="running") if darwin else _show("activating", at="0")
+    unread = _print(rc=125) if darwin else _show(rc=1, err="Failed to connect to bus: No medium found")
+    never = _print(code="(never exited)") if darwin else _show(at="0")
+    look = (f"launchctl print gui/{os.getuid()}/ai.thewindstorm.pit-stop-restart" if darwin else
+            "systemctl --user status --no-pager pit-stop-restart.service")
+
+    def page(*a, words=()):
+        answers[:] = a
+        monkeypatch.setattr(sys, "argv", ["needs_you.py", *words])
+        capsys.readouterr()
+        assert ny.main() == 0
+        out = capsys.readouterr().out
+        assert "Bad request" not in out and "Failed to connect" not in out and "exit-code" not in out, out
+        return out
+    for words in ((), ("--write",)):
+        slept.clear()
+        out = page(bad, words=words)
+        assert f"The restart helper's last run failed:\n- To see why: {look}\n" in out and "needs you." not in out, out
+        out = page(unread, words=words)
+        assert f"last run ended could not be read:\n- To read it yourself: {look}\n" in out, out
+        assert "Nothing else here needs you." in out and "Nothing needs you." not in out and "failed" not in out, out
+        for a in (good, never):
+            out = page(a, words=words)
+            assert "Nothing needs you." in out and "restart helper" not in out, out
+        assert slept == []
+        out = page(flight, words=words)
+        assert "is in a run now:" in out and "Nothing else here needs you." in out and "Nothing needs you." not in out, out
+        assert slept == [1] * 5
+        assert "last run failed" in page(flight, flight, bad, words=words)      # it ended while status waited
+        assert "Nothing needs you." in page(flight, good, words=words)
+    # a file of that name setup did not write is not read at all
+    f = su.PLIST if darwin else os.path.join(su.UNIT_DIR, "pit-stop-restart.service")
+    body = open(f).read()
+    with open(f, "w") as x:
+        x.write("a person's own file\n")
+    asked.clear()
+    assert "Nothing needs you." in page(bad) and asked == []
+    with open(f, "w") as x:
+        x.write(body)
+    if not darwin:                       # the timer file alone is enough to ask about its service
+        os.rename(f, f.replace(".service", ".timer"))
+        su.keep_record(f.replace(".service", ".timer"))
+        assert "last run failed" in page(bad)
+    # setup.py that cannot be asked is a read that cannot be made
+    with monkeypatch.context() as m:
+        m.setattr(su, "last_run", lambda: 1 / 0)
+        out = page(bad)
+        assert "last run ended could not be read:\n- Its service manager shows it.\n" in out and "Nothing needs" not in out
+    # from the helper's own live run: the run in flight is itself; a failed one is told once
+    monkeypatch.setattr(rab, "LIVE", True)
+    monkeypatch.setattr(rab, "notify", lambda msg: told.append(msg))
+    slept.clear()
+    answers[:] = [flight]
+    ny.refresh([], "2.1.322", time.time(), force=True)
+    assert "Nothing needs you." in open(ny.OUT).read() and slept == [] and told == []
+    answers[:] = [bad]
+    ny.refresh([], "2.1.322", time.time(), force=True)
+    ny.refresh([], "2.1.322", time.time(), force=True)
+    assert len(told) == 1 and "the restart helper's last run failed" in told[0], told
+    assert "last run failed" in open(ny.OUT).read()
+
+
 # ---- 0.6.0: Claude Code updated by Pit Stop, whatever installed it ----
 
 def test_G6_2_classify_version_manager_shims():

@@ -574,6 +574,59 @@ def run_has_ended(job, bound=RUN_BOUND):
         return "was still in a run when you left"
 
 
+RUN_FAILED = ("exit-code", "timeout", "signal", "core-dump", "watchdog", "start-limit-hit", "oom-kill", "protocol",
+              "resources")      # systemd's own words for a service's Result that are a failed run (systemd.exec)
+
+
+def last_run(run_cmd=None):
+    """G4.48: how the last run of the timer or launch agent setup wrote ended, read from systemd or launchd now:
+    None (no such file of setup's here), "ok", "never" (no run of it on record), "failed", "in-run" (one runs now: how
+    the one before it ended is not there to read), or "unread" (no answer, or one not known here: never a good run)."""
+    run_cmd = run_cmd or (lambda c, t: run(c, t, env=c_locale()))
+    if platform.system() == "Darwin":
+        if not (os.path.exists(PLIST) and ours(PLIST)):
+            return None
+        r = run_cmd(["launchctl", "print", f"gui/{os.getuid()}/{LAUNCHD_LABEL}"], 15)
+        if not r or r.returncode != 0:
+            return "unread"
+        top = dict(x[1:].split(" = ", 1) for x in (r.stdout or "").splitlines() if x[:1] == "\t" and " = " in x)
+        # one tab in: the job's own lines (a part's line, two tabs in, has a tab before its name here)
+        if top.get("state") is None:
+            return "unread"
+        if top["state"].strip() != "not running":
+            return "in-run"
+        if "last terminating signal" in top:
+            return "failed"
+        code = top.get("last exit code", "").strip()
+        if code == "(never exited)":
+            return "never"
+        num = code.split(":")[0].strip()        # a number, or a number, a colon and its name
+        return "unread" if not num.lstrip("-").isdigit() else "ok" if int(num) == 0 else "failed"
+    if not any(os.path.exists(f) and ours(f) for f in (os.path.join(UNIT_DIR, SERVICE),
+                                                       os.path.join(UNIT_DIR, "pit-stop-restart.timer"))):
+        return None
+    r = run_cmd(["systemctl", "--user", "show", "--property=LoadState,ActiveState,Result,ExecMainExitTimestampMonotonic",
+                 SERVICE], 15)
+    got = dict(x.split("=", 1) for x in (r.stdout or "").splitlines() if "=" in x) if r and r.returncode == 0 else {}
+    active, result = got.get("ActiveState"), got.get("Result")
+    if got.get("LoadState") != "loaded":
+        return "unread"
+    if active in ("active", "activating", "reloading", "deactivating"):
+        return "in-run"
+    if active == "failed" or result in RUN_FAILED:
+        return "failed"
+    if active != "inactive" or result != "success":
+        return "unread"
+    at = got.get("ExecMainExitTimestampMonotonic", "")
+    return "unread" if not at.isdigit() else "ok" if int(at) else "never"
+
+
+def last_run_look():
+    """The one command line that shows how that run ended; it changes nothing."""
+    return (f"launchctl print gui/{os.getuid()}/{LAUNCHD_LABEL}" if platform.system() == "Darwin" else
+            f"systemctl --user status --no-pager {SERVICE}")
+
+
 SERVICE = "pit-stop-restart.service"
 LAUNCHD_OWN_ENV = ("XPC_SERVICE_NAME", "OSLogRateLimit")   # launchd sets these itself (the family's four prints, 11-25)
 
