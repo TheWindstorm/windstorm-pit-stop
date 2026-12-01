@@ -16,7 +16,7 @@ as a list:
     on screen for 2 hours or more. Only you can answer it.
   - CANNOT BE UPDATED: a session that has been behind the newest Claude Code
     for a day or more, and the reason (not on the list the helper may touch;
-    background jobs that never stop; never quiet long enough).
+    background jobs that never stop; no break the helper could use).
   - LEFT OUT BY A LIST WRITTEN BY HAND: allow_names in restart.json holds names,
     and a running session the helper can reach has not been on it for a day.
   - NOT LOADED: sessions that started before the plugin was installed or last
@@ -47,6 +47,8 @@ import pitstop_common as pc  # noqa: E402
 OUT = os.path.join(pc.STATE_DIR, "needs-you.md")
 NO_RESTART = "asked to restart and did not"      # G4.64
 TRUST_CODES = {"untrusted": "its folder is not marked trusted", "unread": "its folder's trust could not be read"}   # G4.53
+NO_BREAK = ("the helper found no break it could use when it last looked; its log says why "
+            "(~/.claude/pit-stop/restart/restart.log)")
 NOT_LISTED = "not on the list the helper may touch"
 WAITING_AFTER = 2 * 3600
 STUCK_AFTER = 24 * 3600
@@ -225,8 +227,7 @@ def collect(sessions, newest, now, panes=None, machine=None, machine_behind_s=No
             elif st == "busy":
                 why, code = "it is in the middle of a turn right now; the helper looks again every few minutes", "working"
             else:
-                why = "it is never quiet long enough with a small enough context (it waits for a compaction or an idle hour)"
-                code = "not at a break yet"
+                why, code = NO_BREAK, "no break it could use yet"     # G8.12: true for every skip that comes here
             count(code)
             if code == NO_RESTART:
                 norestart.append((name, ver, why))

@@ -1738,7 +1738,7 @@ def test_G4_64_a_session_that_did_not_restart_is_not_typed_into_again_and_again(
     text = ny.render(d, now)
     assert [n for n, _, _ in d["norestart"]] == ["A", "B", "C", "E"] and d["reasons"][ny.NO_RESTART] == 4
     assert "Asked to restart and did not (end it and start it again yourself):" in text
-    assert text.count("never quiet long enough") == 0 and "Nothing needs you" not in text
+    assert text.count("never quiet long enough") == 0 and ny.NO_BREAK not in text and "Nothing needs you" not in text
     line = {n: next(x for x in text.splitlines() if x.startswith(f"- {n} (")) for n in "ABCDE"}
     assert "its screen showed \"Can't restart X.\"; it is typed again, not before " in line["E"]
     assert 'typed 1 time (' in line["A"] and 'its screen showed "Unknown command: /restart"' in line["A"]
@@ -2546,7 +2546,7 @@ def test_G8_1_needs_you_lists_who_waits_who_is_stuck_and_why(tmp_path, monkeypat
     assert [n for n, _ in d["waiting"]] == ["B"]
     why = {n: w for n, _, _, w in d["stuck"]}
     assert set(why) == {"B", "C", "D", "Other"} and (d["on_newest"], d["total"]) == (2, 6)
-    assert "background jobs" in why["C"] and "waiting" in why["B"] and "never quiet" in why["D"]
+    assert "background jobs" in why["C"] and "waiting" in why["B"] and "no break it could use" in why["D"]
     assert why["Other"] == ny.NOT_LISTED
     text = ny.render(d, now)
     assert "- B: 70 hours" in text and "2 of 6 sessions" in text and "1 session(s) are not on the list" in text
@@ -2603,6 +2603,54 @@ def test_G8_3_needs_you_counts_sessions_whose_hooks_are_missing_or_wrong(tmp_pat
     assert ny.collect(sessions, "2.1.322", now)["unloaded"] == ["NoHook"]            # merely older is not listed
 
 
+def test_G8_12_the_list_says_a_sentence_that_is_true_for_every_skip(tmp_path, monkeypatch, capsys):
+    """Row P115: an idle session the helper skips for text in its box, a dialog, copy mode, a backing-off or a context
+    too big is listed with one sentence that is so for each, and the log is named; never with a wait it is not in."""
+    pc, rab, ny = _needs(tmp_path, monkeypatch, {"allow_names": ["D"]})
+    now, quiet = time.time(), "never quiet long enough"
+    os.utime(os.path.join(pc.VERSIONS, "2.1.322"), (now - 3 * 86400, now - 3 * 86400))
+    s = _s("D", status="idle", version="2.1.319", st_age=90000, now=now)
+    key = rab.lane_key("D", s["sessionId"])
+    monkeypatch.setattr(rab, "LIVE", True)
+    monkeypatch.setattr(pc, "running_build", lambda pid: ("native", "2.1.319"))
+    border, empty = "\u2500" * 40, "\u276f "
+    tr = rab.transcript_path(s)
+    os.makedirs(os.path.dirname(tr), exist_ok=True)
+
+    def ctx(tokens, ago):
+        stamp = time.strftime("%Y-%m-%dT%H:%M:%S.000Z", time.gmtime(now - ago))
+        with open(tr, "w") as f:
+            f.write(json.dumps({"type": "assistant", "timestamp": stamp, "message": {"usage": {"input_tokens": tokens}}}) + "\n")
+
+    def world(rows, mode="0", mismatch=None, tokens=50_000, ago=7200):
+        ctx(tokens, ago)
+        s["statusUpdatedAt"] = (now - ago) * 1000
+        monkeypatch.setattr(rab, "screen", lambda t, escapes=False: rows)
+        monkeypatch.setattr(rab, "pane_in_mode", lambda t: mode == "1")
+        monkeypatch.setattr(rab, "type_line", lambda t, text: pytest.fail("typed"))
+        f = os.path.join(rab.BASE, "state", key + ".mismatch")
+        os.makedirs(os.path.dirname(f), exist_ok=True)
+        with open(f, "w") as h:
+            json.dump(mismatch or {}, h)
+        capsys.readouterr()
+        rab.handle(s, "2.1.322", "pane", now, {"restart": 0, "compact": 0})
+        said = capsys.readouterr().out
+        d = ny.collect([s], "2.1.322", now)
+        text = ny.render(d, now)
+        assert quiet not in text and d["stuck"][0][3] == ny.NO_BREAK and text.count(ny.NO_BREAK) == 1, said
+        assert ny.NO_BREAK == ("the helper found no break it could use when it last looked; its log says why "
+                               "(~/.claude/pit-stop/restart/restart.log)")
+        assert d["reasons"] == {"no break it could use yet": 1}
+        return said
+
+    ok = [border, empty, border]
+    assert "text in the input box" in world([border, empty + "a word of mine", border])
+    assert "dialog" in world([border, empty, border, "Do you want to proceed?", " 1. Yes"])
+    assert "copy mode" in world(ok, mode="1")
+    assert "backing off" in world(ok, mismatch={"n": 2, "at": now})
+    assert "needs:" in world(ok, tokens=600_000, ago=3000)       # cold, and the context is too big
+
+
 def test_G8_2_needs_you_behind_since_is_when_the_session_fell_behind_not_the_newest_release(tmp_path, monkeypatch):
     pc, rab, ny = _needs(tmp_path, monkeypatch, {"allow_names": ["Far", "Near"]})
     now = time.time()
@@ -2624,7 +2672,7 @@ def test_G8_4_needs_you_names_a_session_outside_tmux_and_announces_only_new_name
     d = ny.collect([_s("NoPane", version="2.1.319", now=now)], "2.1.322", now, panes={"/dev/pts/7": "elsewhere:0.0"})
     assert "tmux pane" in d["stuck"][0][3]
     d = ny.collect([_s("NoPane", version="2.1.319", now=now)], "2.1.322", now, panes={"/dev/pts/1": "here:0.0"})
-    assert "never quiet" in d["stuck"][0][3]
+    assert "no break it could use" in d["stuck"][0][3]
     told = []
     monkeypatch.setattr(rab, "notify", lambda msg: told.append(msg))
     a, b = _s("A", status="waiting", st_age=5 * 3600, now=now), _s("B", status="waiting", st_age=6 * 3600, now=now)
@@ -4764,7 +4812,7 @@ def test_G8_11_one_status_file_per_machine(tmp_path, monkeypatch):
     d = json.load(open(status))
     assert d == out and os.stat(status).st_mode & 0o777 == 0o600
     assert d["behind_by_reason"] == {"a question on screen": 1, "background jobs": 1, "its program is not the native install": 1,
-                                     "no pane the helper reaches": 1, "not at a break yet": 2, "not on the helper's list": 1,
+                                     "no pane the helper reaches": 1, "no break it could use yet": 2, "not on the helper's list": 1,
                                      "working": 1}
     assert (d["sessions"], d["on_newest"], d["behind"], d["at"]) == (9, 1, 8, int(now)) and d["stopped"] is None
     assert d["pit_stop"] == json.load(open(os.path.join(ROOT, ".claude-plugin", "plugin.json")))["version"]
