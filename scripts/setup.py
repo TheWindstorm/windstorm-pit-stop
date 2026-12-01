@@ -1616,6 +1616,15 @@ def undo(ledger=None, run_cmd=None):
             out.append(f"{n}. kept the folder {home(d)} (setup made it): it holds {len(inside)} item(s): "
                        f"{', '.join(inside[:8])}{', ...' if len(inside) > 8 else ''}")
         n += 1
+    # G12.33 (row P46): the backups Pit Stop made outside its own folder, each by its path
+    places = [settings_path] + sorted({os.path.join(f, ".claude", "settings.local.json") for f in folders} | {
+        os.path.join(d["folder"], ".claude", "settings.local.json")
+        for d in (pc.read_json(os.path.join(pc.FOLDERS, x), None) for x in tuned)
+        if isinstance(d, dict) and isinstance(d.get("folder"), str)})
+    kept = [b for p in places for b in sorted(glob.glob(glob.escape(p) + ".bak-pitstop-*"))
+            if re.fullmatch(r"\d{8}T\d{6}Z", b[len(p) + len(".bak-pitstop-"):])]
+    for b in kept:
+        out.append(foreign(f"   backup Pit Stop made, left in place: {home(b)}"))
     # rule 8: a foreign file does not stop a leave; the last line says it is done and where what stayed is named
     out.append(f"Done: what Pit Stop's setup changed is put back; anything that stayed is named above. "
                f"To remove Pit Stop itself: claude plugin uninstall windstorm-pit-stop@{name or 'thewindstorm'}")

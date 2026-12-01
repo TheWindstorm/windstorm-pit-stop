@@ -4456,6 +4456,40 @@ def test_G12_54_a_settings_file_keeps_its_mode_and_a_link_stays_a_link(tmp_path,
         pc.write_person_json(str(sp), {})
 
 
+def test_G12_33_undo_names_by_path_everything_it_leaves(tmp_path, monkeypatch, capsys):
+    """Row P46 (seen 2026-11-25 on a stock guest): undo's last line says what stayed is named above, and the backups
+    of settings.json, one made by setup and one by undo, were not. Each is named by its path; a rewritten file keeps
+    its mode (G12.54); a file of the same beginning that Pit Stop did not name so is not claimed."""
+    h = _undo_home(tmp_path, monkeypatch)
+    sp, local = h["sp"], h["local"]
+    os.chmod(sp, 0o664)
+    _setup_out(h, monkeypatch, capsys, "--apply", "--fleet", "--no-auto-tune")
+    for x in glob.glob(os.path.join(glob.escape(h["pc"].FOLDERS), "*.json")):
+        os.remove(x)                                   # no daily record of the folder: setup's own record names it
+    assert glob.glob(glob.escape(local) + ".bak-pitstop-*")
+    mine = sp.parent / (sp.name + ".bak-pitstop-mine")
+    mine.write_text("the person's")
+    out = _setup_out(h, monkeypatch, capsys, "--undo")
+    short = lambda p: str(p).replace(h["pc"].HOME, "~")          # noqa: E731
+    made = [p for p in glob.glob(glob.escape(str(sp)) + ".bak-pitstop-*") + glob.glob(glob.escape(local) + ".bak-pitstop-*")
+            if not p.endswith("-mine")]
+    assert len(made) >= 2
+    for p in made:
+        assert f"   backup Pit Stop made, left in place: {short(p)}" in out.splitlines(), (p, out)
+    assert "bak-pitstop-mine" not in out and mine.read_text() == "the person's"
+    assert os.stat(sp).st_mode & 0o777 == 0o664
+    # a folder daily tuning wrote in, which setup's record does not hold
+    other = tmp_path / "tuned-later"
+    (other / ".claude").mkdir(parents=True)
+    b = other / ".claude" / "settings.local.json.bak-pitstop-20261125T010203Z"
+    b.write_text("{}")
+    os.makedirs(h["pc"].FOLDERS, exist_ok=True)
+    with open(os.path.join(h["pc"].FOLDERS, "x.json"), "w") as f:
+        json.dump({"folder": str(other)}, f)
+    out = _setup_out(h, monkeypatch, capsys, "--undo")
+    assert f"   backup Pit Stop made, left in place: {short(b)}" in out.splitlines(), out
+
+
 # ---- 0.6.0: Claude Code updated by Pit Stop, whatever installed it ----
 
 def test_G6_2_classify_version_manager_shims():
