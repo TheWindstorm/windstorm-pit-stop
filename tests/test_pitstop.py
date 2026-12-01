@@ -3780,6 +3780,50 @@ def test_G6_19_the_claude_named_is_the_one_sessions_run(tmp_path, monkeypatch):
 STUBS_PATH = os.environ["PATH"]                # as conftest set it: its stubs first
 
 
+def test_G6_19_a_group_in_several_versions_is_not_said_to_run_one(tmp_path, monkeypatch):
+    """Row P17 (seen 2026-12-01: 103 sessions of one install, the printed version was the newest of them and some ran
+    an older one). Where two installs run, a group whose sessions run several versions is given by kind and count,
+    with the newest named as the newest among them; a group in one version keeps the plain words, npm its own form."""
+    import install_method as im
+    import pitstop_common as pc
+    home = tmp_path / "home"
+    vers = home / ".local" / "share" / "claude" / "versions"
+    pkg = tmp_path / "npm" / "lib" / "node_modules" / "@anthropic-ai" / "claude-code"
+    for d in (vers, pkg):
+        d.mkdir(parents=True)
+    for v in ("2.1.319", "2.1.332", "2.1.333"):
+        (vers / v).write_text("")
+    (pkg / "package.json").write_text(json.dumps({"version": "2.1.280"}))
+    (pkg / "cli.js").write_text("")
+    for k, v in (("HOME", str(home)), ("VERSIONS", str(vers))):
+        monkeypatch.setattr(pc, k, v)
+    monkeypatch.setenv("PATH", str(tmp_path))
+    old, mid, new, npm = (str(vers / "2.1.319"), str(vers / "2.1.332"), str(vers / "2.1.333"), str(pkg / "cli.js"))
+
+    def said(*progs):
+        m = im.machine(programs=(list(progs), 0, None), run=lambda cmd: "", allowed=False, write=False)
+        return m, "; ".join(im.disagreement(m)), m["blocked"] or ""
+
+    plain = f"Anthropic's native installer 2.1.333 ({new.replace(str(home), '~')})"
+    several = f"Anthropic's native installer, in more than one version, the newest among them 2.1.333 ({new.replace(str(home), '~')})"
+    npm_said = "its folder at 2.1.280"
+    for progs in ([old, mid, new, npm], [mid, new, npm, npm], [new, old, npm]):       # a group with two or more versions
+        m, lines, blocked = said(*progs)
+        n = sum(1 for p in progs if p != npm)
+        assert f"{n} session(s) run {several}" in lines and f"{n} run {several}" in blocked and npm_said in lines, lines
+        assert plain not in lines and plain not in blocked and [k[0] for k in m["mixed"]] == ["native"]
+    m, lines, blocked = said(new, new, npm)                                           # one version: the plain words
+    assert f"2 session(s) run {plain}" in lines and f"2 run {plain}" in blocked and m["mixed"] == []
+    m, lines, _ = said(new, npm, npm)                                                 # npm's folder is said as before
+    assert npm_said in lines and "more than one version" not in lines and m["mixed"] == []
+    # with no paths shown, the same; and one group alone has no such sentence
+    m, lines, _ = said(old, new, npm)
+    short = "; ".join(im.disagreement(m, False))
+    assert "in more than one version, the newest among them 2.1.333" in short and str(vers) not in short
+    m, lines, _ = said(old, new)
+    assert "more than one Claude Code" not in lines and m["mixed"] and not m["blocked"]
+
+
 def test_G6_19_what_setup_keeps_is_used_only_where_no_session_runs(tmp_path, monkeypatch):
     """Row P17, source (2): the note setup keeps has three answers (there, not there, could not be read); gone or not
     read is "could not be told", never the PATH. Only setup writes it, its plan names it, undo removes it."""

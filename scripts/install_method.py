@@ -294,10 +294,12 @@ def find_install(path_env=None, programs=None):
     state, kept, kept_why = kept_claude()
     own = shutil.which("claude", path=path_env) if path_env is not None or os.name == "nt" else None
     places = ([own] if own else []) + ([kept] if kept else []) + _places(path_env)
+    # a group's path and version are its NEWEST session's: "mixed" names the groups whose sessions run several versions
+    mixed = sorted(k for k, v in groups.items() if len({version_from_path(r, k[0]) for r in v}) > 1)
     running = sorted(((k, _newest(v, k[0]), len(v)) for k, v in groups.items()),
                      key=lambda g: (-g[2], g[0]))
-    d = {"path": None, "real": None, "key": None, "source": None, "running": running, "others": [], "why": None,
-         "blocked": None}
+    d = {"path": None, "real": None, "key": None, "source": None, "running": running, "mixed": mixed, "others": [],
+         "why": None, "blocked": None}
     if running:
         key, real, _ = running[0]
         d.update(key=key, real=real, source="sessions")
@@ -332,7 +334,7 @@ def find_install(path_env=None, programs=None):
             d["others"].append((p, r, k))
     if len(running) > 1:
         d["blocked"] = ("sessions here run more than one Claude Code ("
-                        + "; ".join(f"{n} run {_said(k, r)}" for k, r, n in running) + "), so nothing is updated")
+                        + "; ".join(f"{n} run {_said(k, r, mixed=k in mixed)}" for k, r, n in running) + "), so nothing is updated")
     elif why:
         d["blocked"] = f"{why}, so which copy to update is not known"
     elif d["why"]:
@@ -340,9 +342,12 @@ def find_install(path_env=None, programs=None):
     return d
 
 
-def _said(key, real, paths=True):
+def _said(key, real, paths=True, mixed=False):
+    """REAL is the group's newest program; MIXED: its sessions run several versions, so no version is said of them all."""
     v = version_from_path(real, key[0])
     v = v and (f", its folder at {v}" if key[0] == "npm" else f" {v}")      # npm's folder can be newer than what runs
+    if mixed:
+        v = f", in more than one version, the newest among them{v or ' not read'}"
     return (f"{NAMES.get(key[0], 'an install Pit Stop does not know')}" + (v or "")
             + (f" ({real.replace(pc.HOME, '~')})" if paths else ""))
 
@@ -523,6 +528,7 @@ def machine(folder=None, now=None, fetch=None, path_env=None, run=None, allowed=
             "update": cmd, "updater": updater_state(method), "restart_ok": restart_ok, "admin": admin,
             "key": list(d["key"] or []), "source": d["source"], "told": d["source"] is not None, "why": d["why"],
             "mark": list(update_mark()), "blocked": d["blocked"], "running": [[list(k), r, n] for k, r, n in d["running"]],
+            "mixed": [list(k) for k in d["mixed"]],     # "running" holds each group's newest; these run several versions
             "others": [[p, r, list(k)] for p, r, k in d["others"]]}
 
 
@@ -688,7 +694,7 @@ def disagreement(m, paths=True):
     run, out = m.get("running") or [], []
     if len(run) > 1:
         out.append("Sessions here run more than one Claude Code: "
-                   + "; ".join(f"{n} session(s) run {_said(k, r, paths)}" for k, r, n in run)
+                   + "; ".join(f"{n} session(s) run {_said(k, r, paths, list(k) in (m.get('mixed') or []))}" for k, r, n in run)
                    + ". Pit Stop updates none of them until they run one")
     elif m.get("blocked") and m.get("told"):
         out.append(f"{m['blocked'][0].upper()}{m['blocked'][1:]}")
