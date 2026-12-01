@@ -849,7 +849,9 @@ def _g12_8_the_helper_changes_no_session(tmp_path, monkeypatch, capsys):
     import ast
     tree = ast.parse(open(os.path.join(ROOT, "scripts", "setup.py"), encoding="utf-8").read())
     undo = next(n for n in ast.walk(tree) if isinstance(n, ast.FunctionDef) and n.name == "undo")
-    cmds = [[e.value for e in n.elts] for n in ast.walk(undo) if isinstance(n, ast.List)
+    assert "timer_off" in {n.func.id for n in ast.walk(undo) if isinstance(n, ast.Call) and isinstance(n.func, ast.Name)}
+    off = next(n for n in ast.walk(tree) if isinstance(n, ast.FunctionDef) and n.name == "timer_off")   # undo's first step
+    cmds = [[e.value for e in n.elts] for n in ast.walk(off) if isinstance(n, ast.List)
             and n.elts and all(isinstance(e, ast.Constant) and isinstance(e.value, str) for e in n.elts)]
     assert rab.timer_off_command().split() in cmds
     assert "pit-stop-restart.timer" in {n.value for n in ast.walk(tree) if isinstance(n, ast.Constant)}
@@ -3784,6 +3786,27 @@ def test_G7_1_setup_switches_on_pit_stops_own_marketplace_updates_once_and_keeps
 
 
 
+def _timer_world(on=True):
+    """systemd's answers for setup's timer and service as a function of a command, remembering a stop (seen on
+    systemd 255): None for a command that is not one of these."""
+    st = {"on": on}
+
+    def answer(cmd):
+        if cmd[:2] != ["systemctl", "--user"]:
+            return None
+        verb, unit = cmd[2], cmd[-1]
+        if verb == "daemon-reload":
+            return subprocess.CompletedProcess(cmd, 0, "", "")
+        if verb in ("stop", "disable", "enable", "start"):
+            st["on"] = verb in ("enable", "start")
+            return subprocess.CompletedProcess(cmd, 0, "", "")
+        svc = unit.endswith(".service")
+        got = {"is-active": ("inactive", 3) if svc else ("active", 0) if st["on"] else ("inactive", 4),
+               "is-enabled": ("static", 0) if svc else ("enabled", 0) if st["on"] else ("not-found", 4)}.get(verb)
+        return subprocess.CompletedProcess(cmd, got[1], got[0] + "\n", "") if got else None
+    return answer
+
+
 def _undo_home(tmp_path, monkeypatch):
     """A made home for setup --apply / --undo (G12.7, G12.47): Claude's folder with Pit Stop installed from the
     thewindstorm catalog, a person's settings.json, config.json, one tuned folder, systemd and cron as read on a
@@ -3813,11 +3836,9 @@ def _undo_home(tmp_path, monkeypatch):
         monkeypatch.setattr(mod, k, v)
     ran = []
     no_cron = subprocess.CompletedProcess(["crontab", "-l"], 1, "", "no crontab for x\n")   # cron 3.0pl1's words
-    active = subprocess.CompletedProcess(["systemctl"], 0, "active\n", "")   # systemd 255's answers, seen
-    enabled = subprocess.CompletedProcess(["systemctl"], 0, "enabled\n", "")
+    timer = _timer_world()                                                    # systemd 255's answers, seen
     monkeypatch.setattr(su, "run", lambda cmd, timeout=30, env=None: ran.append(cmd) or (
-        no_cron if cmd[:2] == ["crontab", "-l"] else active if cmd[:3] == ["systemctl", "--user", "is-active"]
-        else enabled if cmd[:3] == ["systemctl", "--user", "is-enabled"]
+        no_cron if cmd[:2] == ["crontab", "-l"] else timer(cmd) if cmd[:1] == ["systemctl"]
         else busctl_standin.answer(cmd, unit_dir=su.UNIT_DIR) if cmd[:1] == ["busctl"] else None))
     monkeypatch.setattr(su, "tmux_servers", lambda: {})
     monkeypatch.setattr(su.platform, "system", lambda: "Linux")
@@ -4760,6 +4781,209 @@ def test_G4_48_status_says_when_the_helpers_last_run_failed(tmp_path, monkeypatc
     assert "last run failed" in open(ny.OUT).read()
 
 
+def _off_world(tmp_path, monkeypatch, system="Linux"):
+    """A made home where setup's timer (or launch agent) is there with its record, and a systemd (launchd) whose timer
+    is stopped by a stop and whose service is in a run for `busy` more seconds of su.time.sleep."""
+    import setup as su
+    import pitstop_common as pc
+    st, units, plist = tmp_path / "state", tmp_path / "units", tmp_path / "agent.plist"
+    st.mkdir()
+    units.mkdir()
+    bin_ = st / "bin" / "pit-stop-restart"
+    bin_.parent.mkdir()
+    w = dict(busy=0, on=True, enabled=True, slept=[], ran=[], answer={}, stuck=(), start_at=None, leave_at=None)
+    files = [plist] if system == "Darwin" else [units / "pit-stop-restart.service", units / "pit-stop-restart.timer"]
+    for mod, k, v in ((pc, "STATE_DIR", str(st)), (pc, "CONFIG", str(st / "config.json")), (su, "UNDO", str(st / "setup-undo.json")),
+                      (su, "BIN", str(bin_)), (su, "UNIT_DIR", str(units)), (su, "PLIST", str(plist)),
+                      (su, "already_scheduled", lambda: []), (su, "schedule_read", lambda *a, **k: ([], [], [])),
+                      (su.platform, "system", lambda: system), (su.sys, "orig_argv", ["python3", "-I", "/x/setup.py", "--undo"])):
+        monkeypatch.setattr(mod, k, v, raising=False)
+    for f in [*files, bin_]:
+        f.write_text("setup wrote this\n")
+        su.keep_record(str(f))
+    (st / "config.json").write_text('{"auto_tune": true}')
+    su.note(su.UNDO, "auto_tune", {"had": False})
+    su.wrote(su.UNDO, "auto_tune", True)
+
+    def sleep(n):
+        w["slept"].append(n)
+        w["busy"] = max(0, w["busy"] - n)
+        if w["leave_at"] is not None and sum(w["slept"]) >= w["leave_at"]:
+            raise KeyboardInterrupt
+    monkeypatch.setattr(su.time, "sleep", sleep)
+
+    def go(cmd, timeout=30, env=None):
+        w["ran"].append(cmd)
+        done = lambda rc, out="", err="": subprocess.CompletedProcess(cmd, rc, out, err)
+        key = (cmd[1] if cmd[0] == "launchctl" else cmd[2], cmd[-1])
+        if key in w["answer"]:
+            a = w["answer"][key]
+            return a and done(*a)
+        if cmd[0] == "launchctl":
+            if cmd[1] == "print":
+                return done(113, "", "Bad request.") if not w["on"] else done(
+                    0, "x = {\n\tstate = " + ("running" if w["busy"] else "not running") + "\n\tsub = {\n\t\tstate = active\n\t}\n}\n")
+            w["cut"] = w.get("cut") or w["busy"] > 0
+            w["on"] = cmd[1] != "bootout" or "bootout" in w["stuck"]
+            return done(0)
+        verb, unit, svc = cmd[2], cmd[-1], cmd[-1].endswith(".service")
+        w["cut"] = w.get("cut") or (verb in ("stop", "restart", "kill", "reload-or-restart", "try-restart") and svc)
+        if verb in ("stop", "disable") and verb not in w["stuck"]:
+            w["on"] = False if verb == "stop" or "--now" in cmd else w["on"]
+            w["enabled"] = w["enabled"] and verb != "disable"
+        if verb == "disable" and w["start_at"] == "disable":
+            w["busy"] = 60
+        if verb == "is-active":
+            on = w["busy"] > 0 if svc else w["on"]
+            return done(0 if on and not svc else 3, ("activating" if svc else "active") + "\n" if on else "inactive\n")
+        if verb == "is-enabled":
+            return done(0, "static\n") if svc else done(0, "enabled\n") if w["enabled"] else done(1, "disabled\n")
+        return done(0)
+    monkeypatch.setattr(su, "run", go)
+    w.update(su=su, files=files, bin=bin_, config=st / "config.json", kept=lambda: all(f.exists() for f in [*files, bin_]) and
+             json.loads((st / "config.json").read_text()) == {"auto_tune": True} and os.path.exists(su.UNDO))
+    return w
+
+
+def _off_undo(w, monkeypatch, capsys):
+    monkeypatch.setattr(sys, "argv", ["setup.py", "--undo"])
+    capsys.readouterr()
+    rc = w["su"].main()
+    return rc, capsys.readouterr().out
+
+
+TM, SV = "pit-stop-restart.timer", "pit-stop-restart.service"
+NOBUS = (1, "", "Failed to connect to bus: No medium found")
+
+
+@pytest.mark.parametrize("system", ["Linux", "Darwin"])
+def test_G12_27_undo_stops_only_the_timer_and_says_off_only_when_it_read_both_off(tmp_path, monkeypatch, capsys, system):
+    """Row P32 (seen 2026-11-25 on a stock guest): with no user bus, undo printed "stopped and removed" over a timer
+    systemd still ran. Undo stops the timer alone, waits a run out (a line a minute, up to the run's own bound; the
+    person can leave), reads the timer and the service off, and only then removes anything."""
+    n = [0]
+
+    def world(**kw):
+        n[0] += 1
+        (tmp_path / str(n[0])).mkdir()
+        w = _off_world(tmp_path / str(n[0]), monkeypatch, system)
+        w.update(kw)
+        return w
+    mac = system == "Darwin"
+    bound = 960 if mac else 1290
+    # off at once: no wait, everything setup wrote is put back, nothing cut
+    w = world()
+    rc, out = _off_undo(w, monkeypatch, capsys)
+    assert rc == 0 and "1. timer: stopped and removed" in out and not any(f.exists() for f in w["files"]), out
+    assert not w["bin"].exists() and w["slept"] == [] and not w["on"] and not w.get("cut"), w["ran"]
+    # a run in flight is waited out: the first line says the longest, then a line a minute; never cut
+    w = world(busy=130)
+    rc, out = _off_undo(w, monkeypatch, capsys)
+    assert rc == 0 and not w.get("cut") and sum(w["slept"]) == 130 and not w["bin"].exists(), out
+    waits = [x for x in out.splitlines() if x.startswith("    ")]
+    assert f"at most {bound} s; nothing is removed while it waits; you can leave with Ctrl-C" in waits[0], out
+    assert [x.strip() for x in waits[1:]] == [f"still in a run ({s} s of at most {bound} s)" for s in (60, 120)], out
+    if not mac:
+        first = next(i for i, c in enumerate(w["ran"]) if c[2] == "is-active" and c[-1] == SV)
+        assert ["systemctl", "--user", "stop", TM] in w["ran"][:first], w["ran"]          # before the wait: no new run
+
+    def refused(w, *words):
+        rc, out = _off_undo(w, monkeypatch, capsys)
+        assert rc == 1 and w["kept"]() and not w.get("cut"), (rc, out, w["ran"])
+        assert "1. timer: NOT taken off: " in out and "Nothing was removed." in out and "Done" not in out, out
+        assert "stopped and removed" not in out and "config.json" not in out, out
+        assert out.splitlines()[-1].endswith("python3 -I /x/setup.py --undo"), out
+        for x in words:
+            assert x in out, (x, out)
+        return out
+    w = world(busy=10 ** 6)                                                              # longer than its bound
+    refused(w, f"the restart helper is still in a run after {bound} s")
+    assert sum(w["slept"]) == bound
+    w = world(busy=600, leave_at=65)                                                     # the person leaves
+    refused(w, "the restart helper was still in a run when you left")
+    if mac:
+        for a, said in (((125, "", "Domain does not support specified action"), "exit 125"), ((5, "", ""), "exit 5"),
+                        (None, "gave no answer"), ((0, "no state line\n", ""), "could not be read"),
+                        ((0, "\tstate = not running\n\tstate = running\n", ""), "could not be read"),
+                        ((0, "", ""), "could not be read")):
+            w = world()
+            w["answer"][("print", f"gui/{os.getuid()}/{w['su'].LAUNCHD_LABEL}")] = a
+            refused(w, said)
+            assert not any(c[1] == "bootout" for c in w["ran"]), w["ran"]
+        refused(world(stuck=("bootout",)), "is not read as off after launchctl bootout (launchctl print answered exit 0)")
+        w = world(on=False)                                                              # not loaded: nothing to take off
+        rc, out = _off_undo(w, monkeypatch, capsys)
+        assert rc == 0 and not any(c[1] == "bootout" for c in w["ran"]) and not w["files"][0].exists(), out
+        return
+    # what is read decides, never what was sent
+    out = refused(world(stuck=("stop", "disable")), f"{TM} is active (exit 0)")
+    assert "is stopped" not in out
+    for key, a, said in ((("is-active", TM), NOBUS, "could not be read"), (("is-active", TM), None, "gave no answer"),
+                         (("is-enabled", TM), NOBUS, "could not be read"), (("is-active", TM), (3, "activating\n"), "activating"),
+                         (("is-active", TM), (9, "inactive\n"), "not known here"), (("is-active", TM), (3, "odd\n"), "not known here"),
+                         (("is-active", TM), (3, "two words\n"), "could not be read"),
+                         (("is-active", TM), (4, "failed\n"), "not known here")):
+        w = world(answer={key: a})
+        out = refused(w, said)
+        assert not any(c[2] == "disable" for c in w["ran"]) and "is stopped, so" not in out, (key, a, w["ran"], out)
+        assert "Failed to connect" not in out, out
+    for key, a, said in ((("is-active", SV), NOBUS, "could not be read"), (("is-enabled", SV), NOBUS, "could not be read"),
+                         (("is-enabled", SV), (0, "enabled\n"), "enabled (exit 0)"),
+                         (("is-active", SV), (3, "odd\n"), "not known here")):
+        w = world(answer={key: a})
+        refused(w, said, f"{TM} is stopped, so no new run starts")
+        assert not any(c[2] == "disable" for c in w["ran"]), w["ran"]
+    for word in ("active", "deactivating", "reloading"):                                 # each is a run
+        refused(world(answer={("is-active", SV): (0, word + "\n")}), "still in a run after 1290 s")
+    refused(world(stuck=("disable",)), f"{TM} is inactive (exit 3) and enabled (exit 0)")
+    refused(world(answer={("is-enabled", TM): (0, "static\n")}), "static (exit 0)")       # static is a service's word
+    refused(world(start_at="disable"), f"{SV} is activating (exit 3)")                   # a run begun while undo worked
+    for a in (("is-active", TM), (4, "inactive\n")), (("is-active", SV), (3, "failed\n")), \
+            (("is-enabled", TM), (4, "not-found\n")), (("is-enabled", SV), (1, "disabled\n")):
+        w = world(answer=dict([a]))
+        rc, out = _off_undo(w, monkeypatch, capsys)
+        assert rc == 0 and not any(f.exists() for f in w["files"]), (a, out)
+    # the one step: with no user bus named and the account's bus there, its folder is in the command
+    real = os.path.exists
+    for named, there, want in ((None, True, f"XDG_RUNTIME_DIR=/run/user/{os.getuid()} python3 "), (None, False, " python3 "),
+                               ("/run/user/7", True, " python3 ")):
+        monkeypatch.setattr(os.path, "exists", lambda p: there if p == f"/run/user/{os.getuid()}/systemd/private" else real(p))
+        (monkeypatch.delenv("XDG_RUNTIME_DIR", raising=False) if named is None else
+         monkeypatch.setenv("XDG_RUNTIME_DIR", named))
+        out = refused(world(answer={("is-active", TM): NOBUS}))
+        assert out.splitlines()[-1].split("can be read:", 1)[1].startswith(" " + want.strip()), out
+
+
+def test_G12_27_no_code_of_pit_stop_can_stop_the_helpers_service():
+    """Row P32: a stop of the service ends a run wherever it is. Every systemctl or launchctl command in the tool's own
+    code is read: none that stops, restarts or kills names the service, and each unit of setup's that one names is the
+    timer. launchctl kill and kickstart are in none."""
+    import ast
+    seen = []
+    for f in sorted(glob.glob(os.path.join(ROOT, "scripts", "*.py")) + glob.glob(os.path.join(ROOT, "hooks", "*.py"))):
+        src = open(f, encoding="utf-8").read()
+        for n in ast.walk(ast.parse(src)):
+            if isinstance(n, (ast.List, ast.Tuple)) and n.elts and isinstance(n.elts[0], ast.Constant) \
+                    and n.elts[0].value in ("systemctl", "launchctl"):
+                words = [e.value if isinstance(e, ast.Constant) else None for e in n.elts]
+                seen.append(words)
+                verb = words[1] if words[0] == "launchctl" else next(
+                    (x for x in words[1:] if x and not x.startswith("-")), words[2])
+                if words[0] == "launchctl":
+                    assert verb in ("print", "bootout", "bootstrap"), (f, words)
+                elif verb in ("is-active", "is-enabled"):
+                    assert len(words) == 4, (f, words)
+                elif verb is None:                    # undo's reader: both its words are in the code beside it
+                    assert words == ["systemctl", "--user", None, None] and "for verb in (\"is-active\", \"is-enabled\"):" in src
+                else:
+                    assert verb in ("stop", "disable", "enable", "daemon-reload", "show", "cat"), (f, words)
+                    if verb in ("stop", "disable"):
+                        assert words[-1] == "pit-stop-restart.timer", (f, words)
+        for word in ("os.system(", "shell=True"):
+            assert word not in src, (f, word)
+    assert ["systemctl", "--user", "stop", "pit-stop-restart.timer"] in seen and len(seen) > 8, seen
+
+
 # ---- 0.6.0: Claude Code updated by Pit Stop, whatever installed it ----
 
 def test_G6_2_classify_version_manager_shims():
@@ -5363,7 +5587,8 @@ def test_G12_11_undo_removes_only_timer_files_setup_wrote(tmp_path, monkeypatch)
     monkeypatch.setattr(su.platform, "system", lambda: "Linux")
     monkeypatch.setattr(su, "already_scheduled", lambda: [])
     svc, tmr = units / "pit-stop-restart.service", units / "pit-stop-restart.timer"
-    undo = lambda: "\n".join(su.undo(ledger=str(ledger), run_cmd=lambda c: ran.append(c) or (0, "")))
+    timer = _timer_world()
+    undo = lambda: "\n".join(su.undo(ledger=str(ledger), run_cmd=lambda c: ran.append(c) or timer(c)))
     # 1. a person's files of the same names: setup does not overwrite them, undo names them and leaves them
     svc.write_text("[Service]\nExecStart=/home/me/my-own-thing\n")
     tmr.write_text("[Timer]\nOnCalendar=hourly\n")
@@ -5740,8 +5965,15 @@ def made_python(folder=None):
     return p
 
 
-SYSTEMCTL_RUNNING = ('if [ "$2" = is-active ]; then echo active; fi; '
-                     'if [ "$2" = is-enabled ]; then echo enabled; fi; exit 0')
+# until it is stopped or disabled (undo), then "inactive" exit 4 and "not-found" exit 4; on again by enable or start.
+# Its service is not in a run: "inactive" exit 3, "static" exit 0 (seen 2026-11-30).
+SYSTEMCTL_RUNNING = (
+    't=on; [ -f "$0.st" ] && [ "$3" = pit-stop-restart.timer ] && read -r t < "$0.st"; '
+    'case "$2" in stop|disable) echo off > "$0.st";; '
+    'enable|start) echo on > "$0.st";; is-active) case "$3" in *restart.service) echo inactive; exit 3;; esac; '
+    'if [ $t = off ]; then echo inactive; exit 4; fi; echo active;; '
+    'is-enabled) case "$3" in *restart.service) echo static; exit 0;; esac; '
+    'if [ $t = off ]; then echo not-found; exit 4; fi; echo enabled;; esac; exit 0')
 
 
 def test_G12_20_the_way_back_in_is_walked(tmp_path):

@@ -1451,10 +1451,126 @@ def _put_back(path, change):
     return None
 
 
+TIMER = "pit-stop-restart.timer"
+NOT_OFF = "1. timer: NOT taken off: "      # G12.27: an undo whose first step starts so removed nothing
+UNIT_BOUND = 1200 + 90      # the unit's TimeoutStartSec (install_timer writes it), then systemd's own stop time
+
+
+def unit_off(unit, run_cmd):
+    """G12.27: ("off" | "run" | "not-off" | "unread", what was read) for UNIT, from is-active and is-enabled, each word
+    with its exit code (systemd 255, seen). "run": active, or on its way. Off is both: inactive or failed (exit 3; 4
+    where systemd does not know it) and not one to start again: disabled (1), not-found (4), a service's static (0)."""
+    said = []
+    for verb in ("is-active", "is-enabled"):
+        r = run_cmd(["systemctl", "--user", verb, unit])
+        word = (r.stdout or "").strip() if r else ""
+        if not word or len(word.split()) != 1:
+            return "unread", f"{unit} could not be read (systemctl --user {verb} " + (
+                f"answered exit {r.returncode})" if r else "gave no answer)")
+        said.append((word, r.returncode))
+    act, en = said
+    words = f"{unit} is {act[0]} (exit {act[1]}) and {en[0]} (exit {en[1]})"
+    if act[0] in ("active", "activating", "deactivating", "reloading"):
+        return "run", words
+    if act not in (("inactive", 3), ("inactive", 4), ("failed", 3)):
+        return "unread", words + ", an answer not known here"
+    return "off" if en in (("disabled", 1), ("not-found", 4)) or (en == ("static", 0) and unit == SERVICE) else "not-off", words
+
+
+def undo_again():
+    """This undo's own command line; where no user bus is named and the account's is there, with its folder named."""
+    run_dir = f"/run/user/{os.getuid()}"
+    return ("" if platform.system() == "Darwin" or os.environ.get("XDG_RUNTIME_DIR") or not os.path.exists(
+        os.path.join(run_dir, "systemd", "private")) else f"XDG_RUNTIME_DIR={run_dir} ") + setup_again()
+
+
+def wait_out_run(in_run, bound):
+    """Rule 30 (ii): waits, a line a minute, while IN_RUN() is True, up to BOUND seconds; removes nothing. The first
+    line says the longest it can take. "ended", or the words for why not."""
+    waited = 0
+    try:
+        while in_run():
+            if waited == 0:
+                print(f"    the restart helper is in a run; waiting for it to end (at most {bound} s; nothing is removed "
+                      f"while it waits; you can leave with Ctrl-C)", flush=True)
+            if waited >= bound:
+                return f"the restart helper is still in a run after {bound} s"
+            time.sleep(WAIT_STEP)
+            waited += WAIT_STEP
+            if waited % 60 == 0:
+                print(f"    still in a run ({waited} s of at most {bound} s)", flush=True)
+    except KeyboardInterrupt:
+        return "the restart helper was still in a run when you left"
+    return "ended"
+
+
+def not_off(why):
+    """The lines of an undo that did nothing: what was read, that nothing was removed, and the one step."""
+    return [f"{NOT_OFF}{why}. Nothing was removed.", f"   Run this again once that has ended or can be read: {undo_again()}"]
+
+
+def timer_off(run_cmd):
+    """G12.27 (row P32): None once the timer setup wrote and its service are read off; otherwise what was read. Only
+    the timer is stopped: a stop of the service would end a run wherever it is (Claude Code's update, a plugin update,
+    the typing into a person's pane), so a run in flight is waited out. Nothing is removed here."""
+    run_cmd(["systemctl", "--user", "stop", "pit-stop-restart.timer"])      # no new run starts
+    st, said = unit_off(TIMER, run_cmd)
+    if st in ("unread", "run"):
+        return said
+    stopped = f"{TIMER} is stopped, so no new run starts; "
+    last = []
+
+    def in_run():
+        last[:] = unit_off(SERVICE, run_cmd)
+        return last[0] == "run"
+    end = wait_out_run(in_run, UNIT_BOUND)
+    if end != "ended":
+        return stopped + end
+    if last[0] != "off":
+        return stopped + last[1]
+    run_cmd(["systemctl", "--user", "disable", "--now", "pit-stop-restart.timer"])
+    for unit in (TIMER, SERVICE):      # read again: a run started by hand, a stop that did not take
+        st, said = unit_off(unit, run_cmd)
+        if st != "off":
+            return ("" if unit == TIMER else stopped) + said
+    return None
+
+
+def agent_off(run_cmd):
+    """G12.27 on a Mac: None once launchd answers 113, not loaded; otherwise what was read. A bootout ends the job's
+    run wherever it is, so it is sent only after launchd's own word for the job reads "not running"."""
+    job, answer = f"gui/{os.getuid()}/{LAUNCHD_LABEL}", []
+
+    def state():
+        r = run_cmd(["launchctl", "print", job])
+        answer[:] = [f"answered exit {r.returncode}" if r else "gave no answer"]
+        if r and r.returncode == 113:
+            return "off"
+        words = [x.split("=", 1)[1].strip() for x in (r.stdout or "").splitlines() if x.startswith("\tstate = ")] if (
+            r and r.returncode == 0) else []
+        return "unread" if len(words) != 1 else "idle" if words[0] == "not running" else "run"
+    last = []
+
+    def in_run():
+        last[:] = [state()]
+        return last[0] == "run"
+    end = wait_out_run(in_run, RUN_BOUND)
+    if end != "ended":
+        return end
+    if last[0] == "idle":
+        run_cmd(["launchctl", "bootout", f"gui/{os.getuid()}", PLIST])
+        for _ in range(10):                # bootout is not done when it returns (seen at install)
+            if state() == "off":
+                return None
+            time.sleep(1)
+        return f"{LAUNCHD_LABEL} is not read as off after launchctl bootout (launchctl print {answer[0]})"
+    return None if last[0] == "off" else f"{LAUNCHD_LABEL} could not be read (launchctl print {answer[0]})"
+
+
 def undo(ledger=None, run_cmd=None):
     """Put back what --apply and --fleet changed. Returns the lines to print, one per step."""
     ledger = ledger or UNDO
-    run_cmd = run_cmd or run
+    run_cmd = run_cmd or (lambda c: run(c, 30, env=c_locale()))      # its words are read (rule 30, ONE LANGUAGE)
     ledger_there = os.path.lexists(ledger)
     rec = pc.read_json(ledger, {}) if ledger_there else {}
     rec = rec if isinstance(rec, dict) else {}
@@ -1466,7 +1582,9 @@ def undo(ledger=None, run_cmd=None):
     svc, tmr = os.path.join(UNIT_DIR, "pit-stop-restart.service"), os.path.join(UNIT_DIR, "pit-stop-restart.timer")
     units = [f for f in (svc, tmr) if os.path.exists(f)]
     if units and all(ours(f, ledger) for f in units):
-        run_cmd(["systemctl", "--user", "disable", "--now", "pit-stop-restart.timer"])
+        why = timer_off(run_cmd)
+        if why:
+            return out + not_off(why)
         for f in units:
             os.remove(f)
         run_cmd(["systemctl", "--user", "daemon-reload"])
@@ -1475,7 +1593,9 @@ def undo(ledger=None, run_cmd=None):
         out.append(f"1. timer: {', '.join(home(f) for f in units)} not written by Pit Stop's setup: left as they are. "
                    f"To switch it off: systemctl --user disable --now pit-stop-restart.timer")
     elif os.path.exists(PLIST) and ours(PLIST, ledger):
-        run_cmd(["launchctl", "bootout", f"gui/{os.getuid()}", PLIST])
+        why = agent_off(run_cmd)
+        if why:
+            return out + not_off(why)
         os.remove(PLIST)
         out.append(f"1. timer: stopped and removed {home(PLIST)}")
     elif os.path.exists(PLIST):
@@ -1893,9 +2013,10 @@ def main():
         print("\n".join(lines))
         return code
     if a.undo:
-        for line in undo():
+        said = undo()
+        for line in said:
             print(line)
-        return 0
+        return 1 if any(x.startswith(NOT_OFF) for x in said) else 0
     stop = timer_value_stop(sys.executable, platform.system() == "Darwin") if a.fleet else None
     if stop:      # G12.48: before the first write
         print(f"Pit Stop setup: {stop}")
