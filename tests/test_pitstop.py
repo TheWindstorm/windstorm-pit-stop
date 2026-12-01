@@ -4490,6 +4490,65 @@ def test_G12_33_undo_names_by_path_everything_it_leaves(tmp_path, monkeypatch, c
     assert f"   backup Pit Stop made, left in place: {short(b)}" in out.splitlines(), out
 
 
+def test_G12_44_step_6_names_a_command_only_where_it_differs(tmp_path, monkeypatch, capsys):
+    """Row P68 (seen 2026-11-25 on a Mac): step 6 named a command to make where the schedule it found already ran
+    exactly that one. It is named only where the found command is another; unread is said as that."""
+    import plistlib
+    h = _undo_home(tmp_path, monkeypatch)
+    su = h["su"]
+    want = [sys.executable, "-I", su.BIN, "--live"]
+    unit, plist = tmp_path / "my.service", tmp_path / "my.plist"
+    cron = []
+    R = subprocess.CompletedProcess
+
+    def same(*words):
+        unit.write_text("[Service]\nExecStart=" + " ".join(su.unit_word(w, first=(i == 0)) for i, w in enumerate(words)) + "\n")
+        with open(plist, "wb") as f:
+            plistlib.dump({"ProgramArguments": list(words)}, f)
+        cron[:] = [R([], 0, "# pit-stop-restart, my line\n*/5 * * * * " + " ".join(shlex.quote(w) for w in words) + "\n", "")]
+        return [su.already_that_command(x, lambda c, t: cron[0]) for x in (str(unit), str(plist), "crontab")]
+    assert same(*want) == ["same"] * 3
+    assert same(*want[:-1]) == ["differs"] * 3 and same("/usr/bin/pythonX", *want[1:]) == ["differs"] * 3
+    assert same(*want[:2], "/x/restart_at_break.py", "--live") == ["differs"] * 3
+    assert su.already_that_command(str(tmp_path / "none.service")) == "unread"
+    assert su.already_that_command("crontab", lambda c, t: R([], 1, "", "denied")) == "unread"
+    assert su.already_that_command("crontab", lambda c, t: R([], 0, "*/5 * * * * pit-stop-restart 'open\n", "")) == "unread"
+    plist.write_text("not a plist")
+    assert su.already_that_command(str(plist)) == "unread"
+    unit.write_text("[Unit]\nDescription=pit-stop-restart\n")
+    assert su.already_that_command(str(unit)) == "differs"                      # no start line: not that command
+    theirs = h["units"] / "my-fleet.service"
+    h["units"].mkdir()
+    words = ("--fleet", "--no-auto-tune", "--no-tune-now", "--no-self-update")
+    monkeypatch.setattr(su, "setups_unit", lambda x: False)
+    for kind, said, command in (("same", "Its command is already the one that follows plugin updates", False),
+                                ("differs", "make its command: ", True),
+                                ("unread", "Its command could not be read here", False)):
+        theirs.write_text("ExecStart=pit-stop-restart\n")
+        monkeypatch.setattr(su, "already_that_command", lambda x, k=kind: k)
+        out = _setup_out(h, monkeypatch, capsys, *words)
+        six = out[out.index("6. timer:"):out.index("7. check:")]
+        assert "something already schedules the restart helper; nothing changed" in six and str(theirs) in six
+        assert said in six and ("make its command" in six) is command, six
+
+
+def test_G12_32_setups_steps_agree_on_whether_a_unit_is_ours(tmp_path, monkeypatch, capsys):
+    """Row P44 (seen 2026-11-25 on a stock guest): on Pit Stop's own unit, step 6 told the person to make a command it
+    already had, while the open-folder step of the same run treated the unit as Pit Stop's own. Both say ours now;
+    another program's unit that runs the helper keeps its one line."""
+    h = _undo_home(tmp_path, monkeypatch)
+    words = ("--fleet", "--no-auto-tune", "--no-tune-now", "--no-self-update")
+    _setup_out(h, monkeypatch, capsys, *words, "--apply")                         # writes its own unit
+    out = _setup_out(h, monkeypatch, capsys, *words)
+    six = out[out.index("6. timer:"):out.index("7. check:")]
+    assert "It is Pit Stop's own timer, written by setup: nothing to change there." in six and "make its command" not in six
+    assert "pit-stop-restart.service" in six
+    (h["units"] / "theirs.service").write_text("[Service]\nExecStart=/usr/bin/env python3 /x/restart_at_break.py\n")
+    out = _setup_out(h, monkeypatch, capsys, *words)
+    six = out[out.index("6. timer:"):out.index("7. check:")]
+    assert "make its command: " in six and "It is Pit Stop's own timer" not in six
+
+
 # ---- 0.6.0: Claude Code updated by Pit Stop, whatever installed it ----
 
 def test_G6_2_classify_version_manager_shims():

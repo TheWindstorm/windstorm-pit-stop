@@ -159,6 +159,32 @@ def what_it_runs(h, run_cmd=None):
     return "launcher" if lines else "neither"
 
 
+def already_that_command(h, run_cmd=None):
+    """G12.44 (row P68): whether the schedule H already runs helper_command('--live'): "same", "differs" or "unread"."""
+    want = [sys.executable, "-I", BIN, "--live"]
+    try:
+        if h == "crontab":
+            r = (run_cmd or (lambda c, t: run(c, t, env=c_locale())))(["crontab", "-l"], 10)
+            if not r or r.returncode != 0:
+                return "unread"
+            lines = [ln for ln in r.stdout.splitlines() if not ln.lstrip().startswith("#")
+                     and ("restart_at_break.py" in ln or "pit-stop-restart" in ln)]
+            got = [shlex.split(ln.split(None, 5)[5]) if len(ln.split(None, 5)) == 6 else None for ln in lines]
+        elif h.endswith(".plist"):
+            import plistlib
+            with open(h, "rb") as f:
+                got = [plistlib.load(f).get("ProgramArguments")]
+        else:
+            with open(h, errors="surrogateescape") as f:
+                got = [unit_line_words(ln[len("ExecStart="):]) for ln in f.read().splitlines()
+                       if ln.startswith("ExecStart=")]
+    except OSError:
+        return "unread"
+    except Exception:      # a line no shell splits, a plist that does not parse: its command is not known
+        return "unread"
+    return "same" if got and all(g == want for g in got) else "differs"
+
+
 def missing_chain(path):
     """The folders that do not exist yet on the way to PATH (PATH included), deepest first."""
     out, d = [], os.path.abspath(path)
@@ -1980,8 +2006,17 @@ def main():
         for h in hits:
             shown, bent = one_line(h)
             print(f"     {shown}" + (" (its name holds a character shown as \\x and its code)" if bent else ""))
-        if not all(setups_unit(h) for h in hits):     # G12.52: never for a unit setup wrote
+        theirs = [h for h in hits if not setups_unit(h)]     # G12.52: never for a unit setup wrote
+        runs = [already_that_command(h) for h in theirs]
+        if not theirs:
+            print("   It is Pit Stop's own timer, written by setup: nothing to change there.")       # G12.32
+        elif "differs" in runs:
             print(f"   To follow plugin updates by itself, make its command: {helper_command('--live')}")
+        elif "unread" in runs:
+            print("   Its command could not be read here, so whether it already is the one that follows plugin updates "
+                  "is not known.")
+        else:
+            print("   Its command is already the one that follows plugin updates: nothing to change there.")
     elif unread:      # rule 6: what could not be read is not "none there"; never a second schedule
         placed = False
         files = [u.replace(pc.HOME, "~") for u in unread if u != "crontab"]
