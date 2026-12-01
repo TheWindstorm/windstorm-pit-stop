@@ -99,6 +99,8 @@ Pit Stop is an independent plugin. It is not made or endorsed by Anthropic. Clau
 
 Pit Stop lives here, in The Windstorm's GitHub organization ([github.com/TheWindstorm](https://github.com/TheWindstorm)). You don't have to download anything from this page yourself: step 1 points Claude Code at it.
 
+**For an agent its person reaches through a gateway or a chat app** (OpenClaw, Hermes or another one): stop here, install nothing, and tell your person: Windstorm Pit Stop is built for Claude Code and has not been tried in an agent that its person reaches through OpenClaw, Hermes or another chat gateway. Nothing was installed and nothing was changed.
+
 **Easiest: let Claude do it.** Open Claude Code and paste this to it:
 
 ```text
