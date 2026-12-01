@@ -5960,3 +5960,35 @@ def test_G1_18_a_record_is_read_whole_to_its_line_feed(tmp_path):
                    "session_id": "s-broken"}), env=env, capture_output=True, text=True, timeout=30)
     last = logf.read_text().splitlines()[-1]
     assert last.endswith("ALLOW break:turn-ended unreadable-lines=1") and "not json" not in last, last
+
+
+def agent_file():
+    with open(os.path.join(ROOT, "INSTALL-FOR-AGENTS.md"), encoding="utf-8") as f:
+        return f.read()
+
+
+def test_G14_1_agent_install_file_has_the_commands_in_order():
+    """Each command stands alone in a block of its own, and the five come in the plan's order."""
+    blocks = [b.strip() for b in re.findall(r"^```(?:bash|text)\n(.*?)^```", agent_file(), re.M | re.S)]
+    want = ["claude --version", "claude plugin marketplace add TheWindstorm/windstorm-pit-stop",
+            "claude plugin install windstorm-pit-stop@thewindstorm", "/reload-plugins", "/pit-stop setup"]
+    assert [b for b in blocks if b in want] == want
+    assert all(len(b.splitlines()) == 1 for b in blocks), "a block holds one command"
+
+
+def test_G14_2_agent_install_file_says_when_it_cannot_help():
+    """The exact sentence, on a line of its own, after the version check and before anything is installed."""
+    s = agent_file()
+    say = ("\n> Pit Stop works only inside Claude Code. This tool does not run Claude Code, so Pit Stop cannot help "
+           "here yet.\n")
+    assert s.count(say) == 1
+    at = s.index(say)
+    assert s.index("claude --version") < at < s.index("claude plugin marketplace add")
+    assert "**stop here** and say exactly this" in s[:at].split("\n\n")[-1]
+
+
+def test_G14_3_readme_links_the_agent_install_file():
+    with open(os.path.join(ROOT, "README.md"), encoding="utf-8") as f:
+        s = f.read()
+    install = re.search(r"^## Install\n(.*?)(?=^## )", s, re.M | re.S).group(1)
+    assert "(INSTALL-FOR-AGENTS.md)" in install

@@ -13,9 +13,11 @@ claude --version
 ```
 
 If this prints no version (the command is not found), or you are running in a different tool (Cursor, Codex, Replit,
-Lovable, another harness) with no Claude Code on this computer, **stop here** and tell the person plainly:
-"Pit Stop is a plugin for Claude Code, and Claude Code is not installed here, so I cannot install it." Do not install
-anything else in its place, and do not say it was installed.
+Lovable, another harness) with no Claude Code on this computer, **stop here** and say exactly this to the person:
+
+> Pit Stop works only inside Claude Code. This tool does not run Claude Code, so Pit Stop cannot help here yet.
+
+Do not install anything else in its place, and do not say it was installed.
 
 Pit Stop also needs Python, as `python3` (or as `python` where `python3` is not a real interpreter). The README's
 Requirements line, in its Install section, names the oldest version it runs on. Run:
