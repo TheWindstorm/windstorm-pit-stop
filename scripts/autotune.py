@@ -23,9 +23,11 @@ one has run at least 3 automatic compactions at its new point; a lowering after
 which sessions re-read much more of what the compaction dropped is undone (see
 optimize.check_last_move).
 """
+import sys
+if sys.version_info < (3, 9):   # row P66: the floor, read before anything else; the file parses on 3.6
+    sys.exit("Pit Stop: this Python is %d.%d.%d, and Pit Stop needs 3.9 or newer; it did nothing." % sys.version_info[:3])
 import argparse
 import os
-import sys
 sys.dont_write_bytecode = True   # rule 23: no __pycache__ beside the plugin's code (G12.9)
 os.umask(os.umask(0) | 0o022)   # rule 28: nothing we make has group or other write (G12.12)
 import time

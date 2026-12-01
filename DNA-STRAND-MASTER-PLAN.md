@@ -12,7 +12,7 @@ This document is the blueprint for Windstorm Pit Stop. If you are an agent build
 2. Each codon is one claim with one proof. The proof is a test named `test_G<n>_<m>_...` in `tests/`. A codon is built when its test exists and passes in CI today. A codon whose test is missing or failing is not built.
 3. A codon whose title ends with "(open)" is planned, not built. Its proof names the test that will prove it.
 4. Never change a file to make it differ from its codon. If a codon is wrong, stop, and change this plan first (Appendix A). Then build.
-5. Pit Stop uses only the Python 3.10+ standard library, and runs as `python3`, or as `python` where `python3` is not a real interpreter.
+5. Pit Stop uses only the Python 3.9+ standard library, and runs as `python3`, or as `python` where `python3` is not a real interpreter.
 6. Every behaviour named here is checked against the code as it is now. The plan describes the code; it is never written from memory.
 7. A name in `code` that this plan does not define (a function, a constant, a setting) is defined in the file its codon names; read that file. Names that belong to Claude Code (environment variables, settings, hook events, `CLAUDE_PLUGIN_ROOT`) are defined in Claude Code's documentation at code.claude.com/docs.
 

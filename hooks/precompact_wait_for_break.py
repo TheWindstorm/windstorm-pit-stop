@@ -42,11 +42,14 @@ and every error case print nothing.
 One log line per decision, counts only: ~/.claude/pit-stop/precompact.log
 (rotated to precompact.log.1 at 5 MB).
 """
+import sys
+if sys.version_info < (3, 9):   # row P66: the floor, read before anything else; the file parses on 3.6
+    sys.stderr.write("Pit Stop: this Python is %d.%d.%d, and Pit Stop needs 3.9 or newer; it did nothing." % sys.version_info[:3] + "\n")
+    sys.exit(0)   # never 2: that would hold the compaction, or the turn
 import datetime as dt
 import json
 import os
 import re
-import sys
 sys.dont_write_bytecode = True   # rule 23: no __pycache__ beside the plugin's code (G12.9)
 os.umask(os.umask(0) | 0o022)   # rule 28: nothing we make has group or other write (G12.12)
 

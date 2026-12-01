@@ -4984,6 +4984,70 @@ def test_G12_27_no_code_of_pit_stop_can_stop_the_helpers_service():
     assert ["systemctl", "--user", "stop", "pit-stop-restart.timer"] in seen and len(seen) > 8, seen
 
 
+# ---- row P66: the Python floor ----
+
+FLOOR_RUN = """import sys
+sys.version_info = tuple(int(x) for x in sys.argv[1].split("."))
+sys.dont_write_bytecode = True
+f = sys.argv[2]
+sys.argv = [f] + sys.argv[3:]
+exec(compile(open(f, encoding="utf-8").read(), f, "exec"), {"__name__": "__main__", "__file__": f})
+"""
+
+
+def test_G19_10_the_python_floor_is_the_one_ci_runs_checked_first(tmp_path):
+    """README, plan rule 5 and CI's lowest leg name one floor; every hook and every script that is a program reads its
+    Python's version before anything else. Below the floor: one line with the version found and the floor, nothing
+    made, no module loaded, a hook exits 0 and a script 1. Each file parses on Python 3.6, or it could not say so."""
+    import ast
+    ci = open(os.path.join(ROOT, ".github", "workflows", "tests.yml"), encoding="utf-8").read()
+    legs = re.search(r"^\s*python: \[(.*)\]$", ci, re.M).group(1)
+    low = min(tuple(map(int, v.split("."))) for v in re.findall(r'"([\d.]+)"', legs))
+    readme = open(os.path.join(ROOT, "README.md"), encoding="utf-8").read()
+    plan = open(os.path.join(ROOT, "DNA-STRAND-MASTER-PLAN.md"), encoding="utf-8").read()
+    smoke = open(os.path.join(ROOT, "tests", "smoke_hooks.sh"), encoding="utf-8").read()
+    named = [("README", r"^Requirements: .*?Python (\d+)\.(\d+)\+", readme),
+             ("README edge", r"names Python (\d+)\.(\d+) as its floor", readme),
+             ("plan rule 5", r"^5\. .*?Python (\d+)\.(\d+)\+", plan),
+             ("smoke words", r"a Python (\d+)\.(\d+)\+ is reachable", smoke),
+             ("smoke check", r"version_info >= \((\d+), (\d+)\)", smoke)]
+    for where, rx, text in named:
+        assert [tuple(map(int, g)) for g in re.findall(rx, text, re.M)] == [low], where
+    hooks = sorted(glob.glob(os.path.join(ROOT, "hooks", "*.py")))
+    files = hooks + [f for f in sorted(glob.glob(os.path.join(ROOT, "scripts", "*.py")))
+                     if re.search(r"^if __name__ == .__main__.", open(f, encoding="utf-8").read(), re.M)]
+    assert len(hooks) == 3 and len(files) >= 14
+    said = "Pit Stop: this Python is {}, and Pit Stop needs %d.%d or newer; it did nothing.\n" % low
+    homes = {True: tmp_path / "below", False: tmp_path / "at"}
+    for h in homes.values():
+        h.mkdir()
+    for f in files:
+        b = os.path.basename(f)
+        src = open(f, encoding="utf-8").read()
+        tree = ast.parse(src, feature_version=(3, 6))
+        for n in ast.walk(tree):                            # what ast's feature_version lets through, by its form
+            assert type(n).__name__ not in ("NamedExpr", "Match", "TryStar"), (b, n.lineno)
+        first, check = tree.body[1:3]                       # body[0] is the docstring
+        assert isinstance(first, ast.Import) and [x.name for x in first.names] == ["sys"], b
+        assert isinstance(check, ast.If) and not check.orelse, b
+        assert "".join(ast.get_source_segment(src, check.test).split()) == "sys.version_info<(%d,%d)" % low, b
+        for old, below in (("3.6.15", True), ("3.8.20", True), ("2.7.18", True), ("3.9.0", False), ("4.0.0", False)):
+            if not below and f not in hooks:
+                continue                                    # a script at the floor runs on; the form above holds it
+            home = homes[below]
+            env = {"HOME": str(home), "TMUX_TMPDIR": os.environ["TMUX_TMPDIR"], "CLAUDE_CONFIG_DIR": str(home / "cfg"),
+                   "PATH": str(tmp_path / "no-path")}
+            r = subprocess.run([sys.executable, "-I", "-c", FLOOR_RUN, old, f, "--live", "--apply"], input="{}",
+                               capture_output=True, text=True, env=env, cwd=str(home), timeout=60)
+            if not below:
+                assert "Pit Stop needs" not in r.stdout + r.stderr, (b, old)
+                continue
+            want = said.format(old)
+            out, err, code = (want, "", 0) if b == "session_start.py" else ("", want, 0 if f in hooks else 1)
+            assert (r.stdout, r.stderr, r.returncode) == (out, err, code), (b, old, r)
+            assert os.listdir(home) == [], (b, old)
+
+
 # ---- 0.6.0: Claude Code updated by Pit Stop, whatever installed it ----
 
 def test_G6_2_classify_version_manager_shims():

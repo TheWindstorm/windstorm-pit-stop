@@ -80,6 +80,9 @@ A value you changed after setup is yours: it is left as it is, and named.
 It leaves the history files (logs, tune history, checkup pages, backups) in
 place and names them; delete ~/.claude/pit-stop to remove them too.
 """
+import sys
+if sys.version_info < (3, 9):   # row P66: the floor, read before anything else; the file parses on 3.6
+    sys.exit("Pit Stop: this Python is %d.%d.%d, and Pit Stop needs 3.9 or newer; it did nothing." % sys.version_info[:3])
 import hashlib
 import argparse
 import json
@@ -91,7 +94,6 @@ import shlex
 import shutil
 import unicodedata
 import subprocess
-import sys
 import time
 sys.dont_write_bytecode = True   # rule 23: no __pycache__ beside the plugin's code (G12.9)
 os.umask(os.umask(0) | 0o022)   # rule 28: nothing we make has group or other write (G12.12)
@@ -921,8 +923,8 @@ def install_timer(interval, apply):
         f.write(f"[Unit]\nDescription=Windstorm Pit Stop every {interval} minutes\n\n[Timer]\nOnBootSec=3min\n"
                 f"OnUnitActiveSec={interval}min\nAccuracySec=20s\n\n[Install]\nWantedBy=timers.target\n")
     keep_record(svc), keep_record(tmr)
-    ok = all((r := run(c)) and r.returncode == 0 for c in (["systemctl", "--user", "daemon-reload"],
-                                                           ["systemctl", "--user", "enable", "--now", "pit-stop-restart.timer"]))
+    ok = all(r and r.returncode == 0 for r in map(run, (
+        ["systemctl", "--user", "daemon-reload"], ["systemctl", "--user", "enable", "--now", "pit-stop-restart.timer"])))
     print("    written; asked systemd to enable and start it" if ok else "    written; start it with: systemctl --user "
                                                                       "daemon-reload && systemctl --user enable --now pit-stop-restart.timer")
     return True

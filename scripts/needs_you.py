@@ -33,8 +33,10 @@ as a list:
 Names, versions and durations only: nothing a session says or shows is read
 out. Standard library only.
 """
-import os
 import sys
+if sys.version_info < (3, 9):   # row P66: the floor, read before anything else; the file parses on 3.6
+    sys.exit("Pit Stop: this Python is %d.%d.%d, and Pit Stop needs 3.9 or newer; it did nothing." % sys.version_info[:3])
+import os
 sys.dont_write_bytecode = True   # rule 23: no __pycache__ beside the plugin's code (G12.9)
 os.umask(os.umask(0) | 0o022)   # rule 28: nothing we make has group or other write (G12.12)
 import time
@@ -183,7 +185,7 @@ def collect(sessions, newest, now, panes=None, machine=None, machine_behind_s=No
             by_hand.append((name, ver, pc.build_said(kind, what)))
             count("its program is not the native install")
         elif newest and ver and pc.vkey(ver) < pc.vkey(newest):
-            since = behind_since(ver)
+            since, jobs = behind_since(ver), jobs_wait(sid, st, ver, newest, st_age)
             if rab.CFG_STOP:        # G4.46: its lists are not known, never the defaults
                 why, code = "the restart helper does nothing while restart.json cannot be read (said above)", "restart.json unread"
             elif not rab.allowed(name, s.get("cwd") or "", cfg):
@@ -195,7 +197,7 @@ def collect(sessions, newest, now, panes=None, machine=None, machine_behind_s=No
                 code = "this machine cannot /restart"
             elif panes and not panes.get(rab.pid_tty(s.get("pid")) or "") and not (herdr or {}).get(s.get("sessionId") or ""):
                 why, code = "it is not in a tmux pane or a Herdr pane the helper can type into", "no pane the helper reaches"
-            elif (jobs := jobs_wait(sid, st, ver, newest, st_age)):
+            elif jobs:
                 why, code = jobs, "background jobs: question waits for a turn"
             elif st == "waiting":
                 why, code = "it is waiting on a question or permission prompt", "a question on screen"
