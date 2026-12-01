@@ -179,7 +179,10 @@ def main():
     print("Dropped from the index's own words (no memory file is touched" + ("; the backup keeps them): " if gone else "): ")
           + ("; ".join(f"{n} {what}" for n, what in gone) or "nothing"))
     if lost:
-        print(f"REFUSING: {len(lost)} links would be lost: {sorted(lost)[:5]}")
+        at = sorted({text.count("\n", 0, m.start()) + 1 for m in LINK.finditer(text) if m.group(2) in lost})
+        print(f"REFUSING: {len(lost)} link(s) would be lost, so nothing was written. They are on line(s) "
+              f"{', '.join(map(str, at))} of the memory index. Put each link on a line of its own that starts with "
+              f"\"- [\", then run this again.")
         return 1
     if n_new > pc.MEMORY_WARN_LINES:
         print("REFUSING: still over 180 lines after trimming; move memories that belong to other projects to those projects first.")

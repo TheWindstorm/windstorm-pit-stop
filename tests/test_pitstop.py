@@ -164,7 +164,7 @@ def test_G10_3_the_trim_counts_what_it_drops_and_loses_no_link(tmp_path, monkeyp
     two = "".join(f"- [T{i}](feedback_x_{i}.md) — see [other](extra_{i}.md)\n" for i in range(4))
     mi.write_text(two)                                                                     # a link inside a description
     code, out = run("--trim", "--write")
-    assert code == 1 and "REFUSING: 4 links would be lost" in out and mi.read_text() == two
+    assert code == 1 and "REFUSING: 4 link(s) would be lost" in out and mi.read_text() == two
     mi.unlink()
     mi.symlink_to(home / "gone" / "MEMORY.md")
     code, out = run("--trim", "--write")                                                   # a link to a missing target: none
@@ -174,6 +174,40 @@ def test_G10_3_the_trim_counts_what_it_drops_and_loses_no_link(tmp_path, monkeyp
             said = h.read()
         assert "descriptions of grouped lines, the ends of long titles and descriptions" in said, f
         assert "without deleting anything" not in said and "Nothing is deleted" not in said, f
+
+
+def test_G10_4_the_trims_refusal_says_which_lines_and_what_to_do(tmp_path, monkeypatch, capsys):
+    """Seen 2026-12-01 on a made index: 0.6.3's trim lost 4 of 8 links, said "links kept 4/4" and wrote. It refuses,
+    writes nothing, names each line a lost link is on by its number, never its text, and the one step; after that
+    step the same index is trimmed."""
+    import reading_check as rc
+    import pitstop_common as pc
+    mi = tmp_path / "MEMORY.md"
+    monkeypatch.setattr(pc, "memory_index", lambda project: str(mi))
+    monkeypatch.setattr(pc, "CLAUDE_DIR", str(tmp_path / "none"))
+
+    def refused(text, n, at):
+        mi.write_text(text)
+        for args in (("--trim",), ("--trim", "--write")):
+            monkeypatch.setattr(sys, "argv", ["reading_check.py", "--project", str(tmp_path), *args])
+            assert rc.main() == 1
+            out = capsys.readouterr().out
+            assert out.splitlines()[-1] == (
+                f"REFUSING: {n} link(s) would be lost, so nothing was written. They are on line(s) {at} of the memory "
+                f"index. Put each link on a line of its own that starts with \"- [\", then run this again."), out
+            assert "Secret" not in out, out
+            assert mi.read_text() == text and [p.name for p in tmp_path.iterdir()] == ["MEMORY.md"]
+    two = "# Top\n\n" + "".join(f"- [T{i}](feedback_x_{i}.md) — see [Secret](extra_{i}.md)\n" for i in range(4))
+    refused(two, 4, "3, 4, 5, 6")
+    refused("free [a](a.md) and [b](b.md)\n# [Secret](extra_h.md)\n- [L](lone.md) — x\n", 1, "2")      # a heading's link
+    refused("- [L](lone.md) — " + "y " * 60 + "[Secret](extra_c.md)\n", 1, "1")                        # past the cut
+    refused("- [L](lone.md) — x\n- [L](lone.md) — [Secret](extra_d.md)\n", 1, "2")                     # a duplicate line
+    refused("- [L](lone.md) — x\u2028y\n# [Secret](extra_e.md) [Secret](extra_f.md)\n", 2, "2")        # an editor's count
+    mi.write_text("# Top\n\n" + "".join(f"- [T{i}](feedback_x_{i}.md)\n- [O](extra_{i}.md)\n" for i in range(4)))
+    monkeypatch.setattr(sys, "argv", ["reading_check.py", "--project", str(tmp_path), "--trim", "--write"])
+    assert rc.main() == 0 and "links kept 8/8" in capsys.readouterr().out
+    assert all(f"(extra_{i}.md)" in mi.read_text() and f"(feedback_x_{i}.md)" in mi.read_text() for i in range(4))
+
 
 
 def test_G2_2_optimizer_recommends_within_bounds(tmp_path, monkeypatch):
