@@ -2938,6 +2938,7 @@ def test_G2_36_a_tune_cut_off_by_its_unit_is_said(tmp_path, monkeypatch):
     started tune left no stamp waits a day; the needs-you list names it."""
     rab, _ = _live(tmp_path, monkeypatch)
     import pitstop_common as pc
+    made_python()                            # it starts a program the first time: before Popen is swapped below
     U, f = "0::/user.slice/user-1000.slice/user@1000.service/app.slice/", tmp_path / "cgroup"
     asked = []
 
@@ -4251,9 +4252,10 @@ def _undo_home(tmp_path, monkeypatch):
     """A made home for setup --apply / --undo (G12.7, G12.47): Claude's folder with Pit Stop installed from the
     thewindstorm catalog, a person's settings.json, config.json, one tuned folder, systemd and cron as read on a
     real machine. Returns what the tests read."""
-    pc, op, proj = _history(tmp_path, monkeypatch)
-    import setup as su
+    sys.path.insert(0, os.path.join(ROOT, "scripts"))
+    import setup as su                       # before the folders are swapped: its own paths are read once, at import
     import install_method as im
+    pc, op, proj = _history(tmp_path, monkeypatch)
     cd, st = tmp_path / "claude", tmp_path / "state"
     (cd / "plugins").mkdir(parents=True)
     (cd / "plugins" / "installed_plugins.json").write_text(json.dumps(
