@@ -334,6 +334,34 @@ def test_G1_14_a_hook_whose_plugin_folder_is_gone_lets_claude_code_go_on(tmp_pat
     assert subprocess.run(["sh", "-c", old], input="{}", capture_output=True, text=True, env=env).returncode == 2
 
 
+def test_G1_14_a_hook_goes_on_where_no_python_3_answers(tmp_path):
+    """Released 0.6.3: where python3 does not answer and python is Python 2, "-I" is an unknown option and each hook
+    exits 2, which holds a compaction and keeps a turn from ending. Neither answering, the hook exits 0, says nothing
+    and makes nothing; a python that answers is run, and its own exit 2 comes through."""
+    import shutil
+    if os.name == "nt" or not shutil.which("sh"):
+        pytest.skip("needs a POSIX sh")
+    hooks = json.load(open(os.path.join(ROOT, "hooks", "hooks.json")))["hooks"]
+    two = ("#!/bin/sh\ncase $1 in -I) echo 'Unknown option: -I' >&2; exit 2;; esac\nexit 0\n")      # Python 2.7.18's answer
+    worlds = {"python 2 alone": {"python": two}, "a stub python3, python 2": {"python3": "#!/bin/sh\nexit 9\n", "python": two},
+              "both python 2": {"python3": two, "python": two}, "neither": {}}
+    home = tmp_path / "home"
+    home.mkdir()
+    for name, files in worlds.items():
+        d = tmp_path / name.replace(" ", "-")
+        d.mkdir()
+        for n, body in files.items():
+            (d / n).write_text(body)
+            (d / n).chmod(0o755)
+        for event in ("PreCompact", "Stop", "SessionStart"):
+            env = {"HOME": str(home), "CLAUDE_CONFIG_DIR": str(home / "cfg"), "CLAUDE_PLUGIN_ROOT": ROOT, "PATH": str(d),
+                   "TMUX_TMPDIR": os.environ["TMUX_TMPDIR"]}
+            r = subprocess.run([shutil.which("sh"), "-c", hooks[event][0]["hooks"][0]["command"]], input="{}",
+                               capture_output=True, text=True, env=env)
+            assert (r.returncode, r.stdout, r.stderr) == (0, "", ""), (name, event, r)
+            assert os.listdir(home) == [], (name, event)
+
+
 # ---------------------------------------------------------------- 0.2.0
 
 def test_G1_7_hook_instructions_can_be_switched_off_or_extended(tmp_path):
