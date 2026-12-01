@@ -4577,6 +4577,35 @@ def test_G12_36_setup_prints_no_command_the_same_refusal_refuses(tmp_path, monke
     assert "asked launchd to load it" in launchd(0)
 
 
+def test_G2_32_no_fleet_tune_inside_a_oneshot_run(tmp_path, monkeypatch):
+    """Row P60 (seen 2026-11-25 on a stock guest: a person's own oneshot unit; four tunes started, none left its stamp).
+    Inside such a run, whatever the unit's name, no tune starts and the log says why once a day."""
+    import time
+    rab, _ = _live(tmp_path, monkeypatch)
+    started, said = [], []
+
+    class P:
+        pid = os.getpid()
+    monkeypatch.setattr(rab.subprocess, "Popen", lambda cmd, **kw: (started.append(cmd), P())[1])
+    monkeypatch.setattr(rab, "tune_due", lambda sessions, now, cfg, tuned_dir=None, week=0: "/work/one")
+    monkeypatch.setattr(rab, "machine_busy", lambda: False)
+    monkeypatch.setattr(rab, "log", said.append)
+    cg = tmp_path / "cgroup"
+    cg.write_text("0::/user.slice/user-1000.slice/user@1000.service/app.slice/my-own.service\n")
+    real = rab.under_service
+    kill = ["control-group"]
+    answer = lambda c, **k: subprocess.CompletedProcess(c, 0, kill[0] + "\n", "")          # noqa: E731
+    monkeypatch.setattr(rab, "under_service", lambda: real(str(cg), lambda: True,
+                                                           lambda u, user: rab.unit_keeps_its_children(u, user, answer)))
+    now = time.time()
+    assert rab.start_tune([], now) is None and started == []
+    assert len(said) == 1 and "my-own.service" in said[0] and "not started" in said[0]
+    assert rab.start_tune([], now + 300) is None and len(said) == 1             # once a day
+    assert rab.start_tune([], now + 86401) is None and len(said) == 2
+    kill[0] = "process"                                                          # a unit that leaves its children
+    assert rab.start_tune([], now + 86402) == "/work/one" and len(started) == 1
+
+
 # ---- 0.6.0: Claude Code updated by Pit Stop, whatever installed it ----
 
 def test_G6_2_classify_version_manager_shims():
