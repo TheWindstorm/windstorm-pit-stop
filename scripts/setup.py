@@ -1310,6 +1310,9 @@ def self_update(apply, settings_path=None, claude_dir=None, ledger=None):
     name, src = own_marketplace(claude_dir)
     if not name:
         return "not installed from a marketplace for this user; nothing to switch on"
+    stop = pc.person_file_stop(settings_path)
+    if stop:
+        return f"NOT changed: {stop}"
     cfg, err = pc.read_json_strict(settings_path) if os.path.exists(settings_path) else ({}, None)
     if err or not isinstance(cfg, dict):
         return f"NOT changed: {settings_path} does not read as a JSON object ({err or 'not an object'})"
@@ -1331,8 +1334,7 @@ def self_update(apply, settings_path=None, claude_dir=None, ledger=None):
         new = dict(entry) if isinstance(entry, dict) else {"source": src}
         new["autoUpdate"] = True
         cfg["extraKnownMarketplaces"] = dict(extra or {}, **{name: new})
-        mode = os.stat(settings_path).st_mode & 0o777 if os.path.exists(settings_path) else 0o600
-        pc.write_json_atomic(settings_path, cfg, mode=mode)
+        pc.write_person_json(settings_path, cfg)
         return f"switched ON for marketplace {name} (Claude Code checks it at start and updates the plugin)"
     return f"would switch ON for marketplace {name} (autoUpdate: true in {settings_path.replace(pc.HOME, '~')})"
 
@@ -1347,12 +1349,16 @@ def folder_points(folder):
 def _put_back(path, change):
     """Read PATH as a JSON object, back it up, apply CHANGE(data) and write it with its mode kept.
     Returns None, or why it was not changed. A file that does not read is never rewritten."""
+    stop = pc.person_file_stop(path)
+    if stop:
+        return f"NOT changed: {stop}"
     data, err = pc.read_json_strict(path)
     if err or not isinstance(data, dict):
         return f"NOT changed: {path} does not read as a JSON object ({err or 'not an object'})"
     pc.backup(path)
     change(data)
-    pc.write_json_atomic(path, data, os.stat(path).st_mode & 0o777)
+    (pc.write_json_atomic if path == pc.CONFIG else lambda p, d, m: pc.write_person_json(p, d))(
+        path, data, os.stat(path).st_mode & 0o777)
     return None
 
 

@@ -4407,6 +4407,55 @@ def test_G12_42_undo_puts_the_catalog_entry_back_only_by_its_own_record(tmp_path
     assert json.loads(sp.read_text()) == declared
 
 
+def test_G12_54_a_settings_file_keeps_its_mode_and_a_link_stays_a_link(tmp_path, monkeypatch, capsys):
+    """Row P90 (a stock guest, 2026-11-26: settings.json 664 became 644; a made home, 2026-11-30: a linked one became a
+    plain file). A person's settings file keeps its mode and a link stays a link, its target written; a link to a
+    missing target is not written. Through setup's road, tuning's road and undo."""
+    h = _undo_home(tmp_path, monkeypatch)
+    su, pc, sp, local = h["su"], h["pc"], h["sp"], h["local"]
+    dot = tmp_path / "dot"
+    dot.mkdir()
+    for name, link in ((sp, dot / "settings.json"), (type(sp)(local), dot / "local.json")):
+        link.write_text(name.read_text())
+        os.chmod(link, 0o664)
+        name.unlink()
+        name.symlink_to(link)
+    before = {p: p.read_text() for p in dot.iterdir()}
+    _setup_out(h, monkeypatch, capsys, "--apply", "--no-auto-tune")          # setup's road and tuning's road
+    for p in (dot / "settings.json", dot / "local.json"):
+        assert os.stat(p).st_mode & 0o777 == 0o664 and p.read_text() != before[p], p
+    assert sp.is_symlink() and os.path.islink(local)
+    assert json.loads((dot / "settings.json").read_text())["extraKnownMarketplaces"]["thewindstorm"]["autoUpdate"] is True
+    assert not list(dot.glob("*.tmp-pitstop"))
+    _setup_out(h, monkeypatch, capsys, "--undo")                             # undo
+    assert json.loads((dot / "settings.json").read_text()) == json.loads(before[dot / "settings.json"])
+    assert json.loads((dot / "local.json").read_text()) == json.loads(before[dot / "local.json"])
+    for p in (dot / "settings.json", dot / "local.json"):
+        assert os.stat(p).st_mode & 0o777 == 0o664
+    assert sp.is_symlink() and os.path.islink(local)
+    # a plain file of mode 664 keeps it, through the three roads
+    for name in (sp, type(sp)(local)):
+        text = name.read_text()
+        name.unlink()
+        name.write_text(text)
+        os.chmod(name, 0o664)
+    for words in (("--apply", "--no-auto-tune"), ("--undo",)):
+        _setup_out(h, monkeypatch, capsys, *words)
+        assert [os.stat(x).st_mode & 0o777 for x in (sp, local)] == [0o664, 0o664], words
+    # a link to a file that is not there: not written, no file made, the link stays
+    for name in (sp, type(sp)(local)):
+        name.unlink()
+        name.symlink_to(dot / "gone.json")
+    out = _setup_out(h, monkeypatch, capsys, "--apply", "--no-auto-tune")
+    assert f"NOT changed: {sp} is a symbolic link to a file that is not there" in out
+    assert f"refusing: {local} is a symbolic link to a file that is not there; not changed" in out
+    _setup_out(h, monkeypatch, capsys, "--undo")
+    assert not (dot / "gone.json").exists() and sp.is_symlink() and os.path.islink(local)
+    assert su._put_back(str(sp), lambda d: d.update(x=1)).startswith("NOT changed: ") and not (dot / "gone.json").exists()
+    with pytest.raises(OSError):
+        pc.write_person_json(str(sp), {})
+
+
 # ---- 0.6.0: Claude Code updated by Pit Stop, whatever installed it ----
 
 def test_G6_2_classify_version_manager_shims():

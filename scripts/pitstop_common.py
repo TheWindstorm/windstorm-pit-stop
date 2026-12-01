@@ -199,6 +199,30 @@ def write_json_atomic(path, data, mode=0o600):
     os.replace(tmp, path)
 
 
+def person_file_stop(path):
+    """Why a person's settings file is not written, or None: a symbolic link whose target is not there (G12.54)."""
+    return (f"{path} is a symbolic link to a file that is not there" if os.path.islink(path) and not os.path.exists(path)
+            else None)
+
+
+def write_person_json(path, data, new_mode=0o600):
+    """Write a settings file that is the person's (settings.json, a folder's settings.local.json): whole by rename,
+    with the mode it has (NEW_MODE for a new one). A symbolic link stays a link: the file it points to is written
+    (G12.54). A link to a file that is not there is not written: OSError. Pit Stop's own files: write_json_atomic."""
+    stop = person_file_stop(path)
+    if stop:
+        raise OSError(stop)
+    real = os.path.realpath(path)
+    mode = os.stat(real).st_mode & 0o777 if os.path.exists(real) else new_mode & 0o755
+    os.makedirs(os.path.dirname(real), exist_ok=True)
+    tmp = real + ".tmp-pitstop"
+    with os.fdopen(os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, mode & 0o755), "w") as f:
+        json.dump(data, f, indent=2)
+        f.write("\n")
+    os.chmod(tmp, mode)
+    os.replace(tmp, real)
+
+
 def backup(path):
     """Copy a file next to itself as <name>.bak-pitstop-<UTC time>; returns the backup path."""
     if not os.path.exists(path):
