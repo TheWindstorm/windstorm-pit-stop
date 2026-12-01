@@ -4549,6 +4549,34 @@ def test_G12_32_setups_steps_agree_on_whether_a_unit_is_ours(tmp_path, monkeypat
     assert "make its command: " in six and "It is Pit Stop's own timer" not in six
 
 
+def test_G12_36_setup_prints_no_command_the_same_refusal_refuses(tmp_path, monkeypatch, capsys):
+    """Row P50 (the refusal seen 2026-11-24 on a Mac account not logged in at the screen: launchctl bootstrap answered
+    exit 125): setup printed the launchctl line launchd refuses there. It prints the step that works, what it left
+    and the way off."""
+    h = _undo_home(tmp_path, monkeypatch)
+    su = h["su"]
+    monkeypatch.setattr(su.platform, "system", lambda: "Darwin")
+    R = subprocess.CompletedProcess
+
+    def launchd(code):
+        def run(cmd, timeout=30, env=None):
+            if cmd[:2] == ["launchctl", "bootstrap"]:
+                return R(cmd, code, "", "")
+            return R(cmd, 125 if code == 125 else 113, "", "Domain does not support specified action\n")
+        monkeypatch.setattr(su, "run", run)
+        if os.path.exists(su.PLIST):
+            os.remove(su.PLIST)
+        capsys.readouterr()
+        assert su.install_timer(5, True) is True
+        return capsys.readouterr().out
+    out = launchd(125)
+    assert "launchctl bootstrap" not in out and "load it with" not in out and su.PLIST in out
+    assert "Log in there, then run this setup again" in out and su.own_command("--undo") in out
+    assert os.path.exists(su.PLIST)
+    assert "load it with: launchctl bootstrap" in launchd(5)                    # another failure: as before
+    assert "asked launchd to load it" in launchd(0)
+
+
 # ---- 0.6.0: Claude Code updated by Pit Stop, whatever installed it ----
 
 def test_G6_2_classify_version_manager_shims():

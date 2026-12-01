@@ -834,7 +834,10 @@ def install_timer(interval, apply):
                         break
                     time.sleep(0.5)
             r = run(["launchctl", "bootstrap", f"gui/{os.getuid()}", PLIST])
-            if r and r.returncode == 0:
+            if r and r.returncode == 125:      # G12.36 (row P50): not logged in at the screen; no line it would refuse
+                print(f"    written: {shlex.quote(PLIST)}; launchd loads it only where this account is logged in at this "
+                      f"Mac's screen. Log in there, then run this setup again. To take it off again: {own_command('--undo')}")
+            elif r and r.returncode == 0:
                 print("    written; asked launchd to load it"
                       + (" (the job loaded from an earlier file was taken off first)" if was else ""))
             elif was:
