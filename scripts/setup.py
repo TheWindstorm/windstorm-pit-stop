@@ -2131,7 +2131,8 @@ def main():
         return 0
     print("Fleet mode:")
     if not shutil.which("tmux"):
-        print("  tmux is not installed or not on PATH: fleet mode needs it. Nothing done.")
+        # not "Nothing done": with --apply the steps above have written
+        print("  tmux is not installed or not on PATH: fleet mode needs it. Fleet mode: nothing of it was made.")
         return 1
     # rule 8 and rule 11 (G12.20): the launcher's own check comes FIRST too, so a stop has made nothing
     import launcher as ln
