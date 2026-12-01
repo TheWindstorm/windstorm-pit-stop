@@ -8626,13 +8626,18 @@ def test_G14_2_agent_install_file_says_when_it_cannot_help():
 
 def test_G14_4_an_agent_of_another_kind_is_told_so_first():
     """An agent its person reaches through a gateway or a chat app stops before any command, also where it has Claude
-    Code on its computer: one exact sentence, in the install file's step 0 and in the README's Install section."""
+    Code on its computer: one exact sentence, in the install file's step 0 and in the README's Install section. It holds
+    the install, never the way off."""
     say = ("Windstorm Pit Stop is built for Claude Code and has not been tried in an agent that its person reaches through "
            "OpenClaw, Hermes or another chat gateway. Nothing was installed and nothing was changed.")
     s = agent_file()
     assert s.count(f"\n> {say}\n") == 1
     first = s[s.index("## 0. "):s.index(say)]
     assert "**stop here**" in first and "say exactly" in first and "```" not in s[:s.index(say)]
+    # it holds the install and the setup only: taking Pit Stop off is never stopped by it
+    assert "none of the install commands (steps 0 to 3)" in first and "commands below" not in first
+    assert "taking it off, at the end of this page, is never stopped by this" in first
+    assert s.rstrip().rindex("\n## ") == s.index("\n## To take it off\n")
     with open(os.path.join(ROOT, "README.md"), encoding="utf-8") as f:
         install = re.search(r"^## Install\n(.*?)(?=^## )", f.read(), re.M | re.S).group(1)
     assert install.count(say) == 1 and "```" not in install[:install.index(say)] and "stop here" in install

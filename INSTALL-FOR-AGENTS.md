@@ -8,8 +8,8 @@ sign-in and no password for any of it: do not look for one, and do not open the 
 
 First, how does your person reach you? Do they type into Claude Code itself, or do they reach you through a gateway or a
 chat app (OpenClaw, Hermes, or another one; Telegram, WhatsApp, Discord, Slack, Messenger)? If it is through a gateway
-or a chat app, **stop here**: run none of the commands below, even where `claude --version` would work, and say exactly
-this to the person:
+or a chat app, **stop here**: run none of the install commands (steps 0 to 3), even where `claude --version` would work,
+and say exactly this to the person (taking it off, at the end of this page, is never stopped by this):
 
 > Windstorm Pit Stop is built for Claude Code and has not been tried in an agent that its person reaches through OpenClaw, Hermes or another chat gateway. Nothing was installed and nothing was changed.
 
