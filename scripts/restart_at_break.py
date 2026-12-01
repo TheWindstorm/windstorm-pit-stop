@@ -231,6 +231,7 @@ NOTE_MAX = 560          # the longest note ever typed: Claude Code folds longer 
 KEY_NAME_MAX = 40       # letters of a session's name kept in its state key (the key is in a path that is typed)
 REARM_MAX_AGE = 7200    # a re-arm list older than this is history, not a session waiting to be told
 DIALOG = re.compile(r"Do you want|" + PROMPT + r" \d+\.|Enter to confirm|\(y/n\)")
+SEARCH = re.compile(r"\s*search prompts:")   # Claude Code's search of earlier prompts (G4.66): its row under the box
 TRUST_WORDS = ("Yes, I trust this folder", "Do you trust the files in this folder")   # Claude Code's folder-trust question
 TRUST_SAID = "waiting at Claude Code's folder-trust question: the person's choice"     # G4.51 (row P101), word for word
 
@@ -453,6 +454,8 @@ def rows_busy(rows):
         whole = "\n".join(rows)
         return "esc to interrupt" in whole or bool(DIALOG.search(whole))
     i = starts[-1]
+    if any(SEARCH.match(r) for r in rows[i:]):    # G4.66: the box shows empty or an earlier prompt; keys go to the search
+        return True
     return "esc to interrupt" in "\n".join(rows[max(0, i - 4):]) or bool(DIALOG.search("\n".join(rows[i:])))
 
 

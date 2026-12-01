@@ -350,6 +350,26 @@ def test_G4_65_a_box_with_only_claude_codes_suggestion_is_empty(tmp_path, monkey
         assert (("send-keys", "-t", "pane", "Enter") in sends) is sent and sends[0][-1] == "/restart"
 
 
+def test_G4_66_nothing_is_typed_into_a_search_of_earlier_prompts(tmp_path, monkeypatch):
+    """Row P116: with Claude Code's search of earlier prompts open the box reads as empty and keys go to the search. The
+    screen is read as drawn on a real session; every other screen read there is not called busy for it."""
+    rab = _rab(tmp_path, monkeypatch)
+    seen = box_screens()
+    assert rab.input_box_text(seen["history-search"]) == ""          # the box alone cannot tell
+    plain = {n: [rab.ANSI.sub("", r) for r in rows] for n, rows in seen.items()}
+    assert [n for n, rows in plain.items() if rab.rows_busy(rows)] == ["history-search"]
+    border = "\u2500" * 40
+    said = [border, "a reply about", "search prompts: in the talk", border, "\u276f ", border, "  status"]
+    assert not rab.rows_busy(said)                                   # a reply above the box is not the search
+    assert not rab.rows_busy([border, "\u276f ", border, "  my search prompts: 3 left"])
+    sends = []
+    monkeypatch.setattr(rab, "LIVE", True)
+    monkeypatch.setattr(rab, "screen", lambda t, escapes=False: seen["history-search"])
+    monkeypatch.setattr(rab, "pane_in_mode", lambda t: False)
+    monkeypatch.setattr(rab, "tmux", lambda *a: sends.append(a))
+    assert rab.type_line("pane", "/restart") == (False, "busy") and not sends
+
+
 def _rab(tmp_path, monkeypatch, installed=True):
     monkeypatch.setenv("CLAUDE_CONFIG_DIR", str(tmp_path / "cfg"))
     reg = tmp_path / "cfg" / "plugins" / "installed_plugins.json"
