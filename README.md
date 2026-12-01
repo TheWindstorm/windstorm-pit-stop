@@ -107,6 +107,8 @@ Install the Claude Code plugin from https://github.com/TheWindstorm/windstorm-pi
 
 Claude can run the two terminal commands below for you. Then type `/reload-plugins` and `/pit-stop setup` (step 3 below).
 
+**For an AI agent asked to add Pit Stop:** [INSTALL-FOR-AGENTS.md](INSTALL-FOR-AGENTS.md) has the commands in order, what each should print, when to stop, and what to tell the person.
+
 **Or do it yourself.** It takes about a minute. You type three short commands, **one at a time**, into Claude Code itself (the box where you talk to Claude), not into a separate terminal window. Paste them one at a time: pasted together they arrive as one message and do not run as three commands.
 
 **Step 1.** Open Claude Code. Copy this line (each box below has a copy button at its top right), paste it into Claude Code and press Enter. It tells Claude Code where to find Pit Stop.

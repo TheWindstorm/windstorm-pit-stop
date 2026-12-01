@@ -7852,3 +7852,35 @@ def test_G4_51_a_folder_trust_question_is_said_never_answered(tmp_path, monkeypa
     rab.trust_sweep(now + 4000)
     assert not os.path.exists(rec) and "no longer at Claude Code's folder-trust question" in capsys.readouterr().out
     assert ny.collect([], "2.1.322", now + 4000)["trust"] == []
+
+
+def agent_file():
+    with open(os.path.join(ROOT, "INSTALL-FOR-AGENTS.md"), encoding="utf-8") as f:
+        return f.read()
+
+
+def test_G14_1_agent_install_file_has_the_commands_in_order():
+    """Each command stands alone in a block of its own, and the five come in the plan's order."""
+    blocks = [b.strip() for b in re.findall(r"^```(?:bash|text)\n(.*?)^```", agent_file(), re.M | re.S)]
+    want = ["claude --version", "claude plugin marketplace add TheWindstorm/windstorm-pit-stop",
+            "claude plugin install windstorm-pit-stop@thewindstorm", "/reload-plugins", "/pit-stop setup"]
+    assert [b for b in blocks if b in want] == want
+    assert all(len(b.splitlines()) == 1 for b in blocks), "a block holds one command"
+
+
+def test_G14_2_agent_install_file_says_when_it_cannot_help():
+    """The exact sentence, on a line of its own, after the version check and before anything is installed."""
+    s = agent_file()
+    say = ("\n> Pit Stop works only inside Claude Code. This tool does not run Claude Code, so Pit Stop cannot help "
+           "here yet.\n")
+    assert s.count(say) == 1
+    at = s.index(say)
+    assert s.index("claude --version") < at < s.index("claude plugin marketplace add")
+    assert "**stop here** and say exactly this" in s[:at].split("\n\n")[-1]
+
+
+def test_G14_3_readme_links_the_agent_install_file():
+    with open(os.path.join(ROOT, "README.md"), encoding="utf-8") as f:
+        s = f.read()
+    install = re.search(r"^## Install\n(.*?)(?=^## )", s, re.M | re.S).group(1)
+    assert "(INSTALL-FOR-AGENTS.md)" in install
