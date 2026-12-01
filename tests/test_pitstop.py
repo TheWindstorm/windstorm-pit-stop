@@ -8789,3 +8789,56 @@ def test_G14_3_readme_links_the_agent_install_file():
         s = f.read()
     install = re.search(r"^## Install\n(.*?)(?=^## )", s, re.M | re.S).group(1)
     assert "(INSTALL-FOR-AGENTS.md)" in install
+
+def test_G4_68_the_list_names_every_session_whose_restart_was_typed_and_not_confirmed(tmp_path, monkeypatch):
+    """Row P119 (seen 2026-12-01 on a machine where a session's restart was typed three times and not confirmed: the
+    needs-you list said that nothing needs you). Whatever else holds the session (the person's own deny list, no pane
+    the helper reaches, a machine where /restart does not work, a program that is not native or is gone), the list
+    names it with how many tries were made, and never says it is typed again where the helper will not type."""
+    now = time.time()
+
+    def world(case):
+        pc, rab, ny = _needs(tmp_path / case, monkeypatch, {"allow_names": ["A"]} if case != "denied" else
+                             {"allow_names": ["A"], "deny_names": ["A"]})
+        s = _s("A", version="2.1.319", now=now)
+        os.makedirs(os.path.join(rab.BASE, "state"), exist_ok=True)
+        rec = {"proc": rab.process_id(s["pid"]), "tries": [now - 30000, now - 6000], "refused": [],
+               "answer": "unconfirmed", "said": ""}
+        json.dump(rec, open(rab.tries_file(pc.safe_id(s["sessionId"])), "w"))
+        monkeypatch.setattr(pc, "running_build", lambda pid: {"gone": ("gone", "/x/versions/2.1.319"),
+                                                              "othernode": ("other", "node")}.get(case, ("native", "2.1.319")))
+        kw = {"panes": {"/dev/pts/1": "%1"}} if case == "nopane" else {}
+        if case == "machine":
+            kw["machine"] = {"restart_ok": False, "method": "npm"}
+        if case == "stopped":
+            monkeypatch.setattr(rab, "CFG_STOP", "restart.json could not be read (stub)")
+        return ny, rab, ny.collect([s], "2.1.322", now, **kw)
+
+    for case in ("plain", "denied", "nopane", "machine", "stopped", "gone", "othernode"):
+        (tmp_path / case).mkdir()
+        ny, rab, d = world(case)
+        text = ny.render(d, now)
+        assert "Nothing needs you" not in text, case
+        assert "- A (on 2.1.319)" in text and "/restart was typed 2 times (" in text, (case, text)
+        if case != "plain":          # the helper will not type again there: no such promise in any line of the list
+            assert "it is typed again" not in text and "not typed again while this process runs" not in text, case
+        assert "A" not in d["behind_new"] and ny.headline(d), case
+    # one try, unconfirmed, the helper still free to type: the next try's time is said as before
+    ny, rab, d = world("plain")
+    assert any("typed again" in w or "not typed again" in w for _, _, w in d["norestart"])
+    # a try in flight right now is not yet one that was not confirmed
+    for case, gate in (("flight", {}), ("flightdeny", {"deny_names": ["A"]})):
+        (tmp_path / case).mkdir()
+        pc, rab, ny = _needs(tmp_path / case, monkeypatch, dict({"allow_names": ["A"]}, **gate))
+        s = _s("A", version="2.1.319", now=now)
+        os.makedirs(os.path.join(rab.BASE, "state"), exist_ok=True)
+        json.dump({"proc": rab.process_id(s["pid"]), "tries": [now - 10], "refused": [], "answer": "pending", "said": ""},
+                  open(rab.tries_file(pc.safe_id(s["sessionId"])), "w"))
+        monkeypatch.setattr(pc, "running_build", lambda pid: ("native", "2.1.319"))
+        assert ny.collect([s], "2.1.322", now)["norestart"] == [], case
+    # no tries: the list is as before
+    (tmp_path / "none").mkdir()
+    pc, rab, ny = _needs(tmp_path / "none", monkeypatch, {"allow_names": ["A"], "deny_names": ["A"]})
+    s = _s("A", version="2.1.319", now=now)
+    d = ny.collect([s], "2.1.322", now)
+    assert not d["norestart"] and d["behind_new"] == ["A"] and "Nothing needs you" in ny.render(d, now)

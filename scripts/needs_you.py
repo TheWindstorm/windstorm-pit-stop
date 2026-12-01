@@ -158,6 +158,12 @@ def last_run_lines(d):
     return []
 
 
+def tries_made(rab, kind, rec):
+    """What was tried, without when it is typed again: for a session the helper will not type into (G4.68)."""
+    said = rab.tries_said(kind, rec)
+    return said if kind == "unread" else said.rsplit("; it is ", 1)[0]
+
+
 def collect(sessions, newest, now, panes=None, machine=None, machine_behind_s=None, herdr=None, open_=None):
     """OPEN_: open_now()'s lines (rule 28), when checked.
     PANES: the helper's map of terminal -> tmux pane, when it has one. With it,
@@ -186,24 +192,30 @@ def collect(sessions, newest, now, panes=None, machine=None, machine_behind_s=No
         kind, what = (pc.running_build(s.get("pid")) if newest and ver and pc.vkey(ver) < pc.vkey(newest)
                       else ("native", None))
         if kind != "native":       # G2.37 (row P104): the helper types nothing into it; only a person moves it
-            by_hand.append((name, ver, pc.build_said(kind, what)))
+            tried, rec = rab.restart_tries(sid, s.get("pid"))
+            by_hand.append((name, ver, pc.build_said(kind, what) + (f"; {tries_made(rab, tried, rec)}" if tried != "none" else "")))
             count("its program is not the native install")
         elif newest and ver and pc.vkey(ver) < pc.vkey(newest):
             since, jobs = behind_since(ver), jobs_wait(sid, st, ver, newest, st_age)
             trust, t_why = pc.folder_trust(s.get("cwd") or "")
             tried, rec = rab.restart_tries(sid, s.get("pid"))
+            stop = None      # why the helper will not type here whatever else holds (G4.68: said beside the tries made)
             if rab.CFG_STOP:        # G4.46: its lists are not known, never the defaults
-                why, code = "the restart helper does nothing while restart.json cannot be read (said above)", "restart.json unread"
+                stop = ("the restart helper does nothing while restart.json cannot be read (said above)", "restart.json unread")
             elif not rab.allowed(name, s.get("cwd") or "", cfg):
-                why, code = NOT_LISTED, "not on the helper's list"
+                stop = NOT_LISTED, "not on the helper's list"
             elif machine and not machine.get("restart_ok"):
-                why = (f"Claude Code's /restart works only with Anthropic's native installer on macOS or Linux, and this "
-                       f"machine uses {machine.get('method') or 'another install'}: end the session and start it again "
-                       f"with claude --resume")
-                code = "this machine cannot /restart"
+                stop = ((f"Claude Code's /restart works only with Anthropic's native installer on macOS or Linux, and this "
+                         f"machine uses {machine.get('method') or 'another install'}: end the session and start it again "
+                         f"with claude --resume"), "this machine cannot /restart")
             elif panes and not panes.get(rab.pid_tty(s.get("pid")) or "") and not (herdr or {}).get(s.get("sessionId") or ""):
-                why, code = "it is not in a tmux pane or a Herdr pane the helper can type into", "no pane the helper reaches"
-            elif tried == "held" and rec["answer"] == "pending" and now - max(rec["tries"] + rec["refused"]) < rab.TRY_WAIT:
+                stop = "it is not in a tmux pane or a Herdr pane the helper can type into", "no pane the helper reaches"
+            in_flight = tried == "held" and rec["answer"] == "pending" and now - max(rec["tries"] + rec["refused"]) < rab.TRY_WAIT
+            if stop and (tried == "none" or in_flight):
+                why, code = stop
+            elif stop:               # a restart was typed and not confirmed: said whatever else holds the session
+                why, code = f"{tries_made(rab, tried, rec)}; {stop[0]}", NO_RESTART
+            elif in_flight:
                 why, code = "the helper is restarting it right now", "a restart is being tried"
             elif tried != "none":        # G4.64 (said at once, in its own list)
                 why, code = rab.tries_said(tried, rec), NO_RESTART
