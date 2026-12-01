@@ -12,6 +12,8 @@ import json
 import os
 import re
 
+import pytest
+
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
 
@@ -25,8 +27,13 @@ def v(s):
 
 
 def version():
+    """The version the gate judges by. Not there, not readable or 0.0.0: an error, so the gate fails (no row would be
+    due in 0.0.0, and none would be shipped without proof)."""
     with open(os.path.join(ROOT, ".claude-plugin", "plugin.json"), encoding="utf-8") as f:
-        return v(json.load(f)["version"])
+        now = v(json.load(f)["version"])
+    if len(now) != 3 or now <= (0, 0, 0):
+        raise ValueError("plugin.json names no version the gate can judge by")
+    return now
 
 
 def plan():
@@ -116,6 +123,30 @@ def test_PROMISES_no_version_ships_while_a_promise_due_in_it_is_not_built():
 def test_PROMISES_the_version_after_needs_proof_on_a_real_machine():
     problems = proof_problems(load()["rows"], version())
     assert not problems, problems
+
+
+def test_PROMISES_the_gate_fails_where_its_version_cannot_be_read(tmp_path, monkeypatch):
+    """The gate's version taken away, without its key, not a version, or 0.0.0: the two version tests fail, never pass.
+    With the version read, a planted row due in it and not built, and one shipped before it without proof, are named."""
+    now, rows = version(), load()["rows"]
+    row = dict(rows[0], id="PX", ship_in=".".join(map(str, now)), first_ship_in="0.0.1", test="", proven="")
+    row.pop("filed", None)
+    due = due_problems([row], now, defined_tests(), plan())
+    assert len(due) == 1 and due[0].startswith("PX ") and "has no test" in due[0]
+    assert [p[:2] for p in proof_problems([dict(row, ship_in="0.0.1")], now)] == ["PX"]
+    monkeypatch.setitem(globals(), "ROOT", str(tmp_path))
+    (tmp_path / ".claude-plugin").mkdir()
+    for text in (None, "", "{", "[]", "{}", '{"version": null}', '{"version": ""}', '{"version": "0.0.0"}',
+                 '{"version": "x.y.z"}', '{"version": "9"}', '{"version": "0.6"}'):
+        if text is not None:
+            (tmp_path / ".claude-plugin" / "plugin.json").write_text(text)
+        for gate in (test_PROMISES_no_version_ships_while_a_promise_due_in_it_is_not_built,
+                     test_PROMISES_the_version_after_needs_proof_on_a_real_machine):
+            monkeypatch.setitem(globals(), "load", lambda: {"rows": []})
+            monkeypatch.setitem(globals(), "plan", lambda: "")
+            monkeypatch.setitem(globals(), "defined_tests", set)
+            with pytest.raises((OSError, ValueError, KeyError, TypeError, AttributeError)):
+                gate()
 
 
 def test_PROMISES_a_filed_row_names_whose_word_and_when():
