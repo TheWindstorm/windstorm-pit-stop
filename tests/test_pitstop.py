@@ -6525,6 +6525,22 @@ def test_G12_17_undo_leaves_the_home_as_it_was_before_setup(tmp_path):
     assert "kept the folder ~/.claude/pit-stop (setup made it): it holds" in r.stdout and "config.json" in r.stdout
 
 
+# A child's first words (row P67): it opens its own Python's folder only where that folder's real path is the folder
+# its first argument names, or below it. Anywhere else it changes nothing and ends with this code before anything more.
+NOT_THE_FOLDER = 93
+OPENS_ITS_FOLDER = ("import os, sys; made = os.path.realpath(sys.argv.pop(1)); own = os.path.realpath(os.path.dirname("
+                    f"sys.executable)); (own == made or own.startswith(made + os.sep)) or sys.exit({NOT_THE_FOLDER}); "
+                    "os.chmod(own, 0o777); ")
+
+
+def ran_where_made(r):
+    """The answer of a child started with OPENS_ITS_FOLDER. Where it did not open a folder the test is not run here: said
+    so, never passed. Seen 2026-11-25 on a Mac: Apple's framework Python names its own folder, not the stand-in's."""
+    if r.returncode == NOT_THE_FOLDER:
+        pytest.skip("this Python runs from a folder the test did not make")
+    return r
+
+
 # systemctl as systemd 255 was seen to answer (2026-11-24) for a timer that runs: "active", "enabled"
 def made_python(folder=None):
     """The Python program Pit Stop runs, put where the test put it: a stand-in that runs this interpreter under its
@@ -7980,11 +7996,11 @@ def test_G12_18_the_walk_covers_what_decides_what_runs():
         env = {"TMUX_TMPDIR": os.environ["TMUX_TMPDIR"], "HOME": str(home), "CLAUDE_CONFIG_DIR": str(cfg), "PATH": str(bindir)}
         pybin = home / "pybin"                         # P40: the Python program Pit Stop runs; the child opens its folder
         made_python(pybin)
-        r = subprocess.run([str(pybin / "python3"), "-I", "-c", "import os, sys; os.chmod(os.path.dirname(sys.executable), 0o777); "
+        r = subprocess.run([str(pybin / "python3"), "-I", "-c", OPENS_ITS_FOLDER +
                             "sys.path.insert(0, sys.argv[1]); import setup as su; "
                             "su.group_members = lambda gid: set(); print('\\n'.join(su.open_lines(su.open_scan())))",
-                            os.path.join(ROOT, "scripts")], env=env, capture_output=True, text=True, timeout=60)
-        out = r.stdout
+                            str(pybin), os.path.join(ROOT, "scripts")], env=env, capture_output=True, text=True, timeout=60)
+        out = ran_where_made(r).stdout
         assert r.returncode == 0, r.stderr[-600:]
         assert (f"~/.claude/plugins/installed_plugins.json (666) can be written by another account, by its permission bits: "
                 f"it is the plugin list that tells Pit Stop's launcher which code to run. It is not Pit Stop's, so it stays. "
