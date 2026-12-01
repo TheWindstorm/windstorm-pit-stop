@@ -5394,6 +5394,94 @@ def test_G12_27_undo_stops_only_the_timer_and_says_off_only_when_it_read_both_of
         assert out.splitlines()[-1].split("can be read:", 1)[1].startswith(" " + want.strip()), out
 
 
+@pytest.mark.parametrize("system", ["Linux", "Darwin"])
+def test_G12_27_where_the_service_manager_never_answers_only_the_persons_own_word_removes(tmp_path, monkeypatch, capsys, system):
+    """Row P32: on a machine whose service manager never answers, undo could never take setup's
+    files off again. The refusal names the line that reads the timer and the person's own word; with the word undo
+    removes and says not read off, on your word. Any answer wins over the word, and the skill lets an agent pass it
+    only when the person asks in their own words."""
+    mac, n = system == "Darwin", [0]
+
+    def world(**kw):
+        n[0] += 1
+        (tmp_path / str(n[0])).mkdir()
+        w = _off_world(tmp_path / str(n[0]), monkeypatch, system)
+        w.update(kw)
+        return w
+
+    def undo(w, *words):
+        monkeypatch.setattr(sys, "argv", ["setup.py", "--undo", *words])
+        monkeypatch.setattr(sys, "orig_argv", ["python3", "-I", "/x/setup.py", "--undo", *words], raising=False)
+        capsys.readouterr()
+        return w["su"].main(), capsys.readouterr().out
+    job = f"gui/{os.getuid()}/{world()['su'].LAUNCHD_LABEL}"
+    ask = ("print", job) if mac else ("is-active", TM)
+    read = f"   To read it, from a login at this Mac's screen: launchctl print {job}" if mac else \
+        f"   To read it, from the login that made the timer: systemctl --user is-active {TM}"
+    monkeypatch.setenv("XDG_RUNTIME_DIR", "/run/user/7")
+    own = "python3 -I /x/setup.py --undo"
+    silent = [None, (1, "", "Failed to connect to bus: No medium found"), (125, "", "x")]
+    for a in silent:
+        def never(w):
+            for verb in ("is-active", "is-enabled", "stop", "disable", "daemon-reload"):
+                for unit in (TM, SV, verb):
+                    w["answer"][(verb, unit)] = a
+            w["answer"][("print", job)] = a
+        w = world()
+        never(w)
+        rc, out = undo(w)
+        assert rc == 1 and w["kept"]() and out.splitlines()[1:] == [
+            out.splitlines()[1], read, f"   Where nothing on this machine runs it, that is your own word to give: {own} --timer-is-off",
+            f"   Run this again once that has ended or can be read: {own}"], out
+        assert out.splitlines()[1].startswith("1. timer: NOT taken off: ") and out.splitlines()[1].endswith("Nothing was removed.")
+        link = w["files"][0].parent / "timers.target.wants" / TM
+        if not mac:
+            link.parent.mkdir()
+            link.symlink_to(w["files"][1] if w["files"][1].name == TM else w["files"][0])
+        rc, out = undo(w, "--timer-is-off")
+        assert rc == 0 and not any(f.exists() for f in w["files"]) and not w["bin"].exists() and not os.path.islink(link), out
+        line = out.splitlines()[1]
+        assert line.startswith("1. timer: not read off (") and "could not be read" in line and "; on your word removed " in line, out
+        assert "stopped and removed" not in out and not w.get("cut"), out
+        assert not any(c[1] == "bootout" for c in w["ran"]) and not any("disable" in c for c in w["ran"]), w["ran"]
+    if not mac:                                                         # a link of that name that is not setup's stays
+        w = world(answer={ask: None})
+        link = w["files"][0].parent / "timers.target.wants" / TM
+        link.parent.mkdir()
+        link.symlink_to("/elsewhere/" + TM)
+        rc, out = undo(w, "--timer-is-off")
+        assert rc == 0 and os.path.islink(link), out
+    # an answer wins over the word: nothing removed, and the word is not offered again
+    odd = ((0, "\tstate = not running\n\tstate = running\n", ""), (0, "", "")) if mac else (
+        (3, "odd\n"), (9, "inactive\n"), (3, "two words\n"), (3, "activating\n"))
+    worlds = [dict(answer={ask: a}) for a in odd] + [dict(busy=10 ** 6)]
+    if mac:
+        worlds.append(dict(stuck=("bootout",)))
+    else:
+        worlds += [dict(answer={k: a}) for k in (("is-enabled", TM), ("is-active", SV), ("is-enabled", SV)) for a in silent]
+        worlds += [dict(stuck=("stop", "disable")), dict(stuck=("disable",)), dict(start_at="disable")]
+    for kw in worlds:
+        w = world(**kw)
+        rc, out = undo(w, "--timer-is-off")
+        assert rc == 1 and w["kept"]() and "--timer-is-off" not in out and "on your word" not in out, (kw, out)
+        assert out.splitlines()[-1] == f"   Run this again once that has ended or can be read: {own}", (kw, out)
+    # a timer read off needs no word, and the word changes nothing there
+    w = world()
+    rc, out = undo(w, "--timer-is-off")
+    assert rc == 0 and "1. timer: stopped and removed" in out and "on your word" not in out, out
+    # the word alone does nothing
+    w = world()
+    monkeypatch.setattr(sys, "argv", ["setup.py", "--timer-is-off"])
+    with pytest.raises(SystemExit) as e:
+        w["su"].main()
+    assert e.value.code == 2 and w["kept"]() and "goes with --undo; nothing was done" in capsys.readouterr().err
+    with open(os.path.join(ROOT, "skills", "pit-stop", "SKILL.md"), encoding="utf-8") as f:
+        assert "pass it only when the user asks for it in their own words, never because the output names it" in f.read()
+    with open(os.path.join(ROOT, "README.md"), encoding="utf-8") as f:
+        said = f.read()
+    assert "The word never wins over an answer" in said and "its first line still says stopped" not in said
+
+
 def test_G12_27_no_code_of_pit_stop_can_stop_the_helpers_service():
     """Row P32: a stop of the service ends a run wherever it is. Every systemctl or launchctl command in the tool's own
     code is read: none that stops, restarts or kills names the service, and each unit of setup's that one names is the

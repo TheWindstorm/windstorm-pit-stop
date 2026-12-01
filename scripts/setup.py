@@ -6,6 +6,9 @@
   setup.py --fleet [--apply]  also set up fleet mode (tmux): the launcher and
                               a timer that runs the pit stop every few minutes
   setup.py --undo             put back what --apply and --fleet changed (below)
+  setup.py --undo --timer-is-off
+                              the same, where the timer cannot be read at all and
+                              you know that nothing runs it (your own word)
   setup.py --leave-out [NAME] leave one session out of fleet mode's restarts
                               (its name goes on deny_names in restart.json, backed
                               up first); no NAME: the session this runs in
@@ -67,7 +70,9 @@ Nothing here needs sudo. --apply keeps what it found before each change in
 ~/.claude/pit-stop/setup-undo.json.
 
 What --undo does (each step is listed as it goes):
-  1. Stops and removes the timer it installed, and the launcher.
+  1. Stops and removes the timer it installed, and the launcher. Where systemd or
+     launchd gives no answer about it, nothing is removed unless you give your own
+     word that it is off (--timer-is-off); what was read always wins over the word.
   2. Removes the restart.json it wrote, if nobody has changed it since and nothing else still runs
      the helper (then it is kept, named, as the launcher is).
   3. Puts "auto_tune" (and "budget") in config.json back as they were.
@@ -1458,6 +1463,14 @@ NOT_OFF = "1. timer: NOT taken off: "      # G12.27: an undo whose first step st
 UNIT_BOUND = 1200 + 90      # the unit's TimeoutStartSec (install_timer writes it), then systemd's own stop time
 
 
+OFF_WORD = "--timer-is-off"
+
+
+class NoAnswer(str):
+    """What was read where the service manager gave no answer at all: only there does the person's own word
+    (OFF_WORD) count, and only for the timer (added to any other words, it is a plain str)."""
+
+
 def unit_off(unit, run_cmd):
     """G12.27: ("off" | "run" | "not-off" | "unread", what was read) for UNIT, from is-active and is-enabled, each word
     with its exit code (systemd 255, seen). "run": active, or on its way. Off is both: inactive or failed (exit 3; 4
@@ -1467,8 +1480,9 @@ def unit_off(unit, run_cmd):
         r = run_cmd(["systemctl", "--user", verb, unit])
         word = (r.stdout or "").strip() if r else ""
         if not word or len(word.split()) != 1:
-            return "unread", f"{unit} could not be read (systemctl --user {verb} " + (
+            why = f"{unit} could not be read (systemctl --user {verb} " + (
                 f"answered exit {r.returncode})" if r else "gave no answer)")
+            return "unread", why if word or said else NoAnswer(why)
         said.append((word, r.returncode))
     act, en = said
     words = f"{unit} is {act[0]} (exit {act[1]}) and {en[0]} (exit {en[1]})"
@@ -1483,7 +1497,8 @@ def undo_again():
     """This undo's own command line; where no user bus is named and the account's is there, with its folder named."""
     run_dir = f"/run/user/{os.getuid()}"
     return ("" if platform.system() == "Darwin" or os.environ.get("XDG_RUNTIME_DIR") or not os.path.exists(
-        os.path.join(run_dir, "systemd", "private")) else f"XDG_RUNTIME_DIR={run_dir} ") + setup_again()
+        os.path.join(run_dir, "systemd", "private")) else f"XDG_RUNTIME_DIR={run_dir} ") + " ".join(
+            w for w in setup_again().split(" ") if w != OFF_WORD)
 
 
 def wait_out_run(in_run, bound):
@@ -1507,8 +1522,19 @@ def wait_out_run(in_run, bound):
 
 
 def not_off(why):
-    """The lines of an undo that did nothing: what was read, that nothing was removed, and the one step."""
-    return [f"{NOT_OFF}{why}. Nothing was removed.", f"   Run this again once that has ended or can be read: {undo_again()}"]
+    """The lines of an undo that did nothing: what was read, that nothing was removed, and the one step. Where the
+    service manager gave no answer (row P32): the line that reads the timer, and the person's own word."""
+    mac = platform.system() == "Darwin"
+    where = "a login at this Mac's screen" if mac else "the login that made the timer"
+    read = f"launchctl print gui/{os.getuid()}/{LAUNCHD_LABEL}" if mac else f"systemctl --user is-active {TIMER}"
+    word = [f"   To read it, from {where}: {read}",
+            f"   Where nothing on this machine runs it, that is your own word to give: {undo_again()} {OFF_WORD}"]
+    return [f"{NOT_OFF}{why}. Nothing was removed.", *(word if isinstance(why, NoAnswer) else []),
+            f"   Run this again once that has ended or can be read: {undo_again()}"]
+
+
+def on_word(why):
+    return f"not read off ({why}); on your word " if why else "stopped and "
 
 
 def timer_off(run_cmd):
@@ -1566,11 +1592,13 @@ def agent_off(run_cmd):
                 return None
             time.sleep(1)
         return f"{LAUNCHD_LABEL} is not read as off after launchctl bootout (launchctl print {answer[0]})"
-    return None if last[0] == "off" else f"{LAUNCHD_LABEL} could not be read (launchctl print {answer[0]})"
+    said = f"{LAUNCHD_LABEL} could not be read (launchctl print {answer[0]})"
+    return None if last[0] == "off" else said if answer[0] == "answered exit 0" else NoAnswer(said)
 
 
-def undo(ledger=None, run_cmd=None):
-    """Put back what --apply and --fleet changed. Returns the lines to print, one per step."""
+def undo(ledger=None, run_cmd=None, word=False):
+    """Put back what --apply and --fleet changed. Returns the lines to print, one per step. WORD: the person gave
+    OFF_WORD; it counts only where the service manager gave no answer about the timer."""
     ledger = ledger or UNDO
     run_cmd = run_cmd or (lambda c: run(c, 30, env=c_locale()))      # its words are read, so in one language
     ledger_there = os.path.lexists(ledger)
@@ -1585,21 +1613,24 @@ def undo(ledger=None, run_cmd=None):
     units = [f for f in (svc, tmr) if os.path.exists(f)]
     if units and all(ours(f, ledger) for f in units):
         why = timer_off(run_cmd)
-        if why:
+        if why and not (word and isinstance(why, NoAnswer)):
             return out + not_off(why)
+        link = os.path.join(UNIT_DIR, "timers.target.wants", TIMER)      # "enable" made it; "disable" takes it off
+        if why and os.path.islink(link) and os.readlink(link) == tmr:
+            units.append(link)
         for f in units:
             os.remove(f)
         run_cmd(["systemctl", "--user", "daemon-reload"])
-        out.append(f"1. timer: stopped and removed {home(tmr)} and its .service")
+        out.append(f"1. timer: {on_word(why)}removed {home(tmr)} and its .service")
     elif units:
         out.append(f"1. timer: {', '.join(home(f) for f in units)} not written by Pit Stop's setup: left as they are. "
                    f"To switch it off: systemctl --user disable --now pit-stop-restart.timer")
     elif os.path.exists(PLIST) and ours(PLIST, ledger):
         why = agent_off(run_cmd)
-        if why:
+        if why and not (word and isinstance(why, NoAnswer)):
             return out + not_off(why)
         os.remove(PLIST)
-        out.append(f"1. timer: stopped and removed {home(PLIST)}")
+        out.append(f"1. timer: {on_word(why)}removed {home(PLIST)}")
     elif os.path.exists(PLIST):
         out.append(f"1. timer: {home(PLIST)} not written by Pit Stop's setup: left as it is. "
                    f"To switch it off: launchctl bootout gui/{os.getuid()} {shlex.quote(PLIST)}")
@@ -1995,6 +2026,7 @@ def main():
     ap.add_argument("--apply", action="store_true")
     ap.add_argument("--fleet", action="store_true")
     ap.add_argument("--undo", action="store_true")
+    ap.add_argument(OFF_WORD, action="store_true", help="with --undo: your own word that nothing runs the timer")
     ap.add_argument("--no-auto-tune", action="store_true")
     ap.add_argument("--no-tune-now", action="store_true")
     ap.add_argument("--no-self-update", action="store_true")
@@ -2014,8 +2046,10 @@ def main():
         code, lines = leave((a.leave_out if a.leave_out is not None else a.leave_in).strip(), a.leave_out is not None)
         print("\n".join(lines))
         return code
+    if a.timer_is_off and not a.undo:
+        ap.error(f"{OFF_WORD} goes with --undo; nothing was done")
     if a.undo:
-        said = undo()
+        said = undo(word=a.timer_is_off)
         for line in said:
             print(line)
         return 1 if any(x.startswith(NOT_OFF) for x in said) else 0
