@@ -66,7 +66,8 @@ seconds (6 h). A session that did not restart when asked is not typed into
 again and again: where its screen shows "Unknown command: /restart" there is
 no second try while the same process runs, and where nothing confirmed the
 restart there is one. Its agent is not asked again to stop its jobs, and the
-needs-you list names it at once. A session that stopped its jobs for a restart the helper then
+needs-you list names it at once. A refusal ("Can't restart") can pass, so it
+is tried again after restart_cooldown, at most four refusals in a row. A session that stopped its jobs for a restart the helper then
 could not do is told, after consent_timeout (30 min), to start them again.
 
 RELOAD (reload_plugins: true; off by default). A session loads a plugin's
@@ -905,6 +906,7 @@ def confirm_restart(s, newest, wait=150, target=None):
 
 
 NO_RESTART_STEP = "end it and start it again yourself"     # G4.64: the one step
+REFUSALS = 4
 TRY_WAIT = 200          # seconds a try can be in flight (6 + confirm_restart's 150, and a margin)
 
 
@@ -934,8 +936,9 @@ def restart_tries(sid, pid):
     try:
         with open(tries_file(sid), encoding="utf-8") as f:
             r = json.load(f)
-        if not (isinstance(r["proc"], list) and r["tries"] and all(isinstance(t, (int, float)) for t in r["tries"])
-                and r["answer"] in ("pending", "unknown", "unconfirmed")):
+        times = r["tries"] + r["refused"]
+        if not (isinstance(r["proc"], list) and times and all(isinstance(t, (int, float)) for t in times)
+                and r["answer"] in ("pending", "unknown", "unconfirmed", "refused") and isinstance(r["said"], str)):
             return "unread", "ValueError"
     except FileNotFoundError:
         return "none", None
@@ -963,25 +966,33 @@ def keep_tries(sid, rec):
 
 
 def no_more_tries(rec):
-    """Unknown command: one try. Not confirmed, or cut off in the middle: two."""
-    return rec["answer"] == "unknown" or len(rec["tries"]) >= 2
+    """Unknown command: one try. Not confirmed, or cut off in the middle: two. Refused: four in a row."""
+    return rec["answer"] == "unknown" or len(rec["tries"]) >= 2 or len(rec["refused"]) >= REFUSALS
 
 
 def tries_said(kind, rec):
     """What was done and what was read, in one phrase (log and needs-you), never why Claude Code answered so."""
     if kind == "unread":
         return f"what the helper tried on it before could not be read ({rec}); nothing is typed"
-    n, at = len(rec["tries"]), ", ".join(time.strftime("%a %H:%M", time.localtime(t)) for t in rec["tries"])
+    times = sorted(rec["tries"] + rec["refused"])
+    n, at = len(times), ", ".join(time.strftime("%a %H:%M", time.localtime(t)) for t in times)
     return (f"/restart was typed {n} time{'' if n == 1 else 's'} ({at}); the session did not restart"
-            + ('; its screen showed "Unknown command: /restart"' if rec["answer"] == "unknown" else "")
+            + (f'; its screen showed "{rec["said"]}"' if rec["said"] else "")
             + ("; it is not typed again while this process runs" if no_more_tries(rec)
-               else "; it is typed once more, not before "
-                    + time.strftime("%a %H:%M", time.localtime(rec["tries"][-1] + CFG["restart_cooldown"]))))
+               else "; it is typed again, not before "
+                    + time.strftime("%a %H:%M", time.localtime(times[-1] + CFG["restart_cooldown"]))))
 
 
 def unknown_rows(rows):
     """How many rows of the screen are Claude Code's answer "Unknown command: /restart" and nothing else. Pure."""
     return sum(1 for r in rows if re.fullmatch(r"[^A-Za-z/]*Unknown command: /restart\s*", ANSI.sub("", r)))
+
+
+def refused_rows(rows):
+    """The rows of the screen that are Claude Code's refusal of /restart, its first sentence each (a later one can
+    name a folder). Pure."""
+    found = (re.match(r"[^A-Za-z/]*(Can['\u2019]t restart[^.]*\.?)", ANSI.sub("", r)) for r in rows)
+    return ["".join(c for c in m.group(1).strip() if c.isprintable())[:120] for m in found if m]
 
 
 def trust_wait(name, key, target, cwd, now, head):
@@ -1335,7 +1346,7 @@ def handle(s, newest, target, now, counts):
                     os.remove(askf)                        # no further ask to stop its jobs
                 except OSError:
                     pass
-        elif tried == "held" and not blocked and now - rec["tries"][-1] < CFG["restart_cooldown"]:
+        elif tried == "held" and not blocked and now - max(rec["tries"] + rec["refused"]) < CFG["restart_cooldown"]:
             blocked = tries_said(tried, rec)               # a run cut off before it wrote its own stamp
     ctx, idle = ctx_and_idle(s)
     if s.get("statusUpdatedAt") and idle >= 0:
@@ -1406,11 +1417,13 @@ def handle(s, newest, target, now, counts):
     # G4.64: the try is written down before it is typed, so a run cut off in its wait is a try too
     prior = rec if tried == "held" else None
     me = process_id(s.get("pid"))
-    this = {"proc": me, "tries": (prior["tries"] if prior else []) + [now], "answer": "pending"}
+    had = prior or {"tries": [], "refused": []}
+    this = {"proc": me, "tries": had["tries"] + [now], "refused": had["refused"], "answer": "pending", "said": ""}
     if me is None or not keep_tries(sid, this):
         log(f"{name}: skip: the try could not be written down first; /restart not typed")
         return
-    seen, sent = unknown_rows(screen(target)), False
+    was, sent = screen(target), False
+    seen, denied = unknown_rows(was), len(refused_rows(was))
     try:
         sent, how = type_line(target, "/restart")
     finally:
@@ -1422,9 +1435,11 @@ def handle(s, newest, target, now, counts):
     counts["restart"] += 1
     stamp(lastf, now)  # tried: whatever happens next, leave it alone for restart_cooldown
     time.sleep(6)
-    if any("Can't restart" in r for r in screen(target)):
-        keep_tries(sid, prior)
-        log(f"{name}: /restart refused by Claude Code (see its pane); next try after {CFG['restart_cooldown']}s")
+    refusal = refused_rows(screen(target))
+    if len(refusal) > denied:                      # it can pass, so it is no try of the two: four in a row
+        this.update(tries=had["tries"], refused=had["refused"] + [now], answer="refused", said=refusal[-1])
+        keep_tries(sid, this)
+        log(f"{name}: /restart refused by Claude Code (see its pane): {tries_said('held', this)}; {NO_RESTART_STEP}")
         notify(f"pit-stop: {name} refused /restart; see its pane")
         return
     got = unknown_rows(screen(target)) <= seen and confirm_restart(s, newest, target=target)
@@ -1433,7 +1448,9 @@ def handle(s, newest, target, now, counts):
         trust_wait(name, key, target, s.get("cwd"), now, f"{name}: restarted, and")
         return
     if got is not True:
-        this["answer"] = "unknown" if unknown_rows(screen(target)) > seen else "unconfirmed"
+        this.update(answer="unconfirmed", refused=[])
+        if unknown_rows(screen(target)) > seen:
+            this.update(answer="unknown", said="Unknown command: /restart")
         keep_tries(sid, this)
         if this["answer"] == "unknown":
             log(f"{name}: NOT RESTARTED: {tries_said('held', this)}; {NO_RESTART_STEP}")

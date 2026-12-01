@@ -1584,7 +1584,7 @@ def test_G4_64_a_session_that_did_not_restart_is_not_typed_into_again_and_again(
     handle(rab, now)
     handle(rab, now + 60)
     assert typed == ["/restart"] and json.load(open(rab.tries_file(sid)))["answer"] == "unconfirmed"
-    assert "it is typed once more, not before " in capsys.readouterr().out
+    assert "it is typed again, not before " in capsys.readouterr().out
     os.remove(os.path.join(rab.BASE, "state", rab.lane_key("Lane One", sid) + ".last"))     # a run cut off before it
     handle(rab, now + 60)
     assert typed == ["/restart"]
@@ -1625,8 +1625,10 @@ def test_G4_64_a_session_that_did_not_restart_is_not_typed_into_again_and_again(
     assert typed == ["/restart"] and not os.path.exists(rab.tries_file(sid))
 
     # (5) an unreadable record, an unreadable process, a record that cannot be written: nothing is typed
-    for bad in ("{", "[]", "{}", json.dumps({"proc": [1], "tries": [], "answer": "unknown"}),
-                json.dumps({"proc": [1], "tries": [1], "answer": "x"}), None):
+    for bad in ("{", "[]", "{}", json.dumps({"proc": [1], "tries": [], "refused": [], "answer": "unknown", "said": ""}),
+                json.dumps({"proc": [1], "tries": [1], "refused": [], "answer": "x", "said": ""}),
+                json.dumps({"proc": [1], "tries": [1], "refused": [], "answer": "unknown", "said": 1}),
+                json.dumps({"proc": [1], "tries": [1], "answer": "unknown", "said": ""}), None):
         rab, typed = world("bad" + str(hash(bad)), False, [])
         if bad is None:
             os.makedirs(rab.tries_file(sid))
@@ -1637,7 +1639,7 @@ def test_G4_64_a_session_that_did_not_restart_is_not_typed_into_again_and_again(
             handle(rab, now, st)
         assert typed == [] and no_ask(rab) and "could not be read" in capsys.readouterr().out, bad
     rab, typed = world("noproc-held", False, [])
-    open(rab.tries_file(sid), "w").write(json.dumps({"proc": [1], "tries": [1], "answer": "unknown"}))
+    open(rab.tries_file(sid), "w").write(json.dumps({"proc": [1], "tries": [1], "refused": [], "answer": "unknown", "said": ""}))
     with monkeypatch.context() as m:
         m.setattr(rab, "process_id", lambda pid: None)
         assert rab.restart_tries(sid, 1) == ("unread", "its process")
@@ -1651,8 +1653,44 @@ def test_G4_64_a_session_that_did_not_restart_is_not_typed_into_again_and_again(
         handle(rab, now)
     assert typed == [] and "could not be written down first" in capsys.readouterr().out
 
+    # (5b) refused: it can pass, so it is tried again after the cooldown, four times in a row and then no more; an old
+    # refusal on the screen is not this one; the quote ends at the first sentence
+    no = "\u25cf Can't restart this session here. Its folder, /work/mine, can't be found."
+    rab, typed = world("refusals", False, [])
+    inner = rab.screen
+    monkeypatch.setattr(rab, "screen", lambda t, escapes=False: inner(t) + [no] * len(typed))
+    lastf = os.path.join(rab.BASE, "state", key + ".last")
+    for k in range(9):
+        handle(rab, now + k * (cool + 60))
+        if os.path.exists(lastf):
+            os.remove(lastf)                         # the record alone holds the cooldown
+        handle(rab, now + k * (cool + 60) + 30)
+        if k == 2:
+            when = time.strftime("%a %H:%M", time.localtime(now + k * (cool + 60) + cool))
+            assert f"it is typed again, not before {when}" in capsys.readouterr().out
+    rec, out = json.load(open(rab.tries_file(sid))), capsys.readouterr().out
+    assert typed == ["/restart"] * 4 and rec["tries"] == [] and len(rec["refused"]) == 4 and no_ask(rab)
+    assert "its screen showed \"Can't restart this session here.\"" in out and "/work/mine" not in out + json.dumps(rec)
+    assert "/restart was typed 4 times (" in out and "not typed again while this process runs" in out
+    rab, typed = world("mixed", False, [])                                   # in a row: another answer ends the row
+    inner2, more = rab.screen, []
+    monkeypatch.setattr(rab, "screen", lambda t, escapes=False: inner2(t) + more)
+    monkeypatch.setattr(rab, "type_line", lambda t, x: (typed.append(x), more.append(no) if len(typed) != 3 else None,
+                                                       (True, ""))[2])
+    for k in range(12):
+        handle(rab, now + k * (cool + 60))
+    rec = json.load(open(rab.tries_file(sid)))
+    assert len(typed) == 7 and len(rec["tries"]) == 1 and len(rec["refused"]) == 4
+    for n, rows_before in (("stale", [no]), ("quoted", ["it told me Can't restart this session. yes"])):
+        rab, typed = world(n, False, [])
+        inner3 = rab.screen
+        monkeypatch.setattr(rab, "screen", lambda t, escapes=False, b=rows_before, f=inner3: b + f(t))
+        handle(rab, now)
+        assert json.load(open(rab.tries_file(sid)))["answer"] == "unconfirmed", n
+    assert rab.refused_rows(["  \u23bf  Can\u2019t restart\x07 while it runs", "say Can't restart"]) == ["Can\u2019t restart while it runs"]
+
     # (6) not sent, refused, or at the folder-trust question: no try is counted; killed in its wait: one is
-    for name, change, left in (("unsent", "type", None), ("refused", "refused", None), ("trust", "trust", None),
+    for name, change, left in (("unsent", "type", None), ("refused", "refused", "refused"), ("trust", "trust", None),
                                ("killed", "killed", "pending")):
         rab, typed = world(name, "trust" if change == "trust" else False,
                            ["Can't restart while background work runs"] if change == "refused" else [])
@@ -1680,12 +1718,14 @@ def test_G4_64_a_session_that_did_not_restart_is_not_typed_into_again_and_again(
 
     # (8) the needs-you list: at once, under its own heading, never the old reason
     (tmp_path / "ny").mkdir()
-    pc, rab, ny = _needs(tmp_path / "ny", monkeypatch, {"allow_names": ["A", "B", "C", "D"]})
+    pc, rab, ny = _needs(tmp_path / "ny", monkeypatch, {"allow_names": ["A", "B", "C", "D", "E"]})
     me = rab.process_id(os.getpid())
     rows = []
-    for n, r in (("A", {"proc": me, "tries": [now - 4000], "answer": "unknown"}), ("B", "{"),
-                 ("C", {"proc": me, "tries": [now - 30000, now - 5000], "answer": "unconfirmed"}),
-                 ("D", {"proc": me, "tries": [now - 20], "answer": "pending"})):
+    for n, r in (("A", {"proc": me, "tries": [now - 4000], "refused": [], "answer": "unknown",
+                        "said": "Unknown command: /restart"}), ("B", "{"),
+                 ("C", {"proc": me, "tries": [now - 30000, now - 5000], "refused": [], "answer": "unconfirmed", "said": ""}),
+                 ("D", {"proc": me, "tries": [now - 20], "refused": [], "answer": "pending", "said": ""}),
+                 ("E", {"proc": me, "tries": [], "refused": [now - 60], "answer": "refused", "said": "Can't restart X."})):
         s = _s(n, version="2.1.319", now=now)
         s["pid"], s["sessionId"] = os.getpid(), n * 8
         rows.append(s)
@@ -1696,14 +1736,15 @@ def test_G4_64_a_session_that_did_not_restart_is_not_typed_into_again_and_again(
     monkeypatch.setattr(ny, "behind_since", lambda ver: now - 9 * 86400)
     d = ny.collect(rows, "2.1.322", now)
     text = ny.render(d, now)
-    assert [n for n, _, _ in d["norestart"]] == ["A", "B", "C"] and d["reasons"][ny.NO_RESTART] == 3
+    assert [n for n, _, _ in d["norestart"]] == ["A", "B", "C", "E"] and d["reasons"][ny.NO_RESTART] == 4
     assert "Asked to restart and did not (end it and start it again yourself):" in text
     assert text.count("never quiet long enough") == 0 and "Nothing needs you" not in text
-    line = {n: next(x for x in text.splitlines() if x.startswith(f"- {n} (")) for n in "ABCD"}
+    line = {n: next(x for x in text.splitlines() if x.startswith(f"- {n} (")) for n in "ABCDE"}
+    assert "its screen showed \"Can't restart X.\"; it is typed again, not before " in line["E"]
     assert 'typed 1 time (' in line["A"] and 'its screen showed "Unknown command: /restart"' in line["A"]
     assert "could not be read (JSONDecodeError)" in line["B"] and "typed 2 times (" in line["C"] and "screen" not in line["C"]
     assert "the helper is restarting it right now" in line["D"]
-    assert "3 did not restart when asked" in ny.headline(d)
+    assert "4 did not restart when asked" in ny.headline(d)
     assert "Nothing needs you" not in ny.render(ny.collect(rows[:1], "2.1.322", now), now)
     for word in ("plan", "sign", "log in", "account"):         # never why Claude Code answered so
         assert word not in line["A"].lower() + line["C"].lower()
@@ -8581,6 +8622,20 @@ def test_G14_2_agent_install_file_says_when_it_cannot_help():
     at = s.index(say)
     assert s.index("claude --version") < at < s.index("claude plugin marketplace add")
     assert "**stop here** and say exactly this" in s[:at].split("\n\n")[-1]
+
+
+def test_G14_4_an_agent_of_another_kind_is_told_so_first():
+    """An agent its person reaches through a gateway or a chat app stops before any command, also where it has Claude
+    Code on its computer: one exact sentence, in the install file's step 0 and in the README's Install section."""
+    say = ("Windstorm Pit Stop is built for Claude Code and has not been tried in an agent that its person reaches through "
+           "OpenClaw, Hermes or another chat gateway. Nothing was installed and nothing was changed.")
+    s = agent_file()
+    assert s.count(f"\n> {say}\n") == 1
+    first = s[s.index("## 0. "):s.index(say)]
+    assert "**stop here**" in first and "say exactly" in first and "```" not in s[:s.index(say)]
+    with open(os.path.join(ROOT, "README.md"), encoding="utf-8") as f:
+        install = re.search(r"^## Install\n(.*?)(?=^## )", f.read(), re.M | re.S).group(1)
+    assert install.count(say) == 1 and "```" not in install[:install.index(say)] and "stop here" in install
 
 
 def test_G14_3_readme_links_the_agent_install_file():

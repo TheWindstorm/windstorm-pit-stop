@@ -201,7 +201,7 @@ def collect(sessions, newest, now, panes=None, machine=None, machine_behind_s=No
                 code = "this machine cannot /restart"
             elif panes and not panes.get(rab.pid_tty(s.get("pid")) or "") and not (herdr or {}).get(s.get("sessionId") or ""):
                 why, code = "it is not in a tmux pane or a Herdr pane the helper can type into", "no pane the helper reaches"
-            elif tried == "held" and rec["answer"] == "pending" and now - rec["tries"][-1] < rab.TRY_WAIT:
+            elif tried == "held" and rec["answer"] == "pending" and now - max(rec["tries"] + rec["refused"]) < rab.TRY_WAIT:
                 why, code = "the helper is restarting it right now", "a restart is being tried"
             elif tried != "none":        # G4.64 (said at once, in its own list)
                 why, code = rab.tries_said(tried, rec), NO_RESTART
