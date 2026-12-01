@@ -695,7 +695,7 @@ def allowed(name, cwd, cfg):
         return False
     if name in cfg["deny_names"] or any(fnmatch.fnmatchcase(name, g) for g in cfg["deny_name_globs"]):
         return False
-    return not any(cwd.startswith(os.path.expanduser(p)) for p in cfg["deny_paths"])
+    return not pc.held_path(cwd, cfg["deny_paths"])
 
 
 def lane_key(name, session_id):

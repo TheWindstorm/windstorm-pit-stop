@@ -306,6 +306,40 @@ def tune_wanted(folder, cfg=None):
     return not dirs or _norm_dir(folder) in dirs
 
 
+def held_path(folder, entries):
+    """True when FOLDER starts with one of ENTRIES (restart.json's deny_paths), each side as written or by its real
+    path, so a folder reached through a link is held too (G4.15). What is compared as text stays a bare prefix."""
+    def real(p):
+        try:   # a trailing slash is kept: it is part of what the entry holds
+            return os.path.realpath(p) + (os.sep if p.endswith(os.sep) and os.path.realpath(p) != os.sep else "")
+        except (OSError, ValueError):
+            return p
+    forms = {folder} | ({real(folder)} if os.path.isabs(folder) else set())
+    for e in entries:
+        e = os.path.expanduser(e)
+        starts = {e} | ({real(e)} if os.path.isabs(e) else set())
+        if any(f.startswith(x) for f in forms for x in starts):
+            return True
+    return False
+
+
+def held_paths():
+    """(entries, None): restart.json's deny_paths, [] when there is no restart.json. (None, why) when it is there and
+    could not be read, or deny_paths is not a list of strings: a hold that cannot be read is no reason to write."""
+    f = os.path.join(STATE_DIR, "restart.json")
+    if not os.path.lexists(f):
+        return [], None
+    try:
+        with open(f, encoding="utf-8") as h:
+            d = json.load(h)
+    except (OSError, ValueError) as e:
+        return None, type(e).__name__
+    lst = d.get("deny_paths", []) if isinstance(d, dict) else None
+    if not isinstance(lst, list) or not all(isinstance(x, str) for x in lst):
+        return None, "not one JSON object whose deny_paths is a list of paths"
+    return lst, None
+
+
 def tune_stamp(folder):
     return os.path.join(STATE_DIR, "tuned", project_key(folder))
 

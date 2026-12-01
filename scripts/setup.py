@@ -1487,7 +1487,7 @@ def undo_again():
 
 
 def wait_out_run(in_run, bound):
-    """Rule 30 (ii): waits, a line a minute, while IN_RUN() is True, up to BOUND seconds; removes nothing. The first
+    """Waits, a line a minute, while IN_RUN() is True, up to BOUND seconds; removes nothing. The first
     line says the longest it can take. "ended", or the words for why not."""
     waited = 0
     try:
@@ -1572,7 +1572,7 @@ def agent_off(run_cmd):
 def undo(ledger=None, run_cmd=None):
     """Put back what --apply and --fleet changed. Returns the lines to print, one per step."""
     ledger = ledger or UNDO
-    run_cmd = run_cmd or (lambda c: run(c, 30, env=c_locale()))      # its words are read (rule 30, ONE LANGUAGE)
+    run_cmd = run_cmd or (lambda c: run(c, 30, env=c_locale()))      # its words are read, so in one language
     ledger_there = os.path.lexists(ledger)
     rec = pc.read_json(ledger, {}) if ledger_there else {}
     rec = rec if isinstance(rec, dict) else {}
@@ -2082,12 +2082,17 @@ def main():
         print("2. Tune now: skipped (--no-tune-now)")
     else:
         # G2.31 (row P57): the folders daily tuning leaves out are left out here too
-        tcfg = pc.config()
-        out_ = [d for d in folders if not pc.tune_wanted(d, tcfg)]
+        # G2.29 (row P38): a folder under a held path too; with the held folders not known, none is written
+        tcfg, (held, why) = pc.config(), pc.held_paths()
+        out_ = {d: "not in config.json's tune_folders list" for d in folders if not pc.tune_wanted(d, tcfg)}
+        for d in folders:
+            if why or pc.held_path(d, held):
+                out_[d] = (f"restart.json could not be read ({why}), so the held folders are not known" if why else
+                           "held (deny_paths in restart.json)")
         folders = [d for d in folders if d not in out_]
         print(f"2. Tune now: {len(folders)} folder(s)")
-        for d in out_:
-            print(foreign(f"   {d.replace(pc.HOME, '~')}: left out: not in config.json's tune_folders list; nothing written"))
+        for d, said in sorted(out_.items()):
+            print(foreign(f"   {d.replace(pc.HOME, '~')}: left out: {said}; nothing written"))
         for d in folders:
             if not os.path.isdir(d):
                 continue

@@ -90,6 +90,13 @@ def main():
         os.makedirs(os.path.dirname(stamp), exist_ok=True)
         with open(stamp, "w") as f:
             f.write(str(int(now)))
+    if not a.force and not a.dry:   # G2.29: the daily tune leaves out every folder under a held path (deny_paths)
+        held, why = pc.held_paths()
+        if why or pc.held_path(project, held):
+            said = f"restart.json could not be read ({why}), so the held folders are not known" if why else \
+                "held (deny_paths in restart.json)"
+            pc.append_log(LOG, f"{project}: left out: {said}; nothing was written")
+            return 0
     try:
         os.nice(19)
     except Exception:

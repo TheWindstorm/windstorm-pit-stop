@@ -3142,6 +3142,85 @@ def test_G2_21_the_stop_hook_starts_the_daily_tune_and_autotune_honours_the_list
     assert stamp.exists()                                                                        # the tune ran, in the background
 
 
+def test_G4_15_a_held_folder_is_held_however_its_path_is_written(tmp_path, monkeypatch):
+    """A folder on deny_paths is held when the session's folder or the entry goes through a link; every folder held
+    by its own path stays held, and what begins the same way is held as text, as before. The same for the needs-you
+    list's reading of it."""
+    rab = _rab(tmp_path, monkeypatch)
+    import needs_you as ny
+    real, other, links = tmp_path / "held", tmp_path / "other", tmp_path / "links"
+    for d in (real / "sub", other, links):
+        d.mkdir(parents=True)
+    (links / "way").symlink_to(real)
+    (links / "elsewhere").symlink_to(other)
+    (real / "out").symlink_to(other)
+    R, W = str(real), str(links / "way")
+    cases = [(R, R), (R + "/sub", R), (R + "/sub", R + "/"), (R + "/out", R),   # held today: still held
+             (W, R), (W + "/sub", R),                                  # the session's folder is the link
+             (R, W), (R + "/sub", W), (R + "/sub", W + "/"),           # the entry is the link
+             (W, W), (R + "-more", R), (W + "-more", W), (R + "-more", W)]   # what begins the same way is held as text
+    for folder, entry in cases:
+        cfg = dict(rab.CFG, deny_paths=[entry])
+        assert not rab.allowed("A", folder, cfg), (folder, entry)
+        row = [{"name": "A", "cwd": folder, "startedAt": 0}]
+        assert ny.off_allow_list(row, {"allow_names": ["B"], "deny_paths": [entry]}, lambda s: True) == []
+    for folder, entry in [(str(other), R), (str(links / "elsewhere"), R), (R + "/../other", R + "/sub"), (str(other), W),
+                          ("/work", R), ("", R), (R, "held"), (str(tmp_path / "he"), R), (R + "-more", W + "/")]:
+        assert rab.allowed("A", folder, dict(rab.CFG, deny_paths=[entry])), (folder, entry)
+    monkeypatch.chdir(real)
+    assert rab.allowed("A", "", dict(rab.CFG, deny_paths=[R]))         # no folder is not this process's folder
+    monkeypatch.chdir(tmp_path)
+    assert rab.allowed("A", R, dict(rab.CFG, deny_paths=["held"]))     # an entry that is no full path stays text
+    monkeypatch.setenv("HOME", str(links))
+    assert not rab.allowed("A", R, dict(rab.CFG, deny_paths=["~/way"]))
+
+
+def test_G2_29_a_folder_can_be_left_out_of_daily_tuning(tmp_path, monkeypatch):
+    """Daily tuning and setup's first fit leave out every folder under a held path (deny_paths), also through a link,
+    and autotune.log names it with the reason; a restart.json that is there and cannot be read leaves every folder
+    out. A --force run is the person's own word. Without a restart.json, and for a folder not held, it goes on."""
+    import pitstop_common as pc
+    state = tmp_path / "cfg" / "pit-stop"
+    held, free = tmp_path / "held" / "proj", tmp_path / "free"
+    for d in (state, held, free):
+        d.mkdir(parents=True)
+    (tmp_path / "way").symlink_to(tmp_path / "held")
+    log, rj = state / "autotune.log", state / "restart.json"
+    (state / "config.json").write_text(json.dumps({"auto_tune": True}))
+    env = dict(os.environ, CLAUDE_CONFIG_DIR=str(tmp_path / "cfg"), HOME=str(tmp_path / "home"))
+
+    def run(d, *more):
+        for f in (log, state / "tuned" / pc.project_key(str(d))):
+            if f.exists():
+                f.unlink()
+        r = subprocess.run([sys.executable, "-I", os.path.join(ROOT, "scripts", "autotune.py"), "--project", str(d)] + list(more),
+                           capture_output=True, text=True, env=env)
+        assert r.returncode == 0, r.stderr
+        return log.read_text() if log.exists() else r.stdout
+
+    assert "nothing to tune" in run(held)                                        # no restart.json: no hold
+    H = str(tmp_path / "held")
+    for path, why in [(H, "held (deny_paths"), (str(tmp_path / "way"), "held (deny_paths")]:
+        rj.write_text(json.dumps({"deny_paths": [path]}))
+        said = run(held)
+        assert f"{held}: left out: {why}" in said and "nothing to tune" not in said, said
+    rj.write_text(json.dumps({"deny_paths": [H]}))
+    assert "nothing to tune" in run(free)
+    assert "left out" not in run(held, "--force") and "left out" not in run(held, "--dry")
+    for bad in ("", "[1]", "{", json.dumps({"deny_paths": H}), json.dumps({"deny_paths": [7]})):
+        rj.write_text(bad)
+        assert "left out: restart.json could not be read" in run(free), bad
+    rj.unlink()
+    assert "nothing to tune" in run(free)
+    # setup's first fit leaves out the same folders, and says which
+    monkeypatch.setattr(pc, "STATE_DIR", str(state))
+    rj.write_text(json.dumps({"deny_paths": [H]}))
+    out = subprocess.run([sys.executable, "-I", os.path.join(ROOT, "scripts", "setup.py")], cwd=str(held),
+                         capture_output=True, text=True, env=env).stdout
+    assert "left out: held (deny_paths in restart.json); nothing written" in out, out
+    assert str(held) in out and "2. Tune now: 0 folder(s)" in out, out
+
+
 def test_G7_4_update_plugins_never_runs_past_its_time_budget(tmp_path, monkeypatch):
     rab = _rab(tmp_path, monkeypatch, installed=False)
     import pitstop_common as pc

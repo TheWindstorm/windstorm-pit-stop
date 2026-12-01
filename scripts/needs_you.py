@@ -74,7 +74,7 @@ def off_allow_list(sessions, cfg, reached, now=None):
         name, cwd, t = s.get("name"), s.get("cwd") or "", s.get("startedAt")
         if not name or name in lst or name in (cfg.get("deny_names") or []) \
                 or any(fnmatch.fnmatchcase(name, g) for g in cfg.get("deny_name_globs") or []) \
-                or any(cwd.startswith(os.path.expanduser(p)) for p in cfg.get("deny_paths") or []) or not reached(s):
+                or pc.held_path(cwd, cfg.get("deny_paths") or []) or not reached(s):
             continue
         if now is None or (isinstance(t, (int, float)) and now - t / 1000 >= STUCK_AFTER):
             out.add(name)
