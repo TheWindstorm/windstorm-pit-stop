@@ -61,6 +61,32 @@ def tag_commit(url, tag):
     return refs.get(f"refs/tags/{tag}^{{}}") or refs.get(f"refs/tags/{tag}")
 
 
+NOT_READ = "this tree's commit could not be read"
+
+
+def tree_commit(root):
+    """The commit of the git checkout whose top folder is ROOT, or None when git cannot say (no git checkout there, or
+    ROOT is only a folder inside another repository)."""
+    out = subprocess.run(["git", "-C", root, "rev-parse", "--show-toplevel", "HEAD"], capture_output=True, text=True)
+    lines = out.stdout.splitlines()
+    if out.returncode != 0 or len(lines) != 2 or os.path.realpath(lines[0]) != os.path.realpath(root):
+        return None
+    return lines[1]
+
+
+def pin_is_asked(tag_sha):
+    """G7.12: the pin is asked of every tree that comes after the tagged commit, never of the tagged commit itself (a
+    tagged tree cannot hold its own pin). Which commit the tree is comes from git, TAG_SHA from the remote. A commit
+    that could not be read is a third answer: not run here outside CI, a failure in CI."""
+    if tag_sha is None:
+        return False
+    head = tree_commit(ROOT)
+    if head is None:
+        assert not _gate.in_ci(os.environ), NOT_READ
+        pytest.skip("this tree's commit could not be read")
+    return head != tag_sha
+
+
 def entry_form_problems(entries):
     """G7.6: every entry but Pit Stop's own (G7.7) is an https url with a tag ref and a 40-hex sha."""
     out = []
@@ -115,7 +141,9 @@ def test_G7_6_every_catalog_entry_installs_over_https_with_no_key():
 def test_G7_7_pit_stops_catalog_entry_pins_a_release_tag():
     need_github()
     v = version()
-    assert own_entry_problems(catalog(), v, tag_commit(OWN_URL, f"v{v}")) == []
+    tag_sha = tag_commit(OWN_URL, f"v{v}")
+    if pin_is_asked(tag_sha):
+        assert own_entry_problems(catalog(), v, tag_sha) == []
     pinned = {"name": OWN, "source": {"source": "url", "url": OWN_URL, "ref": "v9.9.9", "sha": "b" * 40}}
     assert own_entry_problems([{"name": OWN, "source": "./"}], "9.9.9", None) == []        # before the tag
     assert len(own_entry_problems([{"name": OWN, "source": "./"}], "9.9.9", "b" * 40)) == 1  # a tag waits for its pin
@@ -145,7 +173,7 @@ def test_G7_10_one_version_in_every_place_and_new_code_gets_a_new_one(tmp_path):
         s = e.get("source")
         if isinstance(s, dict) and s.get("source") == "url":
             assert tag_commit(s["url"], s["ref"]) == s["sha"], f"{e['name']}: {s['ref']} is not commit {s['sha'][:8]}"
-            if e["name"] == OWN and tag_commit(OWN_URL, f"v{v}") is not None:
+            if e["name"] == OWN and pin_is_asked(tag_commit(OWN_URL, f"v{v}")):
                 assert s["ref"] == f"v{v}", "once its tag exists, Pit Stop's pinned entry names plugin.json's version"
     assert changelog_release("## Plan 1.1 (x)\n## Unreleased\n## 0.6.1 (2026-11-20)\n") == "0.6.1"
     # release_check.py on a planted repository: new code under the tag's version is refused, a new version passes
@@ -161,6 +189,81 @@ def test_G7_10_one_version_in_every_place_and_new_code_gets_a_new_one(tmp_path):
     out = subprocess.run([sys.executable, "-I", os.path.join(ROOT, "scripts", "release_check.py"), str(r)],
                          capture_output=True, text=True)
     assert out.returncode == 0 and out.stdout.startswith("release check: OK"), out.stdout
+
+
+def run_result(fn, *args):
+    """'passed', 'failed' or 'not run here' for a test function called here, as pytest would end it."""
+    try:
+        fn(*args)
+        return "passed"
+    except pytest.skip.Exception:
+        return "not run here"
+    except AssertionError:
+        return "failed"
+
+
+@pytest.mark.parametrize("case", ["before its tag", "the tagged commit itself",
+                                  "one commit after it without the pin",
+                                  "one commit after it with the pin", "a tree whose commit cannot be read",
+                                  "a tree whose commit cannot be read, in CI",
+                                  "a folder inside another repository"])
+def test_G7_12_a_released_trees_own_suite_is_never_red_by_design(tmp_path, monkeypatch, case):
+    """G7.12: the two tests that ask for the pin (G7.7, G7.10), run whole on a planted tree whose remote (a made one)
+    holds the tag v9.9.9 on one commit. They pass before the tag and on the tagged commit itself, fail one commit
+    later while the catalog entry still names the old release, pass once it pins the tag, and for a tree whose
+    commit git cannot read they are not run here outside CI and fail in CI."""
+    root, remote = tmp_path / "tree", tmp_path / "remote.git"
+    subprocess.run(["git", "init", "-q", "--bare", str(remote)], check=True)
+    for d in (".claude-plugin", "scripts"):
+        (root / d).mkdir(parents=True)
+    shutil.copy(os.path.join(ROOT, "scripts", "release_check.py"), str(root / "scripts" / "release_check.py"))
+    (root / ".claude-plugin" / "plugin.json").write_text(json.dumps({"version": "9.9.9"}))
+    (root / "CHANGELOG.md").write_text("## 9.9.9 (2026-01-01)\n")
+
+    def write_entry(ref, sha):
+        (root / ".claude-plugin" / "marketplace.json").write_text(json.dumps({"plugins": [
+            {"name": OWN, "source": {"source": "url", "url": str(remote), "ref": ref, "sha": sha}}]}))
+
+    g = ["git", "-C", str(root), "-c", "user.name=t", "-c", "user.email=t@localhost"]
+    subprocess.run(["git", "init", "-q", str(root)], check=True)
+    subprocess.run(g + ["remote", "add", "origin", str(remote)], check=True)
+
+    def commit(msg):
+        subprocess.run(g + ["add", "-A"], check=True)
+        subprocess.run(g + ["commit", "-qm", msg, "--allow-empty"], check=True)
+        return subprocess.run(g + ["rev-parse", "HEAD"], check=True, capture_output=True, text=True).stdout.strip()
+
+    (root / "README.md").write_text("made\n")
+    write_entry("v9.9.8", commit("the release before"))      # a tree of its own before the release: its tag's commit
+    old = subprocess.run(g + ["rev-parse", "HEAD"], check=True, capture_output=True, text=True).stdout.strip()
+    subprocess.run(g + ["push", "-q", "origin", f"{old}:refs/tags/v9.9.8"], check=True)
+    tagged = commit("the release")
+    if case != "before its tag":
+        subprocess.run(g + ["push", "-q", "origin", f"{tagged}:refs/tags/v9.9.9"], check=True)
+    monkeypatch.setattr(sys.modules[__name__], "ROOT", str(root))
+    monkeypatch.setattr(sys.modules[__name__], "OWN_URL", str(remote))
+    monkeypatch.setattr(sys.modules[__name__], "need_github", lambda: None)
+    monkeypatch.setattr(_gate, "in_ci", lambda env: case.endswith("in CI"))
+    if case == "one commit after it without the pin":
+        commit("after")
+    elif case == "one commit after it with the pin":
+        write_entry("v9.9.9", tagged)
+        commit("the pin")
+    elif case.startswith("a tree whose commit cannot be read"):
+        shutil.rmtree(str(root / ".git"))
+    elif case == "a folder inside another repository":
+        shutil.rmtree(str(root / ".git"))
+        o = ["git", "-C", str(tmp_path), "-c", "user.name=t", "-c", "user.email=t@localhost"]
+        subprocess.run(["git", "init", "-q", str(tmp_path)], check=True)
+        subprocess.run(o + ["commit", "-qm", "another", "--allow-empty"], check=True)
+    want = {"before its tag": "passed", "the tagged commit itself": "passed",
+            "one commit after it without the pin": "failed", "one commit after it with the pin": "passed",
+            "a tree whose commit cannot be read": "not run here", "a folder inside another repository": "not run here",
+            "a tree whose commit cannot be read, in CI": "failed"}[case]
+    (tmp_path / "own").mkdir()
+    got = (run_result(test_G7_7_pit_stops_catalog_entry_pins_a_release_tag),
+           run_result(test_G7_10_one_version_in_every_place_and_new_code_gets_a_new_one, tmp_path / "own"))
+    assert got == (want, want)
 
 
 @pytest.mark.parametrize("case", ["a planted failing test", "no gate line", "the commit is not on the remote",
