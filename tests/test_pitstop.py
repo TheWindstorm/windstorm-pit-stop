@@ -5071,6 +5071,7 @@ def test_G2_32_no_fleet_tune_inside_a_oneshot_run(tmp_path, monkeypatch):
     assert rab.start_tune([], now + 86401) is None and len(said) == 2
     kill[0] = "process"                                                          # a unit that leaves its children
     assert rab.start_tune([], now + 86402) == "/work/one" and len(started) == 1
+    assert "the helper still starts a tune" not in open(os.path.join(ROOT, "README.md"), encoding="utf-8").read()
 
 
 def test_G12_43_auto_update_is_named_as_the_catalogs_setting(tmp_path, monkeypatch, capsys):
