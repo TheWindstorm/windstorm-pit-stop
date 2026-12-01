@@ -114,6 +114,68 @@ def test_G10_1_reading_trim_keeps_every_link():
     assert new.count("\n") < text.count("\n")
 
 
+def test_G10_3_the_trim_counts_what_it_drops_and_loses_no_link(tmp_path, monkeypatch, capsys):
+    """Seen 2026-12-01: "Nothing is deleted", while every description of a grouped line went and a second link on a
+    line went with it, not refused. The dry run and the write count the index's own words they drop, a link anywhere
+    in the text is one that must stay, a linked MEMORY.md stays a link with its mode, and the README and the skill
+    say what is dropped."""
+    import reading_check as rc
+    import pitstop_common as pc
+    home = tmp_path / "home"
+    real = home / "dot" / "MEMORY.md"
+    real.parent.mkdir(parents=True)
+    mi = home / "MEMORY.md"
+    monkeypatch.setattr(pc, "memory_index", lambda project: str(mi))
+    monkeypatch.setattr(pc, "CLAUDE_DIR", str(home / "none"))
+    long = "y" * 130
+    body = ["# Old heading", "# Another", "- READ FIRST: free text."]
+    body += [f"- [A long title for memory number {i} that goes well past it](feedback_x_{i}.md) — hook {i}" for i in range(4)]
+    body += [f"- [Short {i}](feedback_x_{i + 4}.md)" for i in range(2)]             # no description
+    body += [f"- [Pair {i}](feedback_pair_{i}.md) — kept" for i in range(2)]               # two of a topic: not grouped
+    body += ["- [Lone](user_a.md) — " + long, "- [Kept alone](feedback_x_9.md) — " + long, "- [Dup](user_a.md) — again"]
+    text = "\n".join(body) + "\n"
+    want = [(4, "description(s) of grouped lines, whole"), (2, "description(s) cut to 110 characters"),
+            (4, "title(s) cut to 48 characters"), (2, 'heading line(s) that start with "# "'),
+            (1, "duplicate line(s), with their words")]
+    assert rc.dropped(text, {"feedback_x_9.md"}) == want
+    assert rc.dropped(rc.HEADING + "\n\n- [A](user_a.md) — short\n") == []               # trimmed before: nothing to say
+    assert rc.trim(text).startswith(rc.HEADING + "\n")
+
+    def run(*args):
+        monkeypatch.setattr(sys, "argv", ["reading_check.py", "--project", str(tmp_path), *args])
+        rcode = rc.main()
+        return rcode, capsys.readouterr().out
+    real.write_text(text)
+    os.chmod(real, 0o664)
+    mi.symlink_to(real)
+    keep = ("--keep-single", "feedback_x_9.md")
+    counted = "Dropped from the index's own words (no memory file is touched; the backup keeps them): " + \
+        "; ".join(f"{n} {w}" for n, w in want)
+    code, out = run("--trim", *keep)
+    assert code == 0 and counted in out and "(dry run" in out and real.read_text() == text
+    code, out = run("--trim", "--write", *keep)
+    assert code == 0 and counted in out and real.read_text() == rc.trim(text, {"feedback_x_9.md"})
+    assert mi.is_symlink() and os.stat(real).st_mode & 0o777 == 0o664 and not list(home.rglob("*.tmp-pitstop"))
+    baks = list(home.rglob("*.bak-pitstop-*"))
+    assert len(baks) == 1 and baks[0].read_text() == text                                  # the words are kept
+    mi.write_text("- [A](user_a.md)\n")
+    code, out = run("--trim")
+    assert code == 0 and "(no memory file is touched): nothing" in out
+    two = "".join(f"- [T{i}](feedback_x_{i}.md) — see [other](extra_{i}.md)\n" for i in range(4))
+    mi.write_text(two)                                                                     # a link inside a description
+    code, out = run("--trim", "--write")
+    assert code == 1 and "REFUSING: 4 links would be lost" in out and mi.read_text() == two
+    mi.unlink()
+    mi.symlink_to(home / "gone" / "MEMORY.md")
+    code, out = run("--trim", "--write")                                                   # a link to a missing target: none
+    assert code == 0 and "Memory index: none" in out and mi.is_symlink() and not os.path.exists(home / "gone")
+    for f in ("README.md", os.path.join("skills", "pit-stop", "SKILL.md")):
+        with open(os.path.join(ROOT, f), encoding="utf-8") as h:
+            said = h.read()
+        assert "descriptions of grouped lines, the ends of long titles and descriptions" in said, f
+        assert "without deleting anything" not in said and "Nothing is deleted" not in said, f
+
+
 def test_G2_2_optimizer_recommends_within_bounds(tmp_path, monkeypatch):
     import pitstop_common as pc
     import optimize as op

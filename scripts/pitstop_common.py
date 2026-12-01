@@ -206,8 +206,8 @@ def person_file_stop(path):
             else None)
 
 
-def write_person_json(path, data, new_mode=0o600):
-    """Write a settings file that is the person's (settings.json, a folder's settings.local.json): whole by rename,
+def write_person_text(path, text, new_mode=0o600):
+    """Write a file that is the person's (settings.json, a folder's settings.local.json, MEMORY.md): whole by rename,
     with the mode it has (NEW_MODE for a new one). A symbolic link stays a link: the file it points to is written
     (G12.54). A link to a file that is not there is not written: OSError. Pit Stop's own files: write_json_atomic."""
     stop = person_file_stop(path)
@@ -218,10 +218,14 @@ def write_person_json(path, data, new_mode=0o600):
     os.makedirs(os.path.dirname(real), exist_ok=True)
     tmp = real + ".tmp-pitstop"
     with os.fdopen(os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, mode & 0o755), "w") as f:
-        json.dump(data, f, indent=2)
-        f.write("\n")
+        f.write(text)
     os.chmod(tmp, mode)
     os.replace(tmp, real)
+
+
+def write_person_json(path, data, new_mode=0o600):
+    """write_person_text() for a settings file."""
+    write_person_text(path, json.dumps(data, indent=2) + "\n", new_mode)
 
 
 def backup(path):
