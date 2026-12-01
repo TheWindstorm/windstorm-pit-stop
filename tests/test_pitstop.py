@@ -672,6 +672,29 @@ def test_G3_3_session_list_falls_back_to_the_documented_listing(tmp_path, monkey
     assert pc.vkey("2.1.322") > pc.vkey("2.1.99") and pc.vkey("junk") == ()
 
 
+def test_G3_12_a_dead_row_never_hides_the_live_one(tmp_path, monkeypatch):
+    """Two registry rows of one session id, one whose process is gone: the live row is the session's, whichever
+    order the files are read in, for the listing, for one session's version, and with only the dead row left."""
+    import pitstop_common as pc
+    monkeypatch.setattr(pc, "SESSIONS", str(tmp_path))
+    monkeypatch.setattr(pc, "cli_sessions", lambda timeout=30: None)
+    gone = subprocess.Popen([sys.executable, "-c", "pass"])
+    gone.wait()
+    monkeypatch.setattr(pc, "pid_version", lambda pid: None)
+    live = {"sessionId": "s1", "pid": os.getpid(), "cwd": "/w", "name": "Live", "status": "idle", "version": "2.1.332"}
+    dead = dict(live, pid=gone.pid, name="Dead", version="2.1.300")
+    for order in ((live, dead), (dead, live)):
+        for n, row in zip(("1.json", "2.json"), order):
+            (tmp_path / n).write_text(json.dumps(row))
+        monkeypatch.setattr(pc.glob, "glob", lambda pat: [str(tmp_path / "1.json"), str(tmp_path / "2.json")])
+        rows, _ = pc.live_sessions()
+        assert [r["name"] for r in rows] == ["Live"], order
+        assert pc.session_version("s1") == "2.1.332"
+    (tmp_path / "1.json").write_text(json.dumps(dead))
+    (tmp_path / "2.json").write_text(json.dumps(dict(dead, sessionId="s2")))
+    assert pc.registry_sessions()["s1"]["name"] == "Dead" and pc.live_sessions()[0] == []   # kept, and not listed
+
+
 def test_G12_1_launcher_finds_the_installed_plugin(tmp_path):
     import importlib.util
     spec = importlib.util.spec_from_file_location("launcher", os.path.join(ROOT, "scripts", "launcher.py"))

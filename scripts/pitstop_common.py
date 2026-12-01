@@ -427,12 +427,14 @@ def build_said(kind, what):
 def registry_sessions():
     """Rows from Claude Code's local session registry (~/.claude/sessions/*.json).
     Not a public interface: it carries what the documented listing lacks
-    (version, the time of the last status change)."""
+    (version, the time of the last status change). Two rows can hold one session id (a resumed session leaves its
+    old row): the row whose process runs is the session's, whichever file is read first (G3.12)."""
     out = {}
     for f in glob.glob(os.path.join(SESSIONS, "*.json")):
         s = read_json(f, {})
         if isinstance(s, dict) and s.get("sessionId") and s.get("pid"):
-            out[s["sessionId"]] = s
+            if pid_alive(s["pid"]) or s["sessionId"] not in out:
+                out[s["sessionId"]] = s
     return out
 
 
