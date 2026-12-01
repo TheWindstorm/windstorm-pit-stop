@@ -62,7 +62,11 @@ exactly what it typed; otherwise it clears the line and backs off that
 session (30 min, doubling, at most 12 h). At most max_per_run restarts and
 max_per_run compactions per run (default 1 each). After a /restart (done,
 refused or not confirmed) a session is left alone for restart_cooldown
-seconds (6 h). A session that stopped its jobs for a restart the helper then
+seconds (6 h). A session that did not restart when asked is not typed into
+again and again: where its screen shows "Unknown command: /restart" there is
+no second try while the same process runs, and where nothing confirmed the
+restart there is one. Its agent is not asked again to stop its jobs, and the
+needs-you list names it at once. A session that stopped its jobs for a restart the helper then
 could not do is told, after consent_timeout (30 min), to start them again.
 
 RELOAD (reload_plugins: true; off by default). A session loads a plugin's
@@ -665,7 +669,7 @@ def plan(l, cfg):
         # that cannot come; and if it already stopped them, do not leave it waiting.
         if given_up:
             return "rearm", f"it listed its jobs {int(l['consent_age'])}s ago and no restart is coming ({l['blocked']})"
-        if l.get("untrusted") and quiet_stop:   # G4.53: no restart follows, so this compaction is for its own sake
+        if (l.get("untrusted") or l.get("stopped")) and quiet_stop:   # G4.53, G4.64: no restart follows: for its own sake
             return "compact", quiet_why
         return "skip", l["blocked"]
     if st == "shell":
@@ -898,6 +902,86 @@ def confirm_restart(s, newest, wait=150, target=None):
             if x.get("sessionId") == s.get("sessionId") and pc.pid_version(x.get("pid")) == newest:
                 return True
     return False
+
+
+NO_RESTART_STEP = "end it and start it again yourself"     # G4.64: the one step
+TRY_WAIT = 200          # seconds a try can be in flight (6 + confirm_restart's 150, and a margin)
+
+
+def process_id(pid):
+    """What tells one process from another (G4.64): [pid, when it started, the program it runs]; None when it could not
+    be read. A /restart keeps the pid and changes the program, so a restarted session is another process here."""
+    try:
+        pid = int(pid)
+        if os.path.isdir("/proc/self"):
+            with open(f"/proc/{pid}/stat") as f:
+                began = f.read().rsplit(")", 1)[1].split()[19]
+        else:
+            began = subprocess.run(["ps", "-o", "lstart=", "-p", str(pid)], capture_output=True, text=True,
+                                   timeout=10).stdout.strip()
+        return [pid, began, pc.pid_version(pid) or ""] if began else None
+    except (OSError, ValueError, TypeError, IndexError, subprocess.SubprocessError):
+        return None
+
+
+def tries_file(sid):
+    return os.path.join(BASE, "state", sid + ".norestart")
+
+
+def restart_tries(sid, pid):
+    """What the helper already tried on this session's process (G4.64, row P113). Three answers: ("none", None), no
+    record, or one of another process; ("held", record); ("unread", why): then nothing is typed."""
+    try:
+        with open(tries_file(sid), encoding="utf-8") as f:
+            r = json.load(f)
+        if not (isinstance(r["proc"], list) and r["tries"] and all(isinstance(t, (int, float)) for t in r["tries"])
+                and r["answer"] in ("pending", "unknown", "unconfirmed")):
+            return "unread", "ValueError"
+    except FileNotFoundError:
+        return "none", None
+    except (OSError, ValueError, KeyError, TypeError) as e:
+        return "unread", type(e).__name__
+    me = process_id(pid)
+    if me is None:
+        return "unread", "its process"
+    return ("held", r) if me == r["proc"] else ("none", None)
+
+
+def keep_tries(sid, rec):
+    """Write the record whole (None: take it off). False when that could not be done."""
+    f = tries_file(sid)
+    try:
+        if rec is None:
+            if os.path.lexists(f):
+                os.remove(f)
+        else:
+            os.makedirs(os.path.dirname(f), exist_ok=True)
+            pc.write_json_atomic(f, rec)
+        return True
+    except OSError:
+        return False
+
+
+def no_more_tries(rec):
+    """Unknown command: one try. Not confirmed, or cut off in the middle: two."""
+    return rec["answer"] == "unknown" or len(rec["tries"]) >= 2
+
+
+def tries_said(kind, rec):
+    """What was done and what was read, in one phrase (log and needs-you), never why Claude Code answered so."""
+    if kind == "unread":
+        return f"what the helper tried on it before could not be read ({rec}); nothing is typed"
+    n, at = len(rec["tries"]), ", ".join(time.strftime("%a %H:%M", time.localtime(t)) for t in rec["tries"])
+    return (f"/restart was typed {n} time{'' if n == 1 else 's'} ({at}); the session did not restart"
+            + ('; its screen showed "Unknown command: /restart"' if rec["answer"] == "unknown" else "")
+            + ("; it is not typed again while this process runs" if no_more_tries(rec)
+               else "; it is typed once more, not before "
+                    + time.strftime("%a %H:%M", time.localtime(rec["tries"][-1] + CFG["restart_cooldown"]))))
+
+
+def unknown_rows(rows):
+    """How many rows of the screen are Claude Code's answer "Unknown command: /restart" and nothing else. Pure."""
+    return sum(1 for r in rows if re.fullmatch(r"[^A-Za-z/]*Unknown command: /restart\s*", ANSI.sub("", r)))
 
 
 def trust_wait(name, key, target, cwd, now, head):
@@ -1185,6 +1269,8 @@ def handle(s, newest, target, now, counts):
 
     last_age = age_of(lastf, now)
     if not behind:
+        if LIVE:
+            keep_tries(sid, None)
         # Up to date. A re-arm list still here means it was restarted (late, or by hand) and never told.
         if os.path.isfile(okf):
             mtime = os.path.getmtime(okf)
@@ -1230,7 +1316,7 @@ def handle(s, newest, target, now, counts):
                 f"install)")
             return
 
-    blocked, untrusted = None, False
+    blocked, untrusted, stopped = None, False, False
     if behind and last_age is not None and last_age < CFG["restart_cooldown"]:
         blocked = f"a restart was tried by this helper {int(last_age)}s ago (waits {CFG['restart_cooldown']}s)"
     if behind:   # G4.53: read before anything is typed toward a restart; the flag is never written
@@ -1238,6 +1324,19 @@ def handle(s, newest, target, now, counts):
         if kind != "trusted":
             blocked = f"{pc.trust_said(kind, what, cwd)}; nothing typed (the person's choice, in that folder)"
             untrusted = True
+        tried, rec = restart_tries(sid, s.get("pid"))      # G4.64: what this process did when it was asked before
+        stopped = tried == "unread" or (tried == "held" and no_more_tries(rec))
+        if stopped:
+            blocked = f"{tries_said(tried, rec)}; {NO_RESTART_STEP}"
+            askf = os.path.join(pc.ASKS, sid + ".json")
+            a = pc.read_json(askf, None)
+            if LIVE and not consented and isinstance(a, dict) and not a.get("delivered"):
+                try:
+                    os.remove(askf)                        # no further ask to stop its jobs
+                except OSError:
+                    pass
+        elif tried == "held" and not blocked and now - rec["tries"][-1] < CFG["restart_cooldown"]:
+            blocked = tries_said(tried, rec)               # a run cut off before it wrote its own stamp
     ctx, idle = ctx_and_idle(s)
     if s.get("statusUpdatedAt") and idle >= 0:
         idle = min(now - s["statusUpdatedAt"] / 1000, idle)
@@ -1245,7 +1344,7 @@ def handle(s, newest, target, now, counts):
          "compact_age": last_compact_age(transcript_path(s), now=now),
          "consented": consented, "consent_age": consent_age, "compact_ask_age": age_of(compf, now),
          "idle_point": pc.points(cwd, s.get("sessionId"))["idle_point"],
-         "blocked": blocked, "untrusted": untrusted, "typing_blocked": typing_blocked}
+         "blocked": blocked, "untrusted": untrusted, "stopped": stopped, "typing_blocked": typing_blocked}
     action, why = plan(l, CFG)
     if action in ("restart", "compact", "rearm"):
         PLANNED.add(target)   # this run has something to type here (now or next run): nothing else is typed into it
@@ -1304,7 +1403,19 @@ def handle(s, newest, target, now, counts):
         log(f"DRY would /restart {name} ({ver} -> {newest}, ctx {ctx})")
         counts["restart"] += 1
         return
-    sent, how = type_line(target, "/restart")
+    # G4.64: the try is written down before it is typed, so a run cut off in its wait is a try too
+    prior = rec if tried == "held" else None
+    me = process_id(s.get("pid"))
+    this = {"proc": me, "tries": (prior["tries"] if prior else []) + [now], "answer": "pending"}
+    if me is None or not keep_tries(sid, this):
+        log(f"{name}: skip: the try could not be written down first; /restart not typed")
+        return
+    seen, sent = unknown_rows(screen(target)), False
+    try:
+        sent, how = type_line(target, "/restart")
+    finally:
+        if not sent:
+            keep_tries(sid, prior)
     note_typing(mmf, sent, how, now)
     if not sent:
         return
@@ -1312,17 +1423,27 @@ def handle(s, newest, target, now, counts):
     stamp(lastf, now)  # tried: whatever happens next, leave it alone for restart_cooldown
     time.sleep(6)
     if any("Can't restart" in r for r in screen(target)):
+        keep_tries(sid, prior)
         log(f"{name}: /restart refused by Claude Code (see its pane); next try after {CFG['restart_cooldown']}s")
         notify(f"pit-stop: {name} refused /restart; see its pane")
         return
-    got = confirm_restart(s, newest, target=target)
+    got = unknown_rows(screen(target)) <= seen and confirm_restart(s, newest, target=target)
     if got == "trust":
+        keep_tries(sid, None)
         trust_wait(name, key, target, s.get("cwd"), now, f"{name}: restarted, and")
         return
     if got is not True:
-        log(f"{name}: RESTART NOT CONFIRMED on {newest} yet; if it lands, the next run tells it to start its jobs again")
+        this["answer"] = "unknown" if unknown_rows(screen(target)) > seen else "unconfirmed"
+        keep_tries(sid, this)
+        if this["answer"] == "unknown":
+            log(f"{name}: NOT RESTARTED: {tries_said('held', this)}; {NO_RESTART_STEP}")
+            notify(f"pit-stop: {name} did not restart when asked; {NO_RESTART_STEP}")
+            return
+        log(f"{name}: RESTART NOT CONFIRMED on {newest} yet; if it lands, the next run tells it to start its jobs again"
+            f" ({tries_said('held', this)})")
         notify(f"pit-stop: {name} /restart not confirmed; check its pane")
         return
+    keep_tries(sid, None)
     jobs = rearm_list(okf)
     log(f"{shown}: RESTARTED {ver} -> {newest}, same session"
         + (f"; {len(jobs)} job(s) to start again" if jobs else "; nothing typed after (no re-arm list)"))

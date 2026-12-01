@@ -62,6 +62,7 @@ Tell them plainly:
 - Compaction never changes the version; only a restart does, and Claude Code accepts `/restart` only when it is typed.
 - A restart is free until the session's next turn, but a new version rebuilds the prompt cache, so the cost grows with the context. The helper therefore compacts a big session first while its cache is warm (`/compact`), restarts it on the next run, and restarts a session whose cache is already cold without typing anything after.
 - It never types into a session with text in its input box, a dialog on screen, or work running. A session with background jobs is asked through the plugin's Stop hook to sort them (watchers to stop and start again, or real work to leave alone).
+- A session that did not restart when asked is not typed into again and again: the log and `/pit-stop status` name it, with the one step (end it and start it again). Do not end a session for the user unless they ask.
 - It does not restart a session whose folder Claude Code would ask about ("do you trust this folder"), or where that could not be read: the log and `/pit-stop status` say so, with the one step. Never answer that question and never write a trust mark: it is the user's own choice, in that folder.
 - Its log (`~/.claude/pit-stop/restart/restart.log`) says why each session was skipped.
 

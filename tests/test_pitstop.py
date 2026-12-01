@@ -1529,6 +1529,186 @@ def test_G4_53_a_folder_that_could_be_asked_about_is_not_restarted(tmp_path, mon
     assert "3 not restarted: the folder-trust question could come up" in ny.headline(d)
 
 
+def test_G4_64_a_session_that_did_not_restart_is_not_typed_into_again_and_again(tmp_path, monkeypatch, capsys):
+    """Row P113 (seen once, 2026-12-01, a stock Linux guest, Claude Code 2.1.332, no sign-in: /restart typed into a session
+    answered "Unknown command: /restart"; read in the code: the helper typed it again every six hours without end, asked
+    the session's agent each time to stop its work, and the needs-you list gave a reason that was not so). One try where
+    the screen shows that answer, two where nothing confirmed the restart, then none while the same process runs; no
+    further jobs ask; the needs-you list names the session at once, in the tool's own words. Leans on a stand-in screen."""
+    unknown = "\u25cf Unknown command: /restart"
+    sid, cool, now = "abcd1234-0000", 21600, time.time()
+    handle = lambda rab, t, st="idle", c=None: rab.handle(_sess(status=st), "2.1.322", "pane", t,                # noqa: E731
+                                                          c if c is not None else {"restart": 0, "compact": 0})
+
+    def world(name, confirm, after):
+        """AFTER: the rows the screen shows once /restart was typed."""
+        rab, typed = _live(tmp_path / name, monkeypatch, ctx=50_000, idle=4000, confirm=confirm)
+        rows = ["an answer about Unknown command: /restart, in the talk", "\u276f "]
+        monkeypatch.setattr(rab, "screen", lambda t, escapes=False: rows + (after if typed else []))
+        return rab, typed
+
+    def no_ask(rab):
+        return not os.path.isdir(rab.pc.ASKS) or not os.listdir(rab.pc.ASKS)
+
+    # (1) the screen shows the answer: one try, the record, no second try, no jobs ask, no wait for a version
+    rab, typed = world("unknown", AssertionError, [unknown])
+    waited = []
+    monkeypatch.setattr(rab, "confirm_restart", lambda *a, **k: waited.append(1) or False)
+    handle(rab, now)
+    rec = json.load(open(rab.tries_file(sid)))
+    assert typed == ["/restart"] and rec["answer"] == "unknown" and rec["tries"] == [now] and not waited
+    out = capsys.readouterr().out
+    assert "NOT RESTARTED: /restart was typed 1 time (" in out and 'its screen showed "Unknown command: /restart"' in out
+    assert "end it and start it again yourself" in out and "RESTARTED 2.1" not in out
+    for k in (1, 3, 9):
+        for st in ("idle", "shell"):
+            handle(rab, now + k * cool + 60, st)
+    out = capsys.readouterr().out
+    assert typed == ["/restart"] and no_ask(rab) and "it is not typed again while this process runs" in out
+    # the quiet-time compaction goes on
+    rab.CFG.update(idle_compact_after=600)
+    monkeypatch.setattr(rab, "ctx_and_idle", lambda s: (300_000, 1200))
+    handle(rab, now + 2 * cool)
+    assert typed == ["/restart", "/compact"]
+
+    # an old answer already on the screen, or a talk that quotes it, is not this one
+    for n, before, after in (("old", [unknown], []), ("talk", [], ["\u25cf it said Unknown command: /restart there"])):
+        rab, typed = world(n, False, after)
+        shown = rab.screen
+        monkeypatch.setattr(rab, "screen", lambda t, escapes=False, b=before, f=shown: b + f(t))
+        handle(rab, now)
+        assert typed == ["/restart"] and json.load(open(rab.tries_file(sid)))["answer"] == "unconfirmed", n
+
+    # (2) not confirmed: one more try after the cooldown, then none; an ask still waiting for its hook is taken back
+    rab, typed = world("two", False, [])
+    handle(rab, now)
+    handle(rab, now + 60)
+    assert typed == ["/restart"] and json.load(open(rab.tries_file(sid)))["answer"] == "unconfirmed"
+    assert "it is typed once more, not before " in capsys.readouterr().out
+    os.remove(os.path.join(rab.BASE, "state", rab.lane_key("Lane One", sid) + ".last"))     # a run cut off before it
+    handle(rab, now + 60)
+    assert typed == ["/restart"]
+    handle(rab, now + cool + 60)
+    assert typed == ["/restart"] * 2
+    os.makedirs(rab.pc.ASKS, exist_ok=True)
+    open(os.path.join(rab.pc.ASKS, sid + ".json"), "w").write(json.dumps({"at": now, "delivered": None}))
+    for k in (2, 3, 9):
+        for st in ("idle", "shell"):
+            handle(rab, now + k * cool + 120, st)
+    assert typed == ["/restart"] * 2 and no_ask(rab)
+    askf = os.path.join(rab.pc.ASKS, sid + ".json")
+    open(askf, "w").write(json.dumps({"at": now, "delivered": now}))          # one it already has: left as it is
+    handle(rab, now + 9 * cool + 180)
+    assert os.path.exists(askf)
+    os.remove(askf)
+    assert "/restart was typed 2 times (" in capsys.readouterr().out
+
+    # (3) it stopped its jobs for the restart: the one start-again note is sent, once
+    key, old = rab.lane_key("Lane One", sid), now + 10 * cool
+    okf = os.path.join(rab.BASE, "ok", key)
+    open(okf, "w").write("watcher: ./w.sh\n")
+    open(os.path.join(rab.BASE, "state", key + ".asked"), "w").write(str(old - 10))
+    os.utime(okf, (old, old))
+    for k in (100, 1900, 1960, 2100):
+        handle(rab, old + k)
+    assert len(typed) == 3 and "Start again any you stopped" in typed[2] and not os.path.exists(okf)
+
+    # (4) another process clears it; so does the newest version
+    monkeypatch.setattr(rab, "process_id", lambda pid: [1, "9", "2.1.319"])
+    assert rab.restart_tries(sid, 1) == ("none", None)
+    handle(rab, now + 20 * cool)
+    assert typed[3:] == ["/restart"]
+    rab.handle(_sess(version="2.1.322"), "2.1.322", "pane", now + 20 * cool + 60, {"restart": 0, "compact": 0})
+    assert not os.path.exists(rab.tries_file(sid))
+    rab, typed = world("good", True, [])
+    handle(rab, now)
+    assert typed == ["/restart"] and not os.path.exists(rab.tries_file(sid))
+
+    # (5) an unreadable record, an unreadable process, a record that cannot be written: nothing is typed
+    for bad in ("{", "[]", "{}", json.dumps({"proc": [1], "tries": [], "answer": "unknown"}),
+                json.dumps({"proc": [1], "tries": [1], "answer": "x"}), None):
+        rab, typed = world("bad" + str(hash(bad)), False, [])
+        if bad is None:
+            os.makedirs(rab.tries_file(sid))
+        else:
+            open(rab.tries_file(sid), "w").write(bad)
+        assert rab.restart_tries(sid, os.getpid())[0] == "unread", bad
+        for st in ("idle", "shell"):
+            handle(rab, now, st)
+        assert typed == [] and no_ask(rab) and "could not be read" in capsys.readouterr().out, bad
+    rab, typed = world("noproc-held", False, [])
+    open(rab.tries_file(sid), "w").write(json.dumps({"proc": [1], "tries": [1], "answer": "unknown"}))
+    with monkeypatch.context() as m:
+        m.setattr(rab, "process_id", lambda pid: None)
+        assert rab.restart_tries(sid, 1) == ("unread", "its process")
+    rab, typed = world("noproc", False, [])
+    monkeypatch.setattr(rab, "process_id", lambda pid: None)
+    handle(rab, now)
+    assert typed == [] and not os.path.exists(rab.tries_file(sid))
+    rab, typed = world("nowrite", False, [])
+    with monkeypatch.context() as m:
+        m.setattr(rab.pc, "write_json_atomic", lambda *a, **k: (_ for _ in ()).throw(OSError("full")))
+        handle(rab, now)
+    assert typed == [] and "could not be written down first" in capsys.readouterr().out
+
+    # (6) not sent, refused, or at the folder-trust question: no try is counted; killed in its wait: one is
+    for name, change, left in (("unsent", "type", None), ("refused", "refused", None), ("trust", "trust", None),
+                               ("killed", "killed", "pending")):
+        rab, typed = world(name, "trust" if change == "trust" else False,
+                           ["Can't restart while background work runs"] if change == "refused" else [])
+        if change == "type":
+            monkeypatch.setattr(rab, "type_line", lambda t, text: (False, "busy"))
+        if change == "trust":
+            monkeypatch.setattr(rab, "trust_wait", lambda *a: None)
+        if change == "killed":
+            monkeypatch.setattr(rab, "confirm_restart", lambda *a, **k: (_ for _ in ()).throw(KeyboardInterrupt()))
+        try:
+            handle(rab, now)
+        except KeyboardInterrupt:
+            pass
+        assert os.path.exists(rab.tries_file(sid)) == bool(left), name
+        assert left is None or json.load(open(rab.tries_file(sid)))["answer"] == left
+
+    # (7) a real process: its id is the same twice, and another's is not
+    assert rab.process_id(os.getpid()) == rab.process_id(os.getpid()) != rab.process_id(os.getppid())
+    pid, began, program = rab.process_id(os.getpid())
+    assert pid == os.getpid() and began and program == (rab.pc.pid_version(os.getpid()) or "")
+    with monkeypatch.context() as m:
+        m.setattr(rab.pc, "pid_version", lambda p: "2.1.999")                  # restarted: the same pid, another program
+        assert rab.process_id(os.getpid()) == [pid, began, "2.1.999"]
+    assert rab.process_id("x") is None and rab.process_id(None) is None
+
+    # (8) the needs-you list: at once, under its own heading, never the old reason
+    (tmp_path / "ny").mkdir()
+    pc, rab, ny = _needs(tmp_path / "ny", monkeypatch, {"allow_names": ["A", "B", "C", "D"]})
+    me = rab.process_id(os.getpid())
+    rows = []
+    for n, r in (("A", {"proc": me, "tries": [now - 4000], "answer": "unknown"}), ("B", "{"),
+                 ("C", {"proc": me, "tries": [now - 30000, now - 5000], "answer": "unconfirmed"}),
+                 ("D", {"proc": me, "tries": [now - 20], "answer": "pending"})):
+        s = _s(n, version="2.1.319", now=now)
+        s["pid"], s["sessionId"] = os.getpid(), n * 8
+        rows.append(s)
+        os.makedirs(os.path.join(rab.BASE, "state"), exist_ok=True)
+        open(rab.tries_file(n * 8), "w").write(r if isinstance(r, str) else json.dumps(r))
+    monkeypatch.setattr(pc, "running_build", lambda pid: ("native", "2.1.319"))
+    monkeypatch.setattr(pc, "folder_trust", lambda cwd: ("trusted", None))
+    monkeypatch.setattr(ny, "behind_since", lambda ver: now - 9 * 86400)
+    d = ny.collect(rows, "2.1.322", now)
+    text = ny.render(d, now)
+    assert [n for n, _, _ in d["norestart"]] == ["A", "B", "C"] and d["reasons"][ny.NO_RESTART] == 3
+    assert "Asked to restart and did not (end it and start it again yourself):" in text
+    assert text.count("never quiet long enough") == 0 and "Nothing needs you" not in text
+    line = {n: next(x for x in text.splitlines() if x.startswith(f"- {n} (")) for n in "ABCD"}
+    assert 'typed 1 time (' in line["A"] and 'its screen showed "Unknown command: /restart"' in line["A"]
+    assert "could not be read (JSONDecodeError)" in line["B"] and "typed 2 times (" in line["C"] and "screen" not in line["C"]
+    assert "the helper is restarting it right now" in line["D"]
+    assert "3 did not restart when asked" in ny.headline(d)
+    assert "Nothing needs you" not in ny.render(ny.collect(rows[:1], "2.1.322", now), now)
+    for word in ("plan", "sign", "log in", "account"):         # never why Claude Code answered so
+        assert word not in line["A"].lower() + line["C"].lower()
+
+
 def test_G2_37_restart_only_into_a_native_build(tmp_path, monkeypatch, capsys):
     """Row P104 (seen 2026-11-29 on a Linux server: sessions started from an npm install, the native install added
     while they ran; the helper typed /restart into one and it answered "Unknown command: /restart"). Before typing,
