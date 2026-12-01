@@ -4606,6 +4606,21 @@ def test_G2_32_no_fleet_tune_inside_a_oneshot_run(tmp_path, monkeypatch):
     assert rab.start_tune([], now + 86402) == "/work/one" and len(started) == 1
 
 
+def test_G12_43_auto_update_is_named_as_the_catalogs_setting(tmp_path, monkeypatch, capsys):
+    """Row P64 (2026-11-25): setup's and undo's words named Pit Stop alone for a setting that covers every plugin of
+    the marketplace. Both lines say whose setting it is, and the README says it; what they do is unchanged."""
+    h, declared, with_auto, run, undo_line = _undo_entry_world(tmp_path, monkeypatch, capsys)
+    sp = h["sp"]
+    said = "the setting is marketplace thewindstorm's and covers every plugin installed from it, not Pit Stop alone"
+    three = lambda out: next(x for x in out.splitlines() if x.startswith("3. "))          # noqa: E731
+    assert said in three(run("--no-tune-now")) and json.loads(sp.read_text()) == declared
+    assert said in three(run("--apply", "--no-tune-now")) and said in three(run("--no-tune-now"))
+    assert "any other plugin installed from thewindstorm" in undo_line()
+    assert json.loads(sp.read_text()) == declared
+    with open(os.path.join(ROOT, "README.md"), encoding="utf-8") as f:
+        assert "The setting belongs to that marketplace, so it covers every plugin you installed from it" in f.read()
+
+
 # ---- 0.6.0: Claude Code updated by Pit Stop, whatever installed it ----
 
 def test_G6_2_classify_version_manager_shims():

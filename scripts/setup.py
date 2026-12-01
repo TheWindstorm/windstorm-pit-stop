@@ -1348,7 +1348,7 @@ def self_update(apply, settings_path=None, claude_dir=None, ledger=None):
     extra = cfg.get("extraKnownMarketplaces")
     entry = extra.get(name) if isinstance(extra, dict) else None
     if isinstance(entry, dict) and entry.get("autoUpdate") is True:
-        return f"already on for marketplace {name}"
+        return f"already on for marketplace {name}" + whose_setting(name)
     if isinstance(entry, dict) and entry.get("autoUpdate") is False:
         return f"left OFF for marketplace {name}: settings.json says autoUpdate false (your choice; change it there)"
     if not isinstance(entry, dict) and not src:
@@ -1364,8 +1364,15 @@ def self_update(apply, settings_path=None, claude_dir=None, ledger=None):
         new["autoUpdate"] = True
         cfg["extraKnownMarketplaces"] = dict(extra or {}, **{name: new})
         pc.write_person_json(settings_path, cfg)
-        return f"switched ON for marketplace {name} (Claude Code checks it at start and updates the plugin)"
-    return f"would switch ON for marketplace {name} (autoUpdate: true in {settings_path.replace(pc.HOME, '~')})"
+        return (f"switched ON for marketplace {name} (Claude Code checks it at start and updates the plugin)"
+                + whose_setting(name))
+    return (f"would switch ON for marketplace {name} (autoUpdate: true in {settings_path.replace(pc.HOME, '~')})"
+            + whose_setting(name))
+
+
+def whose_setting(name):
+    """G12.43 (row P64): the setting is the marketplace entry's, so it is said to cover every plugin from it."""
+    return f"; the setting is marketplace {name}'s and covers every plugin installed from it, not Pit Stop alone"
 
 
 def folder_points(folder):
@@ -1566,7 +1573,8 @@ def undo(ledger=None, run_cmd=None):
                 e.pop("autoUpdate", None)
         why = _put_back(settings_path, put_entry)
         out.append(f"4. marketplace entry {name}: " + (why or f"put back as it was before setup in {home(settings_path)} "
-                                                       f"(backed up first); Claude Code no longer updates Pit Stop by itself"))
+                                                       f"(backed up first); Claude Code no longer updates Pit Stop, or any other "
+                                                       f"plugin installed from {name}, by itself"))
     # 5. the folders setup tuned
     folders = rec.get("folders") if isinstance(rec.get("folders"), dict) else {}
     if not folders:
