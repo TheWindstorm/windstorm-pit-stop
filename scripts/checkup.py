@@ -27,12 +27,14 @@ The first run keeps a baseline (~/.claude/pit-stop/checkup/baseline.json).
 A run 6 or more days later adds "Since your first checkup": the same numbers
 then and now, from this computer's own history.
 """
+import sys
+if sys.version_info < (3, 9):   # row P66: the floor, read before anything else; the file parses on 3.6
+    sys.exit("Pit Stop: this Python is %d.%d.%d, and Pit Stop needs 3.9 or newer; it did nothing." % sys.version_info[:3])
 import argparse
 import html
 import json
 import os
 import re
-import sys
 sys.dont_write_bytecode = True   # rule 23: no __pycache__ beside the plugin's code (G12.9)
 os.umask(os.umask(0) | 0o022)   # rule 28: nothing we make has group or other write (G12.12)
 import time

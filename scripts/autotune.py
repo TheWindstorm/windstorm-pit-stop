@@ -23,9 +23,11 @@ one has run at least 3 automatic compactions at its new point; a lowering after
 which sessions re-read much more of what the compaction dropped is undone (see
 optimize.check_last_move).
 """
+import sys
+if sys.version_info < (3, 9):   # row P66: the floor, read before anything else; the file parses on 3.6
+    sys.exit("Pit Stop: this Python is %d.%d.%d, and Pit Stop needs 3.9 or newer; it did nothing." % sys.version_info[:3])
 import argparse
 import os
-import sys
 sys.dont_write_bytecode = True   # rule 23: no __pycache__ beside the plugin's code (G12.9)
 os.umask(os.umask(0) | 0o022)   # rule 28: nothing we make has group or other write (G12.12)
 import time
@@ -88,6 +90,13 @@ def main():
         os.makedirs(os.path.dirname(stamp), exist_ok=True)
         with open(stamp, "w") as f:
             f.write(str(int(now)))
+    if not a.force and not a.dry:   # G2.29: the daily tune leaves out every folder under a held path (deny_paths)
+        held, why = pc.held_paths()
+        if why or pc.held_path(project, held):
+            said = f"restart.json could not be read ({why}), so the held folders are not known" if why else \
+                "held (deny_paths in restart.json)"
+            pc.append_log(LOG, f"{project}: left out: {said}; nothing was written")
+            return 0
     try:
         os.nice(19)
     except Exception:

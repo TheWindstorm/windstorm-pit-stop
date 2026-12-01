@@ -12,7 +12,7 @@ This document is the blueprint for Windstorm Pit Stop. If you are an agent build
 2. Each codon is one claim with one proof. The proof is a test named `test_G<n>_<m>_...` in `tests/`. A codon is built when its test exists and passes in CI today. A codon whose test is missing or failing is not built.
 3. A codon whose title ends with "(open)" is planned, not built. Its proof names the test that will prove it.
 4. Never change a file to make it differ from its codon. If a codon is wrong, stop, and change this plan first (Appendix A). Then build.
-5. Pit Stop uses only the Python 3.10+ standard library, and runs as `python3`, or as `python` where `python3` is not a real interpreter.
+5. Pit Stop uses only the Python 3.9+ standard library, and runs as `python3`, or as `python` where `python3` is not a real interpreter.
 6. Every behaviour named here is checked against the code as it is now. The plan describes the code; it is never written from memory.
 7. A name in `code` that this plan does not define (a function, a constant, a setting) is defined in the file its codon names; read that file. Names that belong to Claude Code (environment variables, settings, hook events, `CLAUDE_PLUGIN_ROOT`) are defined in Claude Code's documentation at code.claude.com/docs.
 
@@ -687,7 +687,7 @@ A codon or a PROMISES row counts as proven only by a test the runner collected a
 
 **G19.3 A skip says why and is not a pass.** A skipped test never counts as passed. The summary lists it as `not run here: <test> (<reason>)`. Outside CI, a skip on a condition of the machine, with its reason, does not fail the run; in CI (the environment variable `CI` is `true`), a built proof that did not pass fails it. A skip with no reason, or on no condition of the machine, fails every run. Proof: `test_G19_3_a_skip_is_listed_and_never_counts_as_passed`.
 
-**G19.4 The plan check runs in CI.** CI runs `tests/test_strand.py` on every push and pull request. Its checks, written in this repository: version line; genes under Genes; codon form, heading, numbering; invariant Proofs; named ids exist; no loop in what codons need; genes in Milestones; ASSUMES: on open questions; the changelog's newest Plan entry; the 80-word cap. A built codon's test must pass (G19.1); an open one only names it. Vague words are the lane's hand check, not CI's. Proof: `test_G19_4_ci_runs_the_plan_check`.
+**G19.4 The plan check runs in CI.** CI runs `tests/test_strand.py` on pull requests, main and `release-*`. Its checks, written in this repository: version line; genes under Genes; codon form, heading, numbering; invariant Proofs; named ids exist; no loop in what codons need; genes in Milestones; ASSUMES: on open questions; the changelog's newest Plan entry; the 80-word cap. A built codon's test must pass (G19.1); an open one only names it. Vague words are the lane's hand check, not CI's. Proof: `test_G19_4_ci_runs_the_plan_check`.
 
 **G19.5 The suite never uses the home of the account running it.** `tests/conftest.py` gives the run its own home, Claude Code folder and tmux folder, puts failing stubs for tmux, claude, crontab, systemctl, loginctl and launchctl first on PATH, and fails a test that reaches the real home (less the checkout and Python's libraries) or tmux folder, starts a child with the real HOME, none, or a PATH reaching those programs, or runs one. Seen 2026-11-24. Proof: `test_G19_5_the_suite_never_uses_the_home_of_the_account_running_it`.
 

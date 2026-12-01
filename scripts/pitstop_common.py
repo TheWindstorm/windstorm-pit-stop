@@ -12,6 +12,7 @@ import re
 import subprocess
 import sys
 import time
+import unicodedata
 
 HOME = os.path.expanduser("~")
 CLAUDE_DIR = os.environ.get("CLAUDE_CONFIG_DIR", os.path.join(HOME, ".claude"))
@@ -26,9 +27,9 @@ ASKS = os.path.join(STATE_DIR, "asks")             # background-jobs asks waitin
 SEEN = os.path.join(STATE_DIR, "seen")             # sessions whose Stop hook has run (the plugin is loaded there)
 # Every name Pit Stop itself writes at the top of STATE_DIR (G12.10). A test holds it against the code. A log
 # rotates to "<name>.1"; a settings copy is "<name>.bak-pitstop-<UTC time>". Anything else there is not ours.
-STATE_NAMES = frozenset({"asks", "autotune.log", "bin", "checkup", "config.json", "folders", "holds", "lanes",
-                         "machine-behind.json", "needs-you.md", "nudged", "precompact.log", "released.json",
-                         "restart", "restart.json", "seen", "setup-undo.json", "started", "stop.log", "tuned"})
+STATE_NAMES = frozenset({"asks", "autotune.log", "bin", "checkup", "claude-path.json", "config.json", "folders",
+                         "holds", "lanes", "machine-behind.json", "needs-you.md", "nudged", "precompact.log", "released.json",
+                         "restart", "restart.json", "seen", "setup-undo.json", "started", "status.json", "stop.log", "tuned"})
 
 
 def state_name_is_ours(name):
@@ -199,6 +200,34 @@ def write_json_atomic(path, data, mode=0o600):
     os.replace(tmp, path)
 
 
+def person_file_stop(path):
+    """Why a person's settings file is not written, or None: a symbolic link whose target is not there (G12.54)."""
+    return (f"{path} is a symbolic link to a file that is not there" if os.path.islink(path) and not os.path.exists(path)
+            else None)
+
+
+def write_person_text(path, text, new_mode=0o600):
+    """Write a file that is the person's (settings.json, a folder's settings.local.json, MEMORY.md): whole by rename,
+    with the mode it has (NEW_MODE for a new one). A symbolic link stays a link: the file it points to is written
+    (G12.54). A link to a file that is not there is not written: OSError. Pit Stop's own files: write_json_atomic."""
+    stop = person_file_stop(path)
+    if stop:
+        raise OSError(stop)
+    real = os.path.realpath(path)
+    mode = os.stat(real).st_mode & 0o777 if os.path.exists(real) else new_mode & 0o755
+    os.makedirs(os.path.dirname(real), exist_ok=True)
+    tmp = real + ".tmp-pitstop"
+    with os.fdopen(os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, mode & 0o755), "w") as f:
+        f.write(text)
+    os.chmod(tmp, mode)
+    os.replace(tmp, real)
+
+
+def write_person_json(path, data, new_mode=0o600):
+    """write_person_text() for a settings file."""
+    write_person_text(path, json.dumps(data, indent=2) + "\n", new_mode)
+
+
 def backup(path):
     """Copy a file next to itself as <name>.bak-pitstop-<UTC time>; returns the backup path."""
     if not os.path.exists(path):
@@ -223,7 +252,7 @@ def newest_installed_version():
 def newest_local_version():
     """The newest Claude Code a new session on this machine can start, whatever
     installed it: the native installer's newest, else the version of the
-    claude on PATH (npm, Homebrew, WinGet, mise, ...: see install_method.py).
+    claude sessions run (npm, Homebrew, WinGet, mise, ...: see install_method.py).
     None when neither is found. Restarts with /restart still need the native
     install; this is for judging and reporting "behind"."""
     v = newest_installed_version()
@@ -280,6 +309,40 @@ def tune_wanted(folder, cfg=None):
         return True
     dirs = [_norm_dir(x) for x in lst if isinstance(x, str) and x.strip()]
     return not dirs or _norm_dir(folder) in dirs
+
+
+def held_path(folder, entries):
+    """True when FOLDER starts with one of ENTRIES (restart.json's deny_paths), each side as written or by its real
+    path, so a folder reached through a link is held too (G4.15). What is compared as text stays a bare prefix."""
+    def real(p):
+        try:   # a trailing slash is kept: it is part of what the entry holds
+            return os.path.realpath(p) + (os.sep if p.endswith(os.sep) and os.path.realpath(p) != os.sep else "")
+        except (OSError, ValueError):
+            return p
+    forms = {folder} | ({real(folder)} if os.path.isabs(folder) else set())
+    for e in entries:
+        e = os.path.expanduser(e)
+        starts = {e} | ({real(e)} if os.path.isabs(e) else set())
+        if any(f.startswith(x) for f in forms for x in starts):
+            return True
+    return False
+
+
+def held_paths():
+    """(entries, None): restart.json's deny_paths, [] when there is no restart.json. (None, why) when it is there and
+    could not be read, or deny_paths is not a list of strings: a hold that cannot be read is no reason to write."""
+    f = os.path.join(STATE_DIR, "restart.json")
+    if not os.path.lexists(f):
+        return [], None
+    try:
+        with open(f, encoding="utf-8") as h:
+            d = json.load(h)
+    except (OSError, ValueError) as e:
+        return None, type(e).__name__
+    lst = d.get("deny_paths", []) if isinstance(d, dict) else None
+    if not isinstance(lst, list) or not all(isinstance(x, str) for x in lst):
+        return None, "not one JSON object whose deny_paths is a list of paths"
+    return lst, None
 
 
 def tune_stamp(folder):
@@ -358,15 +421,144 @@ def pid_version(pid):
     return base if re.fullmatch(r"\d+\.\d+\.\d+", base) else None
 
 
+NATIVE_VERSIONS = "/.local/share/claude/versions/"
+
+
+def running_build(pid):
+    """G2.37: what a session's own process runs, read from the process, not from what is installed on disk.
+    (kind, what): ("native", "2.1.332") for Anthropic's native install, its program file there; ("gone", path) when
+    the program file it runs was removed since it started; ("other", name) for any other program (an npm build runs
+    as node); ("unread", why) when the process could not be read. Linux reads /proc/<pid>/exe; macOS has no /proc
+    and reads the program's path from ps."""
+    try:
+        pid = int(pid)
+    except (TypeError, ValueError):
+        return "unread", "no process id"
+    try:
+        exe = os.readlink(f"/proc/{pid}/exe")
+    except OSError as e:
+        if os.path.isdir("/proc/self"):
+            return "unread", type(e).__name__
+        try:
+            exe = subprocess.run(["ps", "-o", "comm=", "-p", str(pid)], capture_output=True, text=True,
+                                 timeout=10).stdout.strip()
+        except Exception as e2:   # noqa: BLE001
+            return "unread", type(e2).__name__
+        if not exe:
+            return "unread", "no such process"
+    deleted = exe.endswith(" (deleted)")
+    path = exe[: -len(" (deleted)")] if deleted else exe
+    if deleted or (os.path.isabs(path) and not os.path.exists(path)):
+        return "gone", path
+    base = os.path.basename(path)
+    if NATIVE_VERSIONS in path.replace(os.sep, "/") and re.fullmatch(r"\d+\.\d+\.\d+", base):
+        return "native", base
+    return "other", base or path
+
+
+def build_said(kind, what):
+    """One plain phrase for a running_build() answer that is not native (log, needs-you, status)."""
+    return {"gone": "its program file was removed since it started",
+            "other": f"it runs {what}, not Anthropic's native install",
+            "unread": f"its running program could not be read ({what})"}.get(kind, f"it runs {what}")
+
+
+_TRUST = {}    # what was read of the account file: {(path, size, time): {folder: True} or an error's name}
+
+
+def trusted_folders():
+    """({folder, ...}, None): the folders Claude Code's account file marks trusted, that one boolean and nothing else
+    kept of it; (None, why) when it could not be read. Never written. Read once for each state of the file."""
+    d = os.environ.get("CLAUDE_CONFIG_DIR")
+    f = os.path.join(d, ".claude.json") if d else os.path.join(HOME, ".claude.json")
+    try:
+        st = os.stat(f)
+        k = (f, st.st_size, st.st_mtime_ns)
+        if k not in _TRUST:
+            with open(f, encoding="utf-8") as h:
+                pr = json.load(h)["projects"]
+            _TRUST.clear()
+            _TRUST[k] = frozenset(unicodedata.normalize("NFC", p) for p, v in pr.items()
+                                  if v.get("hasTrustDialogAccepted") is True)
+        return _TRUST[k], None
+    except (OSError, ValueError, KeyError, TypeError, AttributeError) as e:
+        return None, f"Claude Code's account file: {type(e).__name__}"
+
+
+def main_of_worktree(top):
+    """The main repository's folder when TOP is a git worktree of it: TOP/.git is a file that names
+    MAIN/.git/worktrees/NAME, whose own gitdir file names TOP/.git back. None for anything else (a submodule is)."""
+    try:
+        with open(os.path.join(top, ".git"), encoding="utf-8") as h:
+            line = h.read(4096).strip()
+        inner = os.path.realpath(os.path.join(top, line[len("gitdir:"):].strip())) if line.startswith("gitdir:") else ""
+        trees = os.path.dirname(inner)
+        if os.path.basename(trees) != "worktrees" or os.path.basename(os.path.dirname(trees)) != ".git":
+            return None
+        with open(os.path.join(inner, "gitdir"), encoding="utf-8") as h:
+            back = h.read(4096).strip()
+        return os.path.dirname(os.path.dirname(trees)) if os.path.realpath(back) == os.path.join(top, ".git") else None
+    except (OSError, ValueError):
+        return None
+
+
+def folder_trust(cwd):
+    """G4.53: whether Claude Code would start in CWD without its folder-trust question. ("trusted", None),
+    ("untrusted", None), or ("unread", why). Claude Code goes by the folder's REAL path: trusted when that folder, or
+    one above it, is marked trusted, and nothing above the first folder that holds a ".git" of any kind counts (a
+    submodule and an inner repository are their own; a worktree counts as its main repository too). As seen on
+    2.1.332 and 2.1.333 on Linux; a question it still asks is said, never answered (G4.51)."""
+    try:
+        real = os.path.realpath(cwd) if cwd and os.path.isabs(cwd) else ""
+    except (OSError, ValueError):
+        real = ""
+    if not real or not os.path.isdir(real):
+        return "unread", "its folder is not there or could not be read"
+    good, why = trusted_folders()
+    if good is None:
+        return "unread", why
+    p = real
+    while True:
+        if unicodedata.normalize("NFC", p) in good:
+            return "trusted", None
+        try:
+            os.lstat(os.path.join(p, ".git"))
+            main = main_of_worktree(p)
+            return ("trusted" if main and unicodedata.normalize("NFC", main) in good else "untrusted"), None
+        except FileNotFoundError:
+            pass
+        except OSError as e:
+            return "unread", f"a folder above it: {type(e).__name__}"
+        if p == os.path.dirname(p):
+            return "untrusted", None
+        p = os.path.dirname(p)
+
+
+def is_home(cwd):
+    return bool(cwd) and os.path.realpath(cwd) == os.path.realpath(HOME)
+
+
+def trust_said(kind, why, cwd=None):
+    """One plain phrase for a folder_trust() answer that is not trusted (log, needs-you, status)."""
+    if kind == "untrusted" and is_home(cwd):
+        return ("Claude Code asked the folder-trust question for the home folder at each start seen where the home "
+                "folder is not marked trusted, so Pit Stop does not restart this session; restart it yourself")
+    return ("a restart would stop at Claude Code's folder-trust question: its folder is not marked trusted" if
+            kind == "untrusted" else f"whether a restart would stop at Claude Code's folder-trust question could not be read "
+                                     f"({why})")
+
+
 def registry_sessions():
     """Rows from Claude Code's local session registry (~/.claude/sessions/*.json).
     Not a public interface: it carries what the documented listing lacks
-    (version, the time of the last status change)."""
+    (version, the time of the last status change). Two rows can hold one session id (a resumed session leaves its
+    old row): the row whose process runs is the session's, whichever file is read first (G3.12)."""
     out = {}
     for f in glob.glob(os.path.join(SESSIONS, "*.json")):
         s = read_json(f, {})
         if isinstance(s, dict) and s.get("sessionId") and s.get("pid"):
-            out[s["sessionId"]] = s
+            if pid_alive(s["pid"]) or s["sessionId"] not in out:
+                out[s["sessionId"]] = s
     return out
 
 

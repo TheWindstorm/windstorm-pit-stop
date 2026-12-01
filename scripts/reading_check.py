@@ -15,19 +15,24 @@ Trim rules: one line per memory; duplicate links dropped; memories whose file
 names share a topic (feedback_<topic>_... or feedback-<topic>-...) and have 3+
 members are grouped on shared lines; free-text lines are kept exactly; every
 link is kept; the result must stay under 180 lines and 24 KB or nothing is
-written.
+written. No memory file is touched, but words of the index itself are dropped,
+and the run counts them: the descriptions of grouped lines, the ends of long
+titles and descriptions, "# " headings, duplicate lines. The backup keeps them.
 """
+import sys
+if sys.version_info < (3, 9):   # row P66: the floor, read before anything else; the file parses on 3.6
+    sys.exit("Pit Stop: this Python is %d.%d.%d, and Pit Stop needs 3.9 or newer; it did nothing." % sys.version_info[:3])
 import argparse
 import collections
 import os
 import re
-import sys
 sys.dont_write_bytecode = True   # rule 23: no __pycache__ beside the plugin's code (G12.9)
 os.umask(os.umask(0) | 0o022)   # rule 28: nothing we make has group or other write (G12.12)
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import pitstop_common as pc  # noqa: E402
 
+HEADING = "# Memory index: one line per memory or per topic group; detail lives in each file. Keep under 180 lines."
 LINK = re.compile(r"\[([^\]]+)\]\(([^)\s]+\.md)\)")
 
 
@@ -92,7 +97,7 @@ def trim(text, keep_single=()):
     groups = collections.defaultdict(list)
     for t, f, h in items:
         groups[topic(f)].append((t, f, h))
-    out = ["# Memory index: one line per memory or per topic group; detail lives in each file. Keep under 180 lines.", ""]
+    out = [HEADING, ""]
     out += plain
     if plain:
         out.append("")
@@ -111,6 +116,24 @@ def trim(text, keep_single=()):
         out.append(f"- [{short(t, 48)}]({f}) — {short(h, 110)}" if h else f"- [{short(t, 48)}]({f})")
     out += [""] + grouped
     return "\n".join(out) + "\n"
+
+
+def dropped(text, keep_single=()):
+    """What trim() drops from the index's own words, counted: (number, what it is), the zero ones left out."""
+    items, _, dupes = parse_index(text)
+    sizes = collections.Counter(topic(f) for _, f, _ in items)
+    grouped = [(t, f, h) for t, f, h in items if topic(f) and sizes[topic(f)] >= 3 and f not in keep_single]
+    rest = [x for x in items if x not in grouped]
+
+    def cut(t, n):
+        return short(t, n) != re.sub(r"\s+", " ", t).strip()
+    heads = sum(1 for x in text.splitlines() if x.startswith("# ") and x.strip() != HEADING)
+    return [(n, what) for n, what in (
+        (sum(1 for _, _, h in grouped if h), "description(s) of grouped lines, whole"),
+        (sum(1 for _, _, h in rest if cut(h, 110)), "description(s) cut to 110 characters"),
+        (sum(1 for t, _, _ in items if cut(t, 48)), "title(s) cut to 48 characters"),
+        (heads, "heading line(s) that start with \"# \""),
+        (dupes, "duplicate line(s), with their words")) if n]
 
 
 def main():
@@ -148,12 +171,18 @@ def main():
     if not a.trim:
         return 0
     new = trim(text, set(a.keep_single))
-    before, after = {f for _, f, _ in items}, {m[1] for m in LINK.findall(new)}
+    before, after = all_links, {m[1] for m in LINK.findall(new)}     # every link of the text, also one inside a description
     lost = before - after
     n_new = new.count("\n")
     print(f"Trimmed index: {n_new} lines, {len(new)/1024:.1f} KB, links kept {len(after & before)}/{len(before)}")
+    gone = dropped(text, set(a.keep_single))
+    print("Dropped from the index's own words (no memory file is touched" + ("; the backup keeps them): " if gone else "): ")
+          + ("; ".join(f"{n} {what}" for n, what in gone) or "nothing"))
     if lost:
-        print(f"REFUSING: {len(lost)} links would be lost: {sorted(lost)[:5]}")
+        at = sorted({text.count("\n", 0, m.start()) + 1 for m in LINK.finditer(text) if m.group(2) in lost})
+        print(f"REFUSING: {len(lost)} link(s) would be lost, so nothing was written. They are on line(s) "
+              f"{', '.join(map(str, at))} of the memory index. Put each link on a line of its own that starts with "
+              f"\"- [\", then run this again.")
         return 1
     if n_new > pc.MEMORY_WARN_LINES:
         print("REFUSING: still over 180 lines after trimming; move memories that belong to other projects to those projects first.")
@@ -166,10 +195,7 @@ def main():
         print(new)
         return 0
     b = pc.backup(mi)
-    tmp = mi + ".tmp-pitstop"
-    with open(tmp, "w") as f:
-        f.write(new)
-    os.replace(tmp, mi)
+    pc.write_person_text(mi, new)
     print(f"Written. Backup: {b}")
     return 0
 

@@ -62,7 +62,12 @@ exactly what it typed; otherwise it clears the line and backs off that
 session (30 min, doubling, at most 12 h). At most max_per_run restarts and
 max_per_run compactions per run (default 1 each). After a /restart (done,
 refused or not confirmed) a session is left alone for restart_cooldown
-seconds (6 h). A session that stopped its jobs for a restart the helper then
+seconds (6 h). A session that did not restart when asked is not typed into
+again and again: where its screen shows "Unknown command: /restart" there is
+no second try while the same process runs, and where nothing confirmed the
+restart there is one. Its agent is not asked again to stop its jobs, and the
+needs-you list names it at once. A refusal ("Can't restart") can pass, so it
+is tried again after restart_cooldown, at most four refusals in a row. A session that stopped its jobs for a restart the helper then
 could not do is told, after consent_timeout (30 min), to start them again.
 
 RELOAD (reload_plugins: true; off by default). A session loads a plugin's
@@ -117,6 +122,9 @@ Sessions come from Claude Code's local registry (~/.claude/sessions/*.json,
 not a public interface); if it gives nothing usable the documented
 `claude agents --json` listing is used. A session it cannot read is skipped.
 """
+import sys
+if sys.version_info < (3, 9):   # row P66: the floor, read before anything else; the file parses on 3.6
+    sys.exit("Pit Stop: this Python is %d.%d.%d, and Pit Stop needs 3.9 or newer; it did nothing." % sys.version_info[:3])
 import calendar
 import fnmatch
 import json
@@ -124,7 +132,6 @@ import os
 import re
 import shutil
 import subprocess
-import sys
 sys.dont_write_bytecode = True   # rule 23: no __pycache__ beside the plugin's code (G12.9)
 os.umask(os.umask(0) | 0o022)   # rule 28: nothing we make has group or other write (G12.12)
 import time
@@ -224,6 +231,9 @@ NOTE_MAX = 560          # the longest note ever typed: Claude Code folds longer 
 KEY_NAME_MAX = 40       # letters of a session's name kept in its state key (the key is in a path that is typed)
 REARM_MAX_AGE = 7200    # a re-arm list older than this is history, not a session waiting to be told
 DIALOG = re.compile(r"Do you want|" + PROMPT + r" \d+\.|Enter to confirm|\(y/n\)")
+SEARCH = re.compile(r"\s*search prompts:")   # Claude Code's search of earlier prompts (G4.66): its row under the box
+TRUST_WORDS = ("Yes, I trust this folder", "Do you trust the files in this folder")   # Claude Code's folder-trust question
+TRUST_SAID = "waiting at Claude Code's folder-trust question: the person's choice"     # G4.51 (row P101), word for word
 
 
 def ts():
@@ -350,9 +360,49 @@ def screen(target, escapes=False):
     return rows[-40:]
 
 
+def only_a_suggestion(row):
+    """True when an input box row, with its styles, holds Claude Code's own suggestion and nothing else (G4.65): after
+    the prompt mark one reversed cell (the cursor, on the suggestion's first letter), then dim cells to the end. Read
+    cell by cell from the SGR numbers. Any other number or sequence, a cell that is neither, or no dim cell: not told,
+    so False, and the box counts as text. A person's own text is not dim; what is not read as drawn is not guessed.
+    Pure, for tests."""
+    m = re.fullmatch(r"((?:\x1b\[39m|\x1b\[0?m)*)" + PROMPT + r"[ \u00a0]([^\n]*)", row.rstrip())
+    if not m:
+        return False
+    cells, dim, rev, rest = [], False, False, m.group(2)
+    while rest:
+        e = re.match(r"\x1b\[([0-9;]*)m", rest)
+        if e:
+            for n in (e.group(1) or "0").split(";"):
+                if n == "0":
+                    dim = rev = False
+                elif n == "2":
+                    dim = True
+                elif n == "22":
+                    dim = False
+                elif n == "7":
+                    rev = True
+                elif n == "27":
+                    rev = False
+                elif n not in ("39", "49"):
+                    return False        # a colour, a form not read as drawn
+            rest = rest[e.end():]
+            continue
+        c, rest = rest[0], rest[1:]
+        if c == "\x1b":
+            return False
+        cells.append((c, dim, rev))
+    while cells and cells[-1][0].isspace() and not cells[-1][2]:
+        cells.pop()
+    return (len(cells) > 1 and cells[0][2] and not cells[0][1] and not cells[0][0].isspace()
+            and all(d and not v for _, d, v in cells[1:]))
+
+
 def input_box_text(rows):
     """The text in the input box: from the last prompt row down to the box's
-    bottom border, dimmed suggestion text removed, as one string."""
+    bottom border, dimmed suggestion text removed, as one string. A box of one row that holds only Claude Code's own
+    suggestion reads as empty."""
+    raw = list(rows)
     rows = [ANSI.sub("", DIM_SEG.sub("", l.replace("\u00a0", " ").replace("\u202f", " "))) for l in rows]
     starts = [i for i, l in enumerate(rows) if l.startswith(PROMPT)]
     if not starts:
@@ -362,6 +412,8 @@ def input_box_text(rows):
         if out and re.fullmatch(r"\s*[\u2500\u2501-]{10,}.*", l):
             break
         out.append(l)
+    if len(out) == 1 and only_a_suggestion(raw[starts[-1]]):
+        return ""
     return " ".join(out)[len(PROMPT):].strip()
 
 
@@ -374,16 +426,36 @@ def input_empty(target):
     return input_box_text(screen(target, escapes=True)) == ""
 
 
+def trust_words(rows):
+    """True when the folder-trust question's words are on any row with no input box below them (a reply that
+    only quotes them has the input box under it). Enough to send no key there. Pure, for tests."""
+    rows = [ANSI.sub("", l.replace("\u00a0", " ").replace("\u202f", " ")) for l in rows]
+    at = [i for i, l in enumerate(rows) if any(w in l for w in TRUST_WORDS)]
+    return bool(at) and not any(l.startswith(PROMPT) for l in rows[at[-1] + 1:])
+
+
+def trust_question(rows):
+    """True when Claude Code's folder-trust question is the last thing on the screen: its words, and the
+    question's own last row at the bottom. A shell prompt under it means the session has ended. Pure, for tests."""
+    rows = [l for l in (ANSI.sub("", r) for r in rows) if l.strip()]
+    return trust_words(rows) and ("Enter to confirm" in rows[-1] or any(w in rows[-1] for w in TRUST_WORDS))
+
+
 def rows_busy(rows):
-    """True when the bottom of the screen shows work in progress or a dialog.
-    Only the rows around the input box count: a question in Claude's last reply
-    ("Do you want me to...?") further up is not a dialog. Pure, for tests."""
+    """True when the screen shows work in progress or a dialog. The whole screen is read (G4.51): the
+    folder-trust question anywhere on it, and with no input box every row. With an input box, only the
+    rows around it count: a question in Claude's last reply ("Do you want me to...?") further up is not
+    a dialog. Pure, for tests."""
+    if trust_words(rows):
+        return True
     rows = [ANSI.sub("", l.replace("\u00a0", " ").replace("\u202f", " ")) for l in rows]
     starts = [i for i, l in enumerate(rows) if l.startswith(PROMPT)]
     if not starts:  # no input box at all: something else owns the screen
-        tail = "\n".join(rows[-15:])
-        return "esc to interrupt" in tail or bool(DIALOG.search(tail))
+        whole = "\n".join(rows)
+        return "esc to interrupt" in whole or bool(DIALOG.search(whole))
     i = starts[-1]
+    if any(SEARCH.match(r) for r in rows[i:]):    # G4.66: the box shows empty or an earlier prompt; keys go to the search
+        return True
     return "esc to interrupt" in "\n".join(rows[max(0, i - 4):]) or bool(DIALOG.search("\n".join(rows[i:])))
 
 
@@ -643,6 +715,8 @@ def plan(l, cfg):
         # that cannot come; and if it already stopped them, do not leave it waiting.
         if given_up:
             return "rearm", f"it listed its jobs {int(l['consent_age'])}s ago and no restart is coming ({l['blocked']})"
+        if (l.get("untrusted") or l.get("stopped")) and quiet_stop:   # G4.53, G4.64: no restart follows: for its own sake
+            return "compact", quiet_why
         return "skip", l["blocked"]
     if st == "shell":
         if given_up:
@@ -673,7 +747,7 @@ def allowed(name, cwd, cfg):
         return False
     if name in cfg["deny_names"] or any(fnmatch.fnmatchcase(name, g) for g in cfg["deny_name_globs"]):
         return False
-    return not any(cwd.startswith(os.path.expanduser(p)) for p in cfg["deny_paths"])
+    return not pc.held_path(cwd, cfg["deny_paths"])
 
 
 def lane_key(name, session_id):
@@ -769,8 +843,9 @@ def escalate_days(first, now, cfg=None):
 
 
 def handle_ask(s, key, target, ver, newest, okf, l, now):
-    """Background jobs: leave the ask for the session's Stop hook; type it only
-    for a session that has not loaded the hook, and only when that is cheap."""
+    """Background jobs: leave the ask for the session's Stop hook; type it only for a session that has
+    not loaded the hook, or whose hook has had no turn's end to hand it over at for ask_fallback_after
+    (G4.50, row P95: an idle session may never end one), and only when that is cheap."""
     sid = pc.safe_id(s.get("sessionId"))
     name = s["name"]
     askf = os.path.join(pc.ASKS, sid + ".json")
@@ -789,10 +864,11 @@ def handle_ask(s, key, target, ver, newest, okf, l, now):
         log(f"{name}: {ver}->{newest} background jobs: ask left for its Stop hook" + ("" if LIVE else " (DRY)"))
         return
     if a.get("delivered"):
-        log(f"{name}: {ver}->{newest} skip: asked by its Stop hook {int(now - float(a['delivered']))}s ago; "
+        log(f"{name}: {ver}->{newest} skip: asked {'in a typed note' if a.get('by') == 'typed' else 'by its Stop hook'} {int(now - float(a['delivered']))}s ago; "
             f"its jobs still run (asks again after {CFG['ask_again']}s)")
         return
-    if os.path.exists(os.path.join(pc.SEEN, sid)):
+    hooked = os.path.exists(os.path.join(pc.SEEN, sid))
+    if hooked and now - float(a.get("at") or now) < CFG["ask_fallback_after"]:
         log(f"{name}: {ver}->{newest} skip: ask waits for the end of its next turn (its Stop hook is loaded)")
         return
     if l.get("typing_blocked"):
@@ -814,17 +890,57 @@ def handle_ask(s, key, target, ver, newest, okf, l, now):
     if not input_empty(target) or screen_busy(target):
         log(f"{name}: {ver}->{newest} skip: text in the input box or a dialog on screen")
         return
-    sent, how = type_line(target, ask_note(newest, ver, okf, escalate_days(first, now)))
+    note = ask_note(newest, ver, okf, escalate_days(first, now))
+    # G4.50: one delivery. The ask is marked delivered BEFORE the note is typed (the turn it starts ends in the same
+    # Stop hook, also where that hook is loaded and has ended no turn yet), read again first in case that hook handed it over meanwhile, and unmarked when nothing was sent.
+    if LIVE and not mark_ask(askf, now):
+        log(f"{name}: {ver}->{newest} skip: its Stop hook has the ask, or it could not be marked as typed; not typed")
+        return
+    sent = False
+    try:
+        sent, how = type_line(target, note)
+    finally:
+        if LIVE and not sent:
+            unmark_ask(askf, now)
     note_typing(os.path.join(BASE, "state", key + ".mismatch"), sent, how, now)
+    if sent and hooked and LIVE:
+        log(f"{name}: {ver}->{newest} background jobs: no turn ended since the ask was left "
+            f"{int(now - float(a['at']))}s ago; typed it")
     if sent and LIVE:
         stamp(typedf, now)
 
 
-def confirm_restart(s, newest, wait=150):
-    """True once the SAME session id runs the newest version (waits up to WAIT seconds)."""
+def mark_ask(askf, now):
+    """Mark a waiting ask delivered by typing (G4.50). False when it is no longer waiting or cannot be written."""
+    a = pc.read_json(askf, None)
+    if not isinstance(a, dict) or a.get("delivered"):
+        return False
+    try:
+        pc.write_json_atomic(askf, dict(a, delivered=now, by="typed"))
+        return True
+    except OSError:
+        return False
+
+
+def unmark_ask(askf, now):
+    """Put the ask back as waiting: the note marked at NOW was not sent. Any other mark stays."""
+    a = pc.read_json(askf, None)
+    if isinstance(a, dict) and a.get("by") == "typed" and a.get("delivered") == now:
+        a.pop("by")
+        try:
+            pc.write_json_atomic(askf, dict(a, delivered=None))
+        except OSError:
+            pass
+
+
+def confirm_restart(s, newest, wait=150, target=None):
+    """True once the SAME session id runs the newest version (waits up to WAIT seconds); "trust" as soon
+    as TARGET's pane shows Claude Code's folder-trust question (G4.51); else False."""
     deadline = time.time() + wait
     while time.time() < deadline:
         time.sleep(5)
+        if target and trust_question(screen(target)):
+            return "trust"
         d = pc.registry_sessions().get(s.get("sessionId")) or {}
         if d.get("pid") and (pc.pid_version(d["pid"]) or d.get("version")) == newest:
             return True
@@ -832,6 +948,164 @@ def confirm_restart(s, newest, wait=150):
             if x.get("sessionId") == s.get("sessionId") and pc.pid_version(x.get("pid")) == newest:
                 return True
     return False
+
+
+NO_RESTART_STEP = "end it and start it again yourself"     # G4.64: the one step
+REFUSALS = 4
+TRY_WAIT = 200          # seconds a try can be in flight (6 + confirm_restart's 150, and a margin)
+
+
+def process_id(pid):
+    """What tells one process from another (G4.64): [pid, when it started, the program it runs]; None when it could not
+    be read. A /restart keeps the pid and changes the program, so a restarted session is another process here."""
+    try:
+        pid = int(pid)
+        if os.path.isdir("/proc/self"):
+            with open(f"/proc/{pid}/stat") as f:
+                began = f.read().rsplit(")", 1)[1].split()[19]
+        else:
+            began = subprocess.run(["ps", "-o", "lstart=", "-p", str(pid)], capture_output=True, text=True,
+                                   timeout=10).stdout.strip()
+        return [pid, began, pc.pid_version(pid) or ""] if began else None
+    except (OSError, ValueError, TypeError, IndexError, subprocess.SubprocessError):
+        return None
+
+
+def tries_file(sid):
+    return os.path.join(BASE, "state", sid + ".norestart")
+
+
+def restart_tries(sid, pid):
+    """What the helper already tried on this session's process (G4.64, row P113). Three answers: ("none", None), no
+    record, or one of another process; ("held", record); ("unread", why): then nothing is typed."""
+    try:
+        with open(tries_file(sid), encoding="utf-8") as f:
+            r = json.load(f)
+        times = r["tries"] + r["refused"]
+        if not (isinstance(r["proc"], list) and times and all(isinstance(t, (int, float)) for t in times)
+                and r["answer"] in ("pending", "unknown", "unconfirmed", "refused") and isinstance(r["said"], str)):
+            return "unread", "ValueError"
+    except FileNotFoundError:
+        return "none", None
+    except (OSError, ValueError, KeyError, TypeError) as e:
+        return "unread", type(e).__name__
+    me = process_id(pid)
+    if me is None:
+        return "unread", "its process"
+    return ("held", r) if me == r["proc"] else ("none", None)
+
+
+def keep_tries(sid, rec):
+    """Write the record whole (None: take it off). False when that could not be done."""
+    f = tries_file(sid)
+    try:
+        if rec is None:
+            if os.path.lexists(f):
+                os.remove(f)
+        else:
+            os.makedirs(os.path.dirname(f), exist_ok=True)
+            pc.write_json_atomic(f, rec)
+        return True
+    except OSError:
+        return False
+
+
+def no_more_tries(rec):
+    """Unknown command: one try. Not confirmed, or cut off in the middle: two. Refused: four in a row."""
+    return rec["answer"] == "unknown" or len(rec["tries"]) >= 2 or len(rec["refused"]) >= REFUSALS
+
+
+def tries_said(kind, rec):
+    """What was done and what was read, in one phrase (log and needs-you), never why Claude Code answered so."""
+    if kind == "unread":
+        return f"what the helper tried on it before could not be read ({rec}); nothing is typed"
+    times = sorted(rec["tries"] + rec["refused"])
+    n, at = len(times), ", ".join(time.strftime("%a %H:%M", time.localtime(t)) for t in times)
+    return (f"/restart was typed {n} time{'' if n == 1 else 's'} ({at}); the session did not restart"
+            + (f'; its screen showed "{rec["said"]}"' if rec["said"] else "")
+            + ("; it is not typed again while this process runs" if no_more_tries(rec)
+               else "; it is typed again, not before "
+                    + time.strftime("%a %H:%M", time.localtime(times[-1] + CFG["restart_cooldown"]))))
+
+
+def unknown_rows(rows):
+    """How many rows of the screen are Claude Code's answer "Unknown command: /restart" and nothing else. Pure."""
+    return sum(1 for r in rows if re.fullmatch(r"[^A-Za-z/]*Unknown command: /restart\s*", ANSI.sub("", r)))
+
+
+def refused_rows(rows):
+    """The rows of the screen that are Claude Code's refusal of /restart, its first sentence each (a later one can
+    name a folder). Pure."""
+    found = (re.match(r"[^A-Za-z/]*(Can['\u2019]t restart[^.]*\.?)", ANSI.sub("", r)) for r in rows)
+    # the screen's words are not ours: only letters, digits, spaces, commas and apostrophes go to the log and the lists
+    return [re.sub(r"[^A-Za-z0-9 ,'\u2019]", "", m.group(1)).strip()[:120] for m in found if m]
+
+
+def trust_wait(name, key, target, cwd, now, head):
+    """A session at Claude Code's folder-trust question (G4.51, row P101): say so in the log, keep a record
+    for the needs-you list (state/<key>.trust), tell notify_command once. Nothing is typed or pressed:
+    the answer is the person's."""
+    log(f"{head} {TRUST_SAID}; nothing typed, no key pressed")
+    if not LIVE:
+        return
+    f = os.path.join(BASE, "state", key + ".trust")
+    if os.path.isfile(f):
+        return
+    os.makedirs(os.path.dirname(f), exist_ok=True)
+    with open(f + ".tmp-pitstop", "w") as fh:
+        json.dump({"name": name, "cwd": cwd or "", "target": target, "since": now}, fh)
+    os.replace(f + ".tmp-pitstop", f)
+    notify(f"pit-stop: {name} is {TRUST_SAID}. The helper sends no key there: open that session and answer "
+           f"the question yourself")
+
+
+def trust_waits():
+    """[(name, cwd, since)] of the sessions last seen at the folder-trust question, oldest first."""
+    out = []
+    try:
+        names = sorted(os.listdir(os.path.join(BASE, "state")))
+    except OSError:
+        return out
+    for n in names:
+        if n.endswith(".trust"):
+            d = pc.read_json(os.path.join(BASE, "state", n), None)
+            if isinstance(d, dict) and d.get("name"):
+                out.append((str(d["name"]), str(d.get("cwd") or ""), float(d.get("since") or 0)))
+    return sorted(out, key=lambda x: x[2])
+
+
+def trust_sweep(now, tmux_panes=()):
+    """Each run: look again at every pane recorded at the folder-trust question. Still there: one quiet line.
+    Gone from the screen, or a tmux pane that is not in TMUX_PANES (when that list was read): the record is put
+    away. A pane that cannot be read proves nothing: its record is kept, and that is said."""
+    d = os.path.join(BASE, "state")
+    try:
+        names = sorted(n for n in os.listdir(d) if n.endswith(".trust"))
+    except OSError:
+        return
+    for n in names:
+        f = os.path.join(d, n)
+        rec = pc.read_json(f, None)
+        if not isinstance(rec, dict) or not rec.get("target"):
+            log(f"{n[:-len('.trust')]} wait: its folder-trust record cannot be read; kept")
+            continue
+        who, target = rec.get("name") or n[:-len(".trust")], rec["target"]
+        if tmux_panes and not is_herdr(target) and target not in tmux_panes:
+            log(f"{who}: the pane it waited in at Claude Code's folder-trust question is closed; its record is put away")
+        else:
+            try:
+                rows = screen(target)
+            except Exception:
+                rows = []
+            if not rows:
+                log(f"{who} wait: last seen {TRUST_SAID}; its pane cannot be read now, its record is kept")
+                continue
+            if trust_question(rows):
+                log(f"{who} wait: {TRUST_SAID} (for {int((now - float(rec.get('since') or now)) // 60)} min)")
+                continue
+            log(f"{who}: no longer at Claude Code's folder-trust question; its record is put away")
+        if LIVE:
+            os.remove(f)
 
 
 def rearm_list(okf):
@@ -1052,6 +1326,8 @@ def handle(s, newest, target, now, counts):
 
     last_age = age_of(lastf, now)
     if not behind:
+        if LIVE:
+            keep_tries(sid, None)
         # Up to date. A re-arm list still here means it was restarted (late, or by hand) and never told.
         if os.path.isfile(okf):
             mtime = os.path.getmtime(okf)
@@ -1087,9 +1363,37 @@ def handle(s, newest, target, now, counts):
         log(f"{tag} re-arm list put away: it does not answer an ask on record (left over from another time)")
         archive(okf, "stale", now)
 
-    blocked = None
+    if behind:
+        # G2.37 (row P104): /restart is a command only in Anthropic's native build. The build is read from the
+        # session's own process; one that is not native, removed or unread gets no keys at all (no ask, no
+        # /compact, no /restart), and the needs-you list names it.
+        kind, what = pc.running_build(s.get("pid"))
+        if kind != "native":
+            log(f"{tag} skip: {pc.build_said(kind, what)}; nothing typed (restart it by hand once onto the native "
+                f"install)")
+            return
+
+    blocked, untrusted, stopped = None, False, False
     if behind and last_age is not None and last_age < CFG["restart_cooldown"]:
         blocked = f"a restart was tried by this helper {int(last_age)}s ago (waits {CFG['restart_cooldown']}s)"
+    if behind:   # G4.53: read before anything is typed toward a restart; the flag is never written
+        kind, what = pc.folder_trust(cwd)
+        if kind != "trusted":
+            blocked = f"{pc.trust_said(kind, what, cwd)}; nothing typed (the person's choice, in that folder)"
+            untrusted = True
+        tried, rec = restart_tries(sid, s.get("pid"))      # G4.64: what this process did when it was asked before
+        stopped = tried == "unread" or (tried == "held" and no_more_tries(rec))
+        if stopped:
+            blocked = f"{tries_said(tried, rec)}; {NO_RESTART_STEP}"
+            askf = os.path.join(pc.ASKS, sid + ".json")
+            a = pc.read_json(askf, None)
+            if LIVE and not consented and isinstance(a, dict) and not a.get("delivered"):
+                try:
+                    os.remove(askf)                        # no further ask to stop its jobs
+                except OSError:
+                    pass
+        elif tried == "held" and not blocked and now - max(rec["tries"] + rec["refused"]) < CFG["restart_cooldown"]:
+            blocked = tries_said(tried, rec)               # a run cut off before it wrote its own stamp
     ctx, idle = ctx_and_idle(s)
     if s.get("statusUpdatedAt") and idle >= 0:
         idle = min(now - s["statusUpdatedAt"] / 1000, idle)
@@ -1097,7 +1401,7 @@ def handle(s, newest, target, now, counts):
          "compact_age": last_compact_age(transcript_path(s), now=now),
          "consented": consented, "consent_age": consent_age, "compact_ask_age": age_of(compf, now),
          "idle_point": pc.points(cwd, s.get("sessionId"))["idle_point"],
-         "blocked": blocked, "typing_blocked": typing_blocked}
+         "blocked": blocked, "untrusted": untrusted, "stopped": stopped, "typing_blocked": typing_blocked}
     action, why = plan(l, CFG)
     if action in ("restart", "compact", "rearm"):
         PLANNED.add(target)   # this run has something to type here (now or next run): nothing else is typed into it
@@ -1108,6 +1412,9 @@ def handle(s, newest, target, now, counts):
         return
     if action == "ask":
         handle_ask(s, key, target, ver, newest, okf, l, now)
+        return
+    if trust_question(screen(target)):   # G4.51: the person's choice; nothing below runs, nothing is typed
+        trust_wait(name, key, target, s.get("cwd"), now, f"{tag} skip:")
         return
     if typing_blocked:  # everything below types
         log(f"{tag} skip: {typing_blocked}")
@@ -1153,21 +1460,53 @@ def handle(s, newest, target, now, counts):
         log(f"DRY would /restart {name} ({ver} -> {newest}, ctx {ctx})")
         counts["restart"] += 1
         return
-    sent, how = type_line(target, "/restart")
+    # G4.64: the try is written down before it is typed, so a run cut off in its wait is a try too
+    prior = rec if tried == "held" else None
+    me = process_id(s.get("pid"))
+    had = prior or {"tries": [], "refused": []}
+    this = {"proc": me, "tries": had["tries"] + [now], "refused": had["refused"], "answer": "pending", "said": ""}
+    if me is None or not keep_tries(sid, this):
+        log(f"{name}: skip: the try could not be written down first; /restart not typed")
+        return
+    was, sent = screen(target), False
+    seen, denied = unknown_rows(was), len(refused_rows(was))
+    try:
+        sent, how = type_line(target, "/restart")
+    finally:
+        if not sent:
+            keep_tries(sid, prior)
     note_typing(mmf, sent, how, now)
     if not sent:
         return
     counts["restart"] += 1
     stamp(lastf, now)  # tried: whatever happens next, leave it alone for restart_cooldown
     time.sleep(6)
-    if any("Can't restart" in r for r in screen(target)):
-        log(f"{name}: /restart refused by Claude Code (see its pane); next try after {CFG['restart_cooldown']}s")
+    refusal = refused_rows(screen(target))
+    if len(refusal) > denied:                      # it can pass, so it is no try of the two: four in a row
+        this.update(tries=had["tries"], refused=had["refused"] + [now], answer="refused", said=refusal[-1])
+        keep_tries(sid, this)
+        log(f"{name}: /restart refused by Claude Code (see its pane): {tries_said('held', this)}; {NO_RESTART_STEP}")
         notify(f"pit-stop: {name} refused /restart; see its pane")
         return
-    if not confirm_restart(s, newest):
-        log(f"{name}: RESTART NOT CONFIRMED on {newest} yet; if it lands, the next run tells it to start its jobs again")
+    got = unknown_rows(screen(target)) <= seen and confirm_restart(s, newest, target=target)
+    if got == "trust":
+        keep_tries(sid, None)
+        trust_wait(name, key, target, s.get("cwd"), now, f"{name}: restarted, and")
+        return
+    if got is not True:
+        this.update(answer="unconfirmed", refused=[])
+        if unknown_rows(screen(target)) > seen:
+            this.update(answer="unknown", said="Unknown command: /restart")
+        keep_tries(sid, this)
+        if this["answer"] == "unknown":
+            log(f"{name}: NOT RESTARTED: {tries_said('held', this)}; {NO_RESTART_STEP}")
+            notify(f"pit-stop: {name} did not restart when asked; {NO_RESTART_STEP}")
+            return
+        log(f"{name}: RESTART NOT CONFIRMED on {newest} yet; if it lands, the next run tells it to start its jobs again"
+            f" ({tries_said('held', this)})")
         notify(f"pit-stop: {name} /restart not confirmed; check its pane")
         return
+    keep_tries(sid, None)
     jobs = rearm_list(okf)
     log(f"{shown}: RESTARTED {ver} -> {newest}, same session"
         + (f"; {len(jobs)} job(s) to start again" if jobs else "; nothing typed after (no re-arm list)"))
@@ -1430,10 +1769,11 @@ def tune_every():
     return pc.tune_every()
 
 
-def tune_due(sessions, now, cfg, tuned_dir=None, week=None):
+def tune_due(sessions, now, cfg, tuned_dir=None, week=None, starts=None):
     """The folder whose tune is due (WEEK: seconds between tunes, default
     tune_every()), or None: among the running sessions
-    the helper may touch, the folder tuned longest ago (never tuned first).
+    the helper may touch, the folder tuned longest ago (never tuned first). A
+    folder whose last started tune left no stamp waits a day (STARTS, G2.36).
     Pure but for the stats of the stamp files autotune.py leaves."""
     tuned_dir = tuned_dir or os.path.join(pc.STATE_DIR, "tuned")
     week = tune_every() - 600 if week is None else week
@@ -1446,6 +1786,9 @@ def tune_due(sessions, now, cfg, tuned_dir=None, week=None):
             continue
         folder = os.path.abspath(cwd)
         if not pc.tune_wanted(folder):          # config.json "tune_folders": a test group only
+            continue
+        begun = (tune_starts() if starts is None else starts).get(pc.project_key(folder))
+        if begun and 0 <= now - begun["at"] < 86400:
             continue
         try:
             at = os.path.getmtime(os.path.join(tuned_dir, pc.project_key(folder)))
@@ -1467,18 +1810,97 @@ def machine_busy():
 OWN_UNIT = "pit-stop-restart.service"      # the one unit /pit-stop setup --fleet installs (setup.py install_timer)
 
 
-def under_service(cgroup="/proc/self/cgroup"):
-    """OWN_UNIT when systemd runs THIS helper as that unit's own run: a line of the process's own cgroup file (one
-    "0::/path" line, or the older layout's several "N:name:/path" lines) whose path ends in /OWN_UNIT. Any other unit
-    (cron.service, a tmux server's own service, a unit of the person's) or a file that could not be read: None, and
-    the tune starts as 0.6.1 does. Seen 2026-11-24 (systemd 255): a Type=oneshot unit ends what its main process
-    started, even in a new session, when that process exits (G2.28); not known of other units."""
+def units_own_run(proc="/proc", pid=None):
+    """True when systemd itself started this run: the leader of its session is a child of systemd. A crontab line's
+    leader is cron's child and a tmux pane's is tmux's, so a helper there is not its unit's own run. Not read: False."""
+    try:
+        def stat(p):
+            with open(os.path.join(proc, str(p), "stat")) as f:
+                text = f.read()
+            return text[text.index("(") + 1:text.rindex(")")], text[text.rindex(")") + 2:].split()
+        leader = stat(os.getpid() if pid is None else pid)[1][3]      # session id
+        return stat(stat(leader)[1][1])[0] == "systemd"               # the name of the leader's parent
+    except (OSError, ValueError, IndexError):
+        return False
+
+
+def unit_keeps_its_children(unit, user, run=None):
+    """True only when systemd says this unit's KillMode leaves what it started alone; not told: False."""
+    try:
+        r = (run or subprocess.run)(["systemctl", *(["--user"] if user else []), "show", unit, "-p", "KillMode", "--value"],
+                                    capture_output=True, text=True, timeout=10, stdin=subprocess.DEVNULL)
+        return r.returncode == 0 and (r.stdout or "").strip() in ("process", "none")
+    except (OSError, subprocess.SubprocessError):
+        return False
+
+
+def under_service(cgroup="/proc/self/cgroup", own_run=None, keeps=None):
+    """The systemd service this run is, whatever its name, when that service ends what the run starts; else None.
+    Read from the process's own cgroup file (one "0::/path" line, or the older layout's several "N:name:/path" lines).
+    Seen 2026-11-24 (systemd 255): a Type=oneshot unit ends what its main process started, even in a new session, when
+    that process exits (G2.28). Seen 2026-11-29: the same in a unit made by hand under another name (G2.36, row P103:
+    about 2,660 tunes started and cut off in five days). OWN_UNIT by its name alone; any other only when this is the
+    unit's own run (not a crontab line or a tmux pane inside one) and its KillMode does not leave children alone. A
+    file that could not be read (a Mac): None, and the tune starts as 0.6.1 does."""
     try:
         with open(cgroup) as f:
-            lines = f.read().strip().splitlines()
+            paths = [l.rsplit(":", 1)[-1].rstrip("/") for l in f.read().strip().splitlines()]
     except OSError:
         return None
-    return OWN_UNIT if any(l.rsplit(":", 1)[-1].rstrip("/").endswith("/" + OWN_UNIT) for l in lines) else None
+    if any(p.endswith("/" + OWN_UNIT) for p in paths):
+        return OWN_UNIT
+    path = next((p for p in paths if p.endswith(".service")), None)
+    if not path or not (own_run or units_own_run)():
+        return None
+    unit = os.path.basename(path)
+    return None if (keeps or unit_keeps_its_children)(unit, "/user@" in path) else unit
+
+
+TUNE_STARTS = os.path.join(BASE, "state", "tune-starts.json")
+TUNE_GRACE = 900       # seconds a started tune may take before it is said not to have finished
+
+
+def tune_starts():
+    """{folder key: {"folder", "at"}} for each tune this helper started that left no stamp since (G2.36)."""
+    d = pc.read_json(TUNE_STARTS, {})
+    out = {}
+    for k, v in (d.items() if isinstance(d, dict) else ()):
+        if not isinstance(v, dict) or not isinstance(v.get("at"), (int, float)) or isinstance(v["at"], bool) \
+                or not isinstance(v.get("folder"), str):
+            continue
+        try:
+            if os.path.getmtime(os.path.join(pc.STATE_DIR, "tuned", k)) >= v["at"] - 5:
+                continue                       # it got as far as its stamp
+        except OSError:
+            pass
+        out[k] = v
+    return out
+
+
+def tunes_unfinished(now):
+    """[(folder, seconds since)] for the tunes the helper started, longer than TUNE_GRACE and less than a week ago,
+    that left no stamp (G2.36)."""
+    return sorted((v["folder"], now - v["at"]) for v in tune_starts().values()
+                  if TUNE_GRACE <= now - v["at"] < 7 * 86400)
+
+
+def tunes_stand_still(sessions, now):
+    """Seconds since the newest tune of any running session's folder, when tuning is on and that is over a day (and
+    two hours of slack) ago, or None (G2.36)."""
+    if pc.config().get("auto_tune") is not True or not CFG.get("fleet_tune", True):
+        return None
+    ages, seen = [], set()
+    for s in sessions:
+        cwd = s.get("cwd")
+        if cwd and s.get("name") and allowed(s["name"], cwd, CFG) and os.path.isdir(cwd) and pc.tune_wanted(cwd):
+            f = pc.tune_stamp(os.path.abspath(cwd))
+            if f not in seen:
+                seen.add(f)
+                try:
+                    ages.append(now - os.path.getmtime(f))
+                except OSError:
+                    pass
+    return min(ages) if ages and min(ages) >= tune_every() + 7200 else None
 
 
 def start_tune(sessions, now):
@@ -1522,6 +1944,7 @@ def start_tune(sessions, now):
                          stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True)
     with open(runf, "w") as f:
         f.write(str(p.pid))
+    pc.write_json_atomic(TUNE_STARTS, dict(tune_starts(), **{pc.project_key(folder): {"folder": folder, "at": now}}), 0o600)
     log(f"tune started for {folder.replace(pc.HOME, '~')} (in the background; result in autotune.log)")
     return folder
 
@@ -1560,6 +1983,17 @@ def too_early(argv=None, now=None):
     return max(0, t - (time.time() if now is None else now))
 
 
+def leave_status(sessions, newest, stopped=None, **kw):
+    """G8.11: each live run leaves the machine's status file; a run that could not is said in the log."""
+    if not LIVE or ONLY is not None:
+        return
+    try:
+        import needs_you
+        needs_you.write_status(sessions, newest, time.time(), stopped=stopped, **kw)
+    except Exception as e:
+        log(f"status file: skip: error {type(e).__name__}: {str(e)[:120]}")
+
+
 def main():
     bad = unknown_options()
     if bad:
@@ -1571,6 +2005,7 @@ def main():
         return
     if CFG_STOP:   # G4.46: its settings could not be read: acts on no session and takes no step its keys switch
         log(CFG_STOP)
+        leave_status([], None, "restart.json could not be read")
         return
     for w in CFG_WARNINGS:
         log(w)
@@ -1586,6 +2021,19 @@ def main():
     sessions, _ = pc.live_sessions()
     if not sessions:
         log("no running sessions found (registry and `claude agents --json` both empty); exit")
+        if trust_waits():   # G4.51: the only session may be the one at the question, and it is on no list
+            try:
+                trust_sweep(time.time(), set(panes().values()))
+            except Exception as e:
+                log(f"folder-trust records: skip: error {type(e).__name__}: {str(e)[:120]}")
+        try:
+            os.listdir(pc.SESSIONS)
+            unread = None
+        except FileNotFoundError:
+            unread = None
+        except OSError:              # a list that cannot be read is never "no sessions"
+            unread = "the list of sessions could not be read"
+        leave_status([], newest, unread)
         return
     if LIVE:
         for d in ("state", "ok"):
@@ -1597,6 +2045,7 @@ def main():
         # say so in one line instead of a traceback every run. Nothing can be typed without it.
         log(f"tmux cannot be run ({type(e).__name__}: {str(e)[:80]}); nothing done. Fleet mode needs tmux on PATH: "
             f"/pit-stop setup --fleet writes a timer with a PATH that has it")
+        leave_status([], newest, "tmux could not be run")
         return
     hmap = herdr_targets(CFG)   # {} unless "herdr" is switched on (G4.36)
     counts = {"restart": 0, "compact": 0, "reload": 0}
@@ -1621,6 +2070,10 @@ def main():
             log(f"reload rule: skip this run: cannot read the installed plugin ({type(e).__name__})")
     TYPED.clear()
     PLANNED.clear()
+    try:
+        trust_sweep(now, set(tty_map.values()))   # G4.51: such a session is not in the live list, so its pane is read from its record
+    except Exception as e:
+        log(f"folder-trust records: skip: error {type(e).__name__}: {str(e)[:120]}")
     for s in sorted(sessions, key=lambda x: x["name"]):
         try:
             target = tty_map.get(pid_tty(s.get("pid")) or "") or hmap.get(s.get("sessionId") or "")
@@ -1633,6 +2086,7 @@ def main():
             maybe_reload(s, target, now, counts, info)
         except Exception as e:  # one odd session (an unreadable transcript, a vanished pane) never stops the run
             log(f"{s.get('name') or '?'}: skip: error {type(e).__name__}: {str(e)[:120]}")
+    leave_status(sessions, newest or pc.newest_local_version(), panes=tty_map, herdr=hmap)
     if LIVE and ONLY is None and CFG.get("needs_you", True):
         try:   # about once an hour: the short list of what needs a person (~/.claude/pit-stop/needs-you.md)
             import needs_you

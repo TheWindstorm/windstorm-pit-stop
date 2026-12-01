@@ -1,5 +1,12 @@
 name: tests
-on: [push, pull_request]
+on:
+  pull_request:
+  push:
+    branches: [main, "release-*"]
+# A newer push to a pull request cancels that one's older run; never a run on main or on a release branch.
+concurrency:
+  group: tests-${{ github.event_name == 'pull_request' && github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' && !startsWith(github.head_ref, 'release-') }}
 permissions:
   contents: read
 jobs:
