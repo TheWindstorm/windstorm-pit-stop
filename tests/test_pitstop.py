@@ -4917,6 +4917,9 @@ def test_G12_54_a_settings_file_keeps_its_mode_and_a_link_stays_a_link(tmp_path,
     assert su._put_back(str(sp), lambda d: d.update(x=1)).startswith("NOT changed: ") and not (dot / "gone.json").exists()
     with pytest.raises(OSError):
         pc.write_person_json(str(sp), {})
+    readme = open(os.path.join(ROOT, "README.md"), encoding="utf-8").read()
+    assert "The file keeps the mode it has" in readme and "The file and its backups end without" not in readme
+
 
 
 def test_G12_33_undo_names_by_path_everything_it_leaves(tmp_path, monkeypatch, capsys):
