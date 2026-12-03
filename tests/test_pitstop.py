@@ -232,7 +232,7 @@ def test_G1_21_status_says_when_no_python_runs_the_hooks(tmp_path, monkeypatch):
     now = time.time()
     sess = [_s("A", version="2.1.322", now=now)]
     for win, answers, said in ((True, False, True), (True, True, False), (False, False, False)):
-        monkeypatch.setattr(ny, "sys", _WinView() if win else sys)
+        monkeypatch.setattr(ny, "sys", _WinView() if win else _PosixView())
         monkeypatch.setattr(ny, "_HOOK_PY", {os.environ.get("PATH", ""): answers})
         if not win:
             monkeypatch.setattr(ny, "hook_python_answers", lambda run=None: pytest.fail("asked off Windows"))
@@ -2097,7 +2097,7 @@ def test_G2_37_restart_only_into_a_native_build(tmp_path, monkeypatch, capsys):
     assert "A" not in d["behind_new"] and "B" in d["behind_new"]
     text = ny.render(d, now)
     for win in (False, True):           # G2.40: Windows's own step, in the list and in its headline, on every system
-        monkeypatch.setattr(ny, "sys", _WinView() if win else sys)
+        monkeypatch.setattr(ny, "sys", _WinView() if win else _PosixView())
         text, head = ny.render(d, now), ny.headline(d)
         assert "- A (on 2.1.319): it runs node" in text and "Nothing needs you" not in text, text
         if win:
@@ -4966,6 +4966,11 @@ class _WinView:
 
     def __getattr__(self, k):
         return getattr(sys, k)
+
+
+class _PosixView(_WinView):
+    """sys as a module sees it on Linux (platform only): the other half of a test that reads both, on every system."""
+    platform = "linux"
 
 
 def test_G2_40_on_windows_a_live_session_is_never_said_gone(tmp_path, monkeypatch):
