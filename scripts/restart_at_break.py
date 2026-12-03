@@ -171,7 +171,7 @@ def read_settings(path):
     if not os.path.lexists(path):
         return {}, None
     shown = "~/" + shlex.quote(path[len(pc.HOME) + 1:]) if path.startswith(pc.HOME + os.sep) else shlex.quote(path)
-    look = f"to see where it stops: python3 -m json.tool {shown}"
+    look = f"to see where it stops: {pc.PY_SHOWN} -m json.tool {shown}"
     try:
         with open(path, "rb") as f:
             raw = f.read()

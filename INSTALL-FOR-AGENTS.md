@@ -33,6 +33,8 @@ Requirements line, in its Install section, names the oldest version it runs on. 
 python3 --version
 ```
 
+On Windows run `python --version` instead (or `py -3 --version` where the Python launcher is): `python3` there is often the Microsoft Store's app alias, which prints "Python was not found" and exits 9009 even with Python installed. If `python` gives only that message too, Python is not installed.
+
 If it is missing or older, tell the person, and go on only if they say so. Claude Code fetches the catalog with git:
 
 ```bash

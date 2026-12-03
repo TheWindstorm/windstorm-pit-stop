@@ -141,6 +141,73 @@ def test_G1_1_hook_decisions(tmp_path):
             assert ("middle of a task" in out) == (name == "env_ceiling"), name
 
 
+
+_CMD_SPANS = re.compile(r"`([^`\n]+)`|```[a-z]*\n(.*?)```", re.S)
+
+
+def _doc_commands(rel):
+    """Each command a doc hands a person or an agent: its inline code spans and the lines of its code blocks."""
+    with open(os.path.join(ROOT, rel), encoding="utf-8") as f:
+        text = f.read()
+    out = []
+    for one, block in _CMD_SPANS.findall(text):
+        out += [one] if one else [ln for ln in block.splitlines() if ln.strip()]
+    return text, out
+
+
+def test_G1_21_the_skill_never_hands_windows_a_bare_python3():
+    """On a stock Windows 11 laptop "python3" is the Microsoft Store's app alias: it prints "Python was not
+    found ..." and exits 9009 without running the script, even with Python installed. Every script command the skill
+    hands its agent names <python>, and the skill says once what <python> is on Windows (python, or py -3 where the
+    launcher is) and what to do when only the Store's alias answers."""
+    text, cmds = _doc_commands("skills/pit-stop/SKILL.md")
+    runs = [c for c in cmds if "<scripts>/" in c]
+    assert len(runs) >= 5 and all(c.startswith("<python> -I <scripts>/") for c in runs), runs
+    assert not [c for c in cmds if re.match(r"python3\s+\S", c)], cmds          # a command, not the name alone
+    said = text.split("Run them with `<python> -I`.", 1)[1].split("\n", 1)[0]
+    for w in ("`<python>` is `python3`", "on Windows it is `python`", "`py -3`", "Python was not found", "9009",
+              "Python is not installed", "Python 3.9 or newer", "run nothing else"):
+        assert w in said, (w, said)
+
+
+def test_G1_21_a_person_on_windows_is_given_python_beside_each_python3():
+    """For what a person types: where README or INSTALL-FOR-AGENTS gives a python3 command that is also
+    meant for Windows (the undo, the version check), the same place gives the Windows form. The fleet lines are
+    Linux and macOS only (fleet mode is not on Windows)."""
+    readme, _ = _doc_commands("README.md")
+    line = next(l for l in readme.splitlines() if "`python3 -I scripts/setup.py --undo`" in l)
+    assert "on Windows `python -I scripts/setup.py --undo`" in line and "`py -3 -I scripts/setup.py --undo`" in line
+    req = next(l for l in readme.splitlines() if l.startswith("Requirements:"))
+    assert "9009" in req and "`py -3`" in req and "the commands you type" in req, req
+    agents, _ = _doc_commands("INSTALL-FOR-AGENTS.md")
+    after = agents.split("```bash\npython3 --version\n```\n", 1)[1]
+    assert after.lstrip().startswith("On Windows run `python --version`") and "`py -3 --version`" in after, after[:300]
+
+
+def test_G1_21_no_command_handed_out_joins_with_and_or_sets_a_prefix():
+    """Windows PowerShell 5.1 (the one a stock Windows 11 opens) refuses && and ||, and neither
+    it nor cmd runs VAR=value cmd. No command the skill, README or INSTALL-FOR-AGENTS hands out uses either. (The
+    hook command lines in hooks/hooks.json run in Git Bash, a POSIX shell, and keep theirs.)"""
+    for rel in ("skills/pit-stop/SKILL.md", "README.md", "INSTALL-FOR-AGENTS.md"):
+        _, cmds = _doc_commands(rel)
+        bad = [c for c in cmds if "&&" in c or "||" in c or re.match(r"(?:[A-Z_][A-Z0-9_]*=\S*\s+)+\S", c)]
+        assert bad == [], (rel, bad)
+
+
+def test_G1_21_printed_commands_name_the_python_a_person_types(tmp_path, monkeypatch):
+    """For the words a script prints: the helper's step for a restart.json it cannot read names python on
+    Windows and python3 elsewhere (status shows that line on every system)."""
+    import pitstop_common as pc
+    import restart_at_break as rab
+    assert pc.PY_SHOWN == ("python" if sys.platform == "win32" else "python3")
+    (tmp_path / "restart.json").write_bytes(b"{")
+    for shown in ("python", "python3"):
+        monkeypatch.setattr(pc, "PY_SHOWN", shown)
+        _, stop = rab.read_settings(str(tmp_path / "restart.json"))
+        assert f"to see where it stops: {shown} -m json.tool " in stop, stop
+        assert ("python3" in stop) == (shown == "python3"), stop
+
+
 def test_G1_2_hook_always_allows_manual_bad_and_missing(tmp_path):
     p = transcript(tmp_path, "m", [a("tool_use")])
     assert run_hook({"trigger": "manual", "transcript_path": p}, tmp_path) == (0, "")
@@ -4205,7 +4272,13 @@ def test_G9_7_checkup_names_an_older_install_that_wins(tmp_path, monkeypatch):
               key: [{"scope": "user", "installPath": new, "version": "0.6.3"}]})
     o = ck.older_install(proj, root=old)
     assert (o["old_scope"], o["new_scope"]) == ("local", "user")
-    assert o["command"] == f"cd {proj} && claude plugin uninstall windstorm-pit-stop@dev --scope local"
+    unin = "claude plugin uninstall windstorm-pit-stop@dev --scope local"
+    assert o["command"] == (f"in {proj}, run: {unin}" if sys.platform == "win32" else f"cd {proj} && {unin}"), o
+    # G1.21: Windows PowerShell 5.1 and cmd join nothing with && or ||: there it is two steps in words
+    monkeypatch.setattr(ck, "sys", _WinView())
+    w = ck.older_install(proj, root=old)["command"]
+    monkeypatch.setattr(ck, "sys", sys)
+    assert w == f"in {proj}, run: {unin}" and "&&" not in w and "||" not in w, w
     # an odd registry never stops the checkup
     (cdir / "plugins" / "installed_plugins.json").write_text("{not json")
     assert ck.older_install(proj, root=old) is None
