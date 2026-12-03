@@ -24,18 +24,6 @@ def usage(n):
 
 
 
-def _posix_sh():
-    """The shell Claude Code runs a hook command with: sh on Linux and macOS. On Windows, Git for Windows' bash
-    (Claude Code's own choice there; CLAUDE_CODE_GIT_BASH_PATH names it when set). Never WSL's bash.exe in System32,
-    which is another system. None when there is none."""
-    import shutil
-    if os.name != "nt":
-        return shutil.which("sh")
-    for p in (os.environ.get("CLAUDE_CODE_GIT_BASH_PATH"), r"C:\Program Files\Git\bin\bash.exe", shutil.which("bash")):
-        if p and os.path.isfile(p) and "system32" not in p.lower():
-            return p
-    return None
-
 
 def _hook_path(p):
     """A path as Claude Code substitutes it into a Git Bash hook on Windows: forward slashes. Unchanged elsewhere."""
@@ -311,7 +299,8 @@ def test_G1_13_hook_command_falls_back_to_python_when_python3_is_a_stub(tmp_path
     and must pass the hook's own exit code through (2 = hold the compaction) on every system."""
     import pytest
     import shutil
-    sh = _posix_sh()
+    from _hookshell import posix_sh
+    sh = posix_sh()
     if sh is None and (os.name == "nt" or not shutil.which("sh")):   # the same as `sh is None`, read from the machine
         pytest.skip("needs a POSIX sh")
     command = json.load(open(os.path.join(ROOT, "hooks", "hooks.json")))["hooks"]["PreCompact"][0]["hooks"][0]["command"]
@@ -346,7 +335,8 @@ def test_G1_14_a_hook_whose_plugin_folder_is_gone_lets_claude_code_go_on(tmp_pat
     each hook exits 0 and prints nothing: the compaction (or the stop, or the start) simply goes ahead."""
     import shutil
     import pytest
-    sh = _posix_sh()
+    from _hookshell import posix_sh
+    sh = posix_sh()
     if sh is None and (os.name == "nt" or not shutil.which("sh")):   # the same as `sh is None`, read from the machine
         pytest.skip("needs a POSIX sh")
     hooks = json.load(open(os.path.join(ROOT, "hooks", "hooks.json")))["hooks"]
@@ -936,7 +926,8 @@ def test_G1_12_every_hook_command_uses_the_python_probe_and_the_stop_command_pas
     Stop hook's exit 2 (hand the ask to Claude) comes through it unchanged."""
     import shutil
     import pytest
-    sh = _posix_sh()
+    from _hookshell import posix_sh
+    sh = posix_sh()
     if sh is None and (os.name == "nt" or not shutil.which("sh")):   # the same as `sh is None`, read from the machine
         pytest.skip("needs a POSIX sh")
     hooks = json.load(open(os.path.join(ROOT, "hooks", "hooks.json")))["hooks"]

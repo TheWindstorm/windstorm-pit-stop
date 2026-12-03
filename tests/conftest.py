@@ -43,7 +43,9 @@ _SESSION_TMP = tempfile.mkdtemp(prefix="pitstop-tests-", dir=_run_root())
 
 
 def pytest_report_header(config):
-    return f"the run's own folder (home, Claude folder, tmux folder, temporary files): {_SESSION_TMP}"
+    from _hookshell import posix_sh
+    return [f"the run's own folder (home, Claude folder, tmux folder, temporary files): {_SESSION_TMP}",
+            f"the shell the hook-command tests run the hook line with: {posix_sh() or 'none found (those tests skip)'}"]
 os.environ.update(HOME=os.path.join(_SESSION_TMP, "home"), USERPROFILE=os.path.join(_SESSION_TMP, "home"),
                   APPDATA=os.path.join(_SESSION_TMP, "home", "AppData", "Roaming"),
                   LOCALAPPDATA=os.path.join(_SESSION_TMP, "home", "AppData", "Local"), CLAUDE_CONFIG_DIR=os.path.join(_SESSION_TMP, "home", ".claude"),
