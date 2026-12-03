@@ -4860,9 +4860,11 @@ def test_G2_40_on_windows_a_live_session_is_never_said_gone(tmp_path, monkeypatc
         monkeypatch.setattr(pc, "sys", view)
         monkeypatch.setattr(ny, "sys", view)
         monkeypatch.setattr(pc, "running_build", read)       # it reads the module's sys: the view in force
+        win = view is not sys or sys.platform == "win32"
+        if win:   # Claude Code keys its trusted folders "C:/..." there, and folder_trust compares "C:\...": never reached
+            monkeypatch.setattr(pc, "folder_trust", lambda cwd: pytest.fail("folder_trust reached on Windows (row 0.6.5 (b))"))
         text = ny.render(ny.collect([s], "2.1.322", now), now)
         assert "no such process" not in text, text
-        win = view is not sys or sys.platform == "win32"
         assert (f"Restart by hand ({pc.WIN_BY_HAND}):" in text) == win and ("onto the native install" in text) != win \
             or kind == "native", text
         if win:
