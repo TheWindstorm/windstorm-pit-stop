@@ -22,7 +22,9 @@ os.environ.setdefault("PYTHONUSERBASE", site.getuserbase())   # the runner's own
 _UID = os.getuid() if hasattr(os, "getuid") else "windows"   # Windows has no uid and no tmux: the name is only a path
 REAL_TMUX = sorted({os.path.join(d, f"tmux-{_UID}") for d in ("/tmp", os.environ.get("TMUX_TMPDIR") or "/tmp")})
 _SESSION_TMP = tempfile.mkdtemp(prefix="pitstop-tests-")
-os.environ.update(HOME=os.path.join(_SESSION_TMP, "home"), USERPROFILE=os.path.join(_SESSION_TMP, "home"), CLAUDE_CONFIG_DIR=os.path.join(_SESSION_TMP, "home", ".claude"),
+os.environ.update(HOME=os.path.join(_SESSION_TMP, "home"), USERPROFILE=os.path.join(_SESSION_TMP, "home"),
+                  APPDATA=os.path.join(_SESSION_TMP, "home", "AppData", "Roaming"),
+                  LOCALAPPDATA=os.path.join(_SESSION_TMP, "home", "AppData", "Local"), CLAUDE_CONFIG_DIR=os.path.join(_SESSION_TMP, "home", ".claude"),
                   TMUX_TMPDIR=os.path.join(_SESSION_TMP, "tmux"))
 for _k in ("XDG_RUNTIME_DIR", "DBUS_SESSION_BUS_ADDRESS", "TMUX", "TMUX_PANE"):
     os.environ.pop(_k, None)
