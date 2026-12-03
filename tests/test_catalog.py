@@ -55,7 +55,7 @@ def need_github():
 def tag_commit(url, tag):
     """The commit a tag names on its remote (an annotated tag's ^{} line wins), or None when there is no such tag."""
     out = subprocess.run(["git", "ls-remote", url, f"refs/tags/{tag}", f"refs/tags/{tag}^{{}}"], capture_output=True,
-                         text=True, timeout=60, env=dict(os.environ, GIT_TERMINAL_PROMPT="0"))
+                         text=True, encoding="utf-8", timeout=60, env=dict(os.environ, GIT_TERMINAL_PROMPT="0"))
     assert out.returncode == 0, f"git ls-remote {url}: {out.stderr.strip()}"
     refs = dict(reversed(ln.split("\t")) for ln in out.stdout.splitlines() if "\t" in ln)
     return refs.get(f"refs/tags/{tag}^{{}}") or refs.get(f"refs/tags/{tag}")
@@ -67,7 +67,7 @@ NOT_READ = "this tree's commit could not be read"
 def tree_commit(root):
     """The commit of the git checkout whose top folder is ROOT, or None when git cannot say (no git checkout there, or
     ROOT is only a folder inside another repository)."""
-    out = subprocess.run(["git", "-C", root, "rev-parse", "--show-toplevel", "HEAD"], capture_output=True, text=True)
+    out = subprocess.run(["git", "-C", root, "rev-parse", "--show-toplevel", "HEAD"], capture_output=True, text=True, encoding="utf-8")
     lines = out.stdout.splitlines()
     if out.returncode != 0 or len(lines) != 2 or os.path.realpath(lines[0]) != os.path.realpath(root):
         return None
@@ -187,7 +187,7 @@ def test_G7_10_one_version_in_every_place_and_new_code_gets_a_new_one(tmp_path):
     subprocess.run(g + ["commit", "-qam", "three"], check=True)
     assert release_check.check(str(r))[0] is True
     out = subprocess.run([sys.executable, "-I", os.path.join(ROOT, "scripts", "release_check.py"), str(r)],
-                         capture_output=True, text=True)
+                         capture_output=True, text=True, encoding="utf-8")
     assert out.returncode == 0 and out.stdout.startswith("release check: OK"), out.stdout
 
 
@@ -231,11 +231,11 @@ def test_G7_12_a_released_trees_own_suite_is_never_red_by_design(tmp_path, monke
     def commit(msg):
         subprocess.run(g + ["add", "-A"], check=True)
         subprocess.run(g + ["commit", "-qm", msg, "--allow-empty"], check=True)
-        return subprocess.run(g + ["rev-parse", "HEAD"], check=True, capture_output=True, text=True).stdout.strip()
+        return subprocess.run(g + ["rev-parse", "HEAD"], check=True, capture_output=True, text=True, encoding="utf-8").stdout.strip()
 
     (root / "README.md").write_text("made\n")
     write_entry("v9.9.8", commit("the release before"))      # a tree of its own before the release: its tag's commit
-    old = subprocess.run(g + ["rev-parse", "HEAD"], check=True, capture_output=True, text=True).stdout.strip()
+    old = subprocess.run(g + ["rev-parse", "HEAD"], check=True, capture_output=True, text=True, encoding="utf-8").stdout.strip()
     subprocess.run(g + ["push", "-q", "origin", f"{old}:refs/tags/v9.9.8"], check=True)
     tagged = commit("the release")
     if case != "before its tag":
@@ -302,17 +302,17 @@ def test_G7_14_a_red_suite_with_the_tag_at_its_head_pushes_no_tag(tmp_path, case
         subprocess.run(g + ["add", "-A"], check=True)
         subprocess.run(g + ["commit", "-qm", "two"], check=True)
     out = subprocess.run([sys.executable, "-I", os.path.join(ROOT, "scripts", "release_check.py"), "--tag", str(r)],
-                         capture_output=True, text=True, timeout=300)
-    here = subprocess.run(g + ["tag", "--list"], capture_output=True, text=True).stdout.split()
-    there = subprocess.run(["git", "ls-remote", "--tags", str(remote)], capture_output=True, text=True).stdout
-    head = subprocess.run(g + ["rev-parse", "HEAD"], capture_output=True, text=True).stdout.strip()
+                         capture_output=True, text=True, encoding="utf-8", timeout=300)
+    here = subprocess.run(g + ["tag", "--list"], capture_output=True, text=True, encoding="utf-8").stdout.split()
+    there = subprocess.run(["git", "ls-remote", "--tags", str(remote)], capture_output=True, text=True, encoding="utf-8").stdout
+    head = subprocess.run(g + ["rev-parse", "HEAD"], capture_output=True, text=True, encoding="utf-8").stdout.strip()
     if case == "the tag's push fails":
         assert out.returncode == 1 and here == ["v9.9.9"] and there.strip() == "", (out.stdout + out.stderr, here)
         step = "to finish, run this line in this repository: git push origin refs/tags/v9.9.9"
         assert out.stdout.rstrip().endswith(step) and "(pre-receive hook declined)" in out.stdout, out.stdout
         hook.unlink()
         subprocess.run(["git", "-C", str(r), *step.split(": ", 1)[1].split()[1:]], check=True, capture_output=True)
-        there = subprocess.run(["git", "ls-remote", "--tags", str(remote)], capture_output=True, text=True).stdout
+        there = subprocess.run(["git", "ls-remote", "--tags", str(remote)], capture_output=True, text=True, encoding="utf-8").stdout
         assert f"{head}\trefs/tags/v9.9.9" in there, there
         return
     if case == "a green suite with its gate line":
