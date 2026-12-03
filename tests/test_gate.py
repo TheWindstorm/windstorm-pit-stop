@@ -1,5 +1,5 @@
 """G19: a proof is a test that ran. Each gate is checked on the real repository and against planted bad cases,
-so the gate itself cannot go soft. The planted runs use a copy of tests/conftest.py and tests/_gate.py in a
+so the gate itself cannot go soft. The planted runs use a copy of tests/conftest.py, _gate.py and _hookshell.py in a
 temporary folder of their own, in their own process group with a time limit."""
 import os
 import re
@@ -86,7 +86,7 @@ PROOFS = {"1": "good", "2": "after_a_return", "3": "real", "4": "under_if_false"
 def _world(tmp_path, tests_text, proofs, rows=()):
     root = tmp_path / "world"
     (root / "tests").mkdir(parents=True)
-    for name in ("conftest.py", "_gate.py"):
+    for name in ("conftest.py", "_gate.py", "_hookshell.py"):
         shutil.copy(os.path.join(HERE, name), root / "tests" / name)
     (root / "tests" / "test_planted.py").write_text(tests_text)
     lines = [f"**G1.{n} Planted {n}.** Text. Proof: `test_G1_{n}_{p}`." for n, p in proofs.items()]
