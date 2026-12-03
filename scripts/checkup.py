@@ -194,8 +194,10 @@ def registry_lines(claude_dir=None):
 
 def collect(days=14, now=None, sessions=None):
     now = now or time.time()
+    unread = 0
     if sessions is None:
         sessions, _ = pc.live_sessions()
+        unread = pc.UNREAD_PIDS
     newest = pc.newest_local_version()
     since = now - days * 86400
     budget = pc.config().get("budget")
@@ -211,7 +213,7 @@ def collect(days=14, now=None, sessions=None):
     k = {x: sum(s["kinds"][x] for s in stats) for x in ("mid_task", "prompt", "idle", "instant")}
     judged = k["mid_task"] + k["prompt"] + k["idle"]
     cfg = pc.config()
-    return {"at": now, "days": days, "newest": newest, "sessions": rows, "folders": stats,
+    return {"at": now, "days": days, "newest": newest, "unread": unread, "sessions": rows, "folders": stats,
             "hookless": hookless(sessions, now),
             "totals": {"sessions": len(rows), "on_newest": sum(1 for r in rows if r["behind_s"] is None and r["version"]),
                        "behind": sum(1 for r in rows if r["behind_s"] is not None),
@@ -272,7 +274,8 @@ def render_text(d, cmp_lines):
     t = d["totals"]
     out = [f"PIT STOP CHECKUP ({time.strftime('%a %Y-%m-%d %H:%M', time.localtime(d['at']))}, last {d['days']} days, your sessions on this computer only)",
            "",
-           f"{t['sessions']} Claude Code sessions running; {t['on_newest']} on the newest version installed ({d['newest'] or 'not found'})."]
+           f"{t['sessions']} Claude Code sessions running; {t['on_newest']} on the newest version installed ({d['newest'] or 'not found'})."
+           + pc.unread_said(d.get("unread", 0))]
     if d.get("machine"):
         out += [""] + d["machine"]["lines"]
     if d.get("older_install"):

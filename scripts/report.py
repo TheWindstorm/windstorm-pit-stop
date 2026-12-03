@@ -39,7 +39,8 @@ def main():
     else:
         sessions, _ = pc.live_sessions()
         if not sessions:
-            print("No running sessions found; use --project DIR.")
+            print(("No running sessions found; use --project DIR." if not pc.UNREAD_PIDS else
+                   f"No session could be read as running.{pc.unread_said(pc.UNREAD_PIDS)} Use --project DIR."))
             return 1
     for s in sorted(sessions, key=lambda x: (x.get("name") or "", x.get("cwd") or "")):
         folder = s.get("cwd") or ""

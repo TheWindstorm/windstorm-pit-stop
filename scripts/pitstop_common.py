@@ -395,12 +395,59 @@ def vkey(v):
         return ()
 
 
-def pid_alive(pid):
+UNREAD_PIDS = 0   # how many session processes the last live_sessions() could not read (W2): never counted as "not running"
+
+
+def _win_pid_state(pid):
+    """Windows: "alive", "gone" or "unread", from OpenProcess and GetExitCodeProcess. Never os.kill: on Windows signal 0
+    is CTRL_C_EVENT, and os.kill sends it to a console process group instead of asking whether the process is there."""
     try:
-        os.kill(int(pid), 0)
-        return True
-    except Exception:
-        return False
+        import ctypes
+        from ctypes import wintypes
+        k32 = ctypes.WinDLL("kernel32", use_last_error=True)
+        k32.OpenProcess.restype = wintypes.HANDLE
+        k32.OpenProcess.argtypes = (wintypes.DWORD, wintypes.BOOL, wintypes.DWORD)
+        h = k32.OpenProcess(0x1000, False, pid)            # PROCESS_QUERY_LIMITED_INFORMATION
+        if not h:
+            err = ctypes.get_last_error()
+            return "gone" if err == 87 else "alive" if err == 5 else "unread"   # 87 no such process; 5 there, not ours
+        try:
+            code = wintypes.DWORD()
+            if not k32.GetExitCodeProcess(h, ctypes.byref(code)):
+                return "unread"
+            return "alive" if code.value == 259 else "gone"   # 259 STILL_ACTIVE
+        finally:
+            k32.CloseHandle(h)
+    except Exception:   # noqa: BLE001 (no ctypes, no kernel32: said as unread, never as gone)
+        return "unread"
+
+
+def pid_state(pid):
+    """W2: "alive", "gone" or "unread" (the process could not be read). A pid that is not a number is "gone"."""
+    try:
+        pid = int(pid)
+    except (TypeError, ValueError):
+        return "gone"
+    if pid <= 0:
+        return "gone"
+    if sys.platform == "win32":
+        return _win_pid_state(pid)
+    try:
+        os.kill(pid, 0)
+        return "alive"
+    except ProcessLookupError:
+        return "gone"
+    except OSError:
+        return "unread"
+
+
+def pid_alive(pid):
+    return pid_state(pid) == "alive"
+
+
+def unread_said(n):
+    """W2: the clause for session processes that could not be read: never counted as running or as not running."""
+    return f" {n} more could not be read, so whether they run is not known." if n else ""
 
 
 def pid_version(pid):
@@ -587,13 +634,18 @@ def live_sessions(use_cli=True):
     so a change to the registry does not blind Pit Stop. Each row has: pid,
     sessionId, cwd, name, status, version (from the process itself when it
     can be read), statusUpdatedAt (registry only, else None)."""
+    global UNREAD_PIDS
     reg = registry_sessions()
-    rows = [s for s in reg.values() if pid_alive(s.get("pid"))]
+    states = {s.get("pid"): pid_state(s.get("pid")) for s in reg.values()}
+    rows = [s for s in reg.values() if states[s.get("pid")] == "alive"]
+    UNREAD_PIDS = sum(v == "unread" for v in states.values())
     source = "registry"
     if use_cli and not any(s.get("status") for s in rows):
         cli = cli_sessions()
         if cli is not None:
-            rows = [dict(reg.get(x["sessionId"], {}), **x) for x in cli if pid_alive(x.get("pid"))]
+            states = {x.get("pid"): pid_state(x.get("pid")) for x in cli}
+            rows = [dict(reg.get(x["sessionId"], {}), **x) for x in cli if states[x.get("pid")] == "alive"]
+            UNREAD_PIDS = sum(v == "unread" for v in states.values())
             source = "claude agents"
     out = []
     for s in rows:

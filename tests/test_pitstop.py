@@ -8842,3 +8842,51 @@ def test_G4_68_the_list_names_every_session_whose_restart_was_typed_and_not_conf
     s = _s("A", version="2.1.319", now=now)
     d = ny.collect([s], "2.1.322", now)
     assert not d["norestart"] and d["behind_new"] == ["A"] and "Nothing needs you" in ny.render(d, now)
+
+
+def test_W2_windows_liveness_never_calls_os_kill(tmp_path, monkeypatch):
+    """W2 (real Windows 11, 0.6.3): signal 0 is CTRL_C_EVENT on Windows, so os.kill(pid, 0) is not a liveness read
+    there. On win32 pid_state never calls os.kill; it has three answers, and a process that could not be read is
+    never counted as running nor as not running: the count line says it, never a bare "0 running"."""
+    import pitstop_common as pc
+    def no_kill(*a):
+        raise AssertionError("os.kill called on Windows")
+    monkeypatch.setattr(pc.os, "kill", no_kill)
+    monkeypatch.setattr(pc.sys, "platform", "win32")
+    for answer in ("alive", "gone", "unread"):
+        monkeypatch.setattr(pc, "_win_pid_state", lambda pid, a=answer: a)
+        assert pc.pid_state(4242) == answer and pc.pid_alive(4242) is (answer == "alive")
+    assert pc.pid_state("junk") == "gone" and pc.pid_state(0) == "gone"
+    monkeypatch.setattr(pc, "_win_pid_state", lambda pid: "unread")
+    monkeypatch.setattr(pc, "SESSIONS", str(tmp_path))
+    monkeypatch.setattr(pc, "cli_sessions", lambda timeout=30: None)
+    (tmp_path / "9160.json").write_text(json.dumps({"sessionId": "s1", "pid": 9160, "cwd": "/w", "name": "Lane",
+                                                     "status": "idle", "kind": "interactive"}))
+    rows, _ = pc.live_sessions()
+    assert rows == [] and pc.UNREAD_PIDS == 1
+    said = pc.unread_said(pc.UNREAD_PIDS)
+    assert "1 more could not be read" in said and "not known" in said and pc.unread_said(0) == ""
+    def one_unread(use_cli=True):
+        pc.UNREAD_PIDS = 1
+        return [], "registry"
+    monkeypatch.setattr(pc, "live_sessions", one_unread)
+    monkeypatch.setattr(pc, "newest_local_version", lambda: "2.1.336")
+    import checkup
+    d = checkup.collect(days=14)
+    line = [x for x in checkup.render_text(d, []).split("\n") if "sessions running" in x][0]
+    assert "could not be read" in line and "not known" in line, line
+    import needs_you
+    d = needs_you.collect([], "2.1.336", time.time())
+    d["unread"] = 1
+    first = [x for x in needs_you.render(d, time.time()).split("\n") if "sessions are on the newest" in x][0]
+    assert "could not be read" in first, first
+
+
+def test_W2_windows_liveness_reads_this_process_on_windows():
+    """On a real Windows run (the windows-2025 CI leg), the ctypes read answers "alive" for this process and "gone"
+    for a process that has ended. Elsewhere the same answers come from os.kill."""
+    import pitstop_common as pc
+    assert pc.pid_state(os.getpid()) == "alive"
+    gone = subprocess.Popen([sys.executable, "-c", "pass"])
+    gone.wait()
+    assert pc.pid_state(gone.pid) == "gone"

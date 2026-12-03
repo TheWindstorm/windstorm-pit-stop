@@ -296,7 +296,8 @@ def ask_seconds(ask, typed):
 
 def render(d, now):
     out = [f"# Pit Stop: what needs you ({time.strftime('%a %Y-%m-%d %H:%M %Z', time.localtime(now))})", ""]
-    out.append(f"{d['on_newest']} of {d['total']} sessions are on the newest Claude Code ({d['newest'] or 'not found'}).")
+    out.append(f"{d['on_newest']} of {d['total']} sessions are on the newest Claude Code ({d['newest'] or 'not found'})."
+               + pc.unread_said(d.get("unread", 0)))
     if d.get("tunes_still") is not None:
         out.append(f"The fleet tune has not finished one folder for {hours(d['tunes_still'])}.")
     if d.get("trust"):   # G4.51 (row P101): first, before everything else
@@ -474,6 +475,7 @@ def refresh(sessions, newest, now, force=False, panes=None, herdr=None):
     rab = _rab()
     m, mb = machine_now(now, write=rab.LIVE)
     d = collect(sessions, newest, now, panes, m, mb, herdr=herdr, open_=open_now())
+    d["unread"] = pc.UNREAD_PIDS   # W2
     d["last_run"] = last_run_now(0 if rab.LIVE else 5)
     if rab.LIVE and d["last_run"][0] == "in-run":
         d["last_run"] = (None, None)      # the run in flight is this one: the list it writes is of now
@@ -540,6 +542,7 @@ def main():
     else:
         m, mb = machine_now(now, write=False)
         d = collect(sessions, newest, now, panes, m, mb, herdr=herdr, open_=open_now())
+        d["unread"] = pc.UNREAD_PIDS   # W2
         d["last_run"] = last_run_now()
     sys.stdout.write(render(d, now))
     return 0
