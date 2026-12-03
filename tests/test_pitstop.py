@@ -224,6 +224,51 @@ def test_G1_21_printed_commands_name_the_python_a_person_types(tmp_path, monkeyp
         assert ("python3" in stop) == (shown == "python3"), stop
 
 
+
+def test_G1_21_status_says_when_no_python_runs_the_hooks(tmp_path, monkeypatch):
+    """Where python3 and python are both the Microsoft Store's app alias (exit 9009), every hook exits 0 and says
+    nothing. On Windows, where a session shows no hook, status asks the hooks' own probe (once per PATH) and says so in
+    one line, first, and in its headline; elsewhere, or with every session's hook seen, it never asks."""
+    pc, rab, ny = _needs(tmp_path, monkeypatch, {})
+    import subprocess as sp
+
+    def world(answers):
+        def run(argv, **kw):
+            a = answers[argv[0]]
+            if isinstance(a, BaseException):
+                raise a
+            assert argv[1:] == ["-I", "-c", "pass"] and kw["timeout"] and kw["stdin"] == sp.DEVNULL, (argv, kw)
+            return sp.CompletedProcess(argv, a)
+        return run
+    alias = 9009
+    for answers, ok in (({"python3": alias, "python": alias}, False), ({"python3": alias, "python": 0}, True),
+                        ({"python3": 0, "python": alias}, True), ({"python3": OSError(), "python": 0}, True),
+                        ({"python3": OSError(), "python": sp.TimeoutExpired("python", 20)}, False)):
+        assert ny.hook_python_answers(run=world(answers)) is ok, answers
+    now = time.time()
+    sess = [_s("A", version="2.1.322", now=now)]
+    for win, answers, said in ((True, False, True), (True, True, False), (False, False, False)):
+        monkeypatch.setattr(ny, "sys", _WinView() if win else _PosixView())
+        monkeypatch.setattr(ny, "_HOOK_PY", {os.environ.get("PATH", ""): answers})
+        if not win:
+            monkeypatch.setattr(ny, "hook_python_answers", lambda run=None: pytest.fail("asked off Windows"))
+        d = ny.collect(sess, "2.1.322", now)
+        text, head = ny.render(d, now), ny.headline(d)
+        assert (ny.NO_PYTHON in text) == said and ("Nothing needs you" in text) == (not said and not head), (win, text)
+        if said:
+            assert text.split("\n\n")[2].strip() == ny.NO_PYTHON, text             # first, after the count line
+            assert "run no Pit Stop hook" not in text and "reload" not in text, text  # no reload brings a hook back
+            assert head.startswith("pit-stop: Pit Stop's hooks run nothing here"), head
+            assert "9009" in ny.NO_PYTHON and "python.org" in ny.NO_PYTHON and "3.9" in ny.NO_PYTHON
+    # every session's hook seen: never asked, even on Windows
+    monkeypatch.setattr(ny, "sys", _WinView())
+    monkeypatch.setattr(ny, "hook_python_answers", lambda run=None: pytest.fail("asked with every hook seen"))
+    monkeypatch.setattr(rab, "lane_hooks", lambda s, info, reloaded: (None, info["gen"]))
+    d = ny.collect(sess, "2.1.322", now)
+    assert d["nohook"] == [] and not d["no_python"] and ny.NO_PYTHON not in ny.render(d, now), d
+    monkeypatch.setattr(ny, "sys", sys)
+
+
 def test_G1_2_hook_always_allows_manual_bad_and_missing(tmp_path):
     p = transcript(tmp_path, "m", [a("tool_use")])
     assert run_hook({"trigger": "manual", "transcript_path": p}, tmp_path) == (0, "")
@@ -2078,7 +2123,7 @@ def test_G2_37_restart_only_into_a_native_build(tmp_path, monkeypatch, capsys):
     assert "A" not in d["behind_new"] and "B" in d["behind_new"]
     text = ny.render(d, now)
     for win in (False, True):           # G2.40: Windows's own step, in the list and in its headline, on every system
-        monkeypatch.setattr(ny, "sys", _WinView() if win else sys)
+        monkeypatch.setattr(ny, "sys", _WinView() if win else _PosixView())
         text, head = ny.render(d, now), ny.headline(d)
         assert "- A (on 2.1.319): it runs node" in text and "Nothing needs you" not in text, text
         if win:
@@ -4947,6 +4992,11 @@ class _WinView:
 
     def __getattr__(self, k):
         return getattr(sys, k)
+
+
+class _PosixView(_WinView):
+    """sys as a module sees it on Linux (platform only): the other half of a test that reads both, on every system."""
+    platform = "linux"
 
 
 def test_G2_40_on_windows_a_live_session_is_never_said_gone(tmp_path, monkeypatch):

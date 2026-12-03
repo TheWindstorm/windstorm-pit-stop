@@ -171,6 +171,35 @@ def tries_made(rab, kind, rec):
     return said if kind == "unread" else said.rsplit("; it is ", 1)[0]
 
 
+NO_PYTHON = ("Pit Stop's hooks run nothing on this computer: neither python3 nor python runs Python here, as the hooks "
+             "look for it (on Windows both can be the Microsoft Store's app alias, which exits 9009). No session waits "
+             "for a break until Python 3.9 or newer is installed from python.org.")
+_HOOK_PY = {}   # PATH -> the answer: asked once per run, again only where PATH differs
+
+
+def hook_python_answers(run=None):
+    """G1.21: True when python3 or python runs Python here, by the hooks' own probe (-I -c pass, nothing read or
+    written). Asked on Windows only, and only where a session shows no hook: there both names can be the Microsoft
+    Store's app alias, and then every hook exits 0 and says nothing."""
+    path = os.environ.get("PATH", "")
+    if run is None and path in _HOOK_PY:
+        return _HOOK_PY[path]
+    import subprocess
+    go = run or subprocess.run
+    ok = False
+    for name in ("python3", "python"):
+        try:
+            if go([name, "-I", "-c", "pass"], stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
+                  stderr=subprocess.DEVNULL, timeout=20).returncode == 0:
+                ok = True
+                break
+        except (OSError, subprocess.SubprocessError):
+            continue
+    if run is None:
+        _HOOK_PY[path] = ok
+    return ok
+
+
 def collect(sessions, newest, now, panes=None, machine=None, machine_behind_s=None, herdr=None, open_=None):
     """OPEN_: open_now()'s lines (rule 28), when checked.
     PANES: the helper's map of terminal -> tmux pane, when it has one. With it,
@@ -275,6 +304,7 @@ def collect(sessions, newest, now, panes=None, machine=None, machine_behind_s=No
             "machine": machine if machine_behind_s is not None and machine_behind_s >= STUCK_AFTER else None,
             "reasons": reasons, "machine_said": machine_said(machine), "machine_two": len((machine or {}).get("running") or []) > 1,
             "machine_behind_s": machine_behind_s, "open": open_ or [], "helper_stop": rab.CFG_STOP,
+            "no_python": bool(nohook) and sys.platform == "win32" and not hook_python_answers(),
             "off_allow": [] if rab.CFG_STOP or not (panes or herdr) else off_allow_list(
                 sessions, cfg, lambda s: (panes or {}).get(rab.pid_tty(s.get("pid")) or "")
                 or (herdr or {}).get(s.get("sessionId") or ""), now),
@@ -310,6 +340,8 @@ def render(d, now):
                + pc.unread_said(d.get("unread", 0)))
     if d.get("tunes_still") is not None:
         out.append(f"The fleet tune has not finished one folder for {hours(d['tunes_still'])}.")
+    if d.get("no_python"):   # G1.21: no hook runs at all; it explains every line below
+        out += ["", NO_PYTHON]
     if d.get("trust"):   # G4.51 (row P101): first, before everything else
         out += ["", f"{rab_trust_said()[0].upper()}{rab_trust_said()[1:]} (the helper sends no key there; open each "
                     f"session and answer the question yourself):"]
@@ -361,7 +393,7 @@ def render(d, now):
     if d["behind_new"]:
         out += ["", f"Behind for less than a day, nothing to do yet: {len(d['behind_new'])} "
                     f"({', '.join(d['behind_new'][:6])}{', ...' if len(d['behind_new']) > 6 else ''})."]
-    if d["unloaded"]:
+    if d["unloaded"] and not d.get("no_python"):   # G1.21: no hook runs at all; a reload brings none back
         none = [n for n in d["unloaded"] if n in d.get("nohook", [])]
         old = [n for n in d["unloaded"] if n not in none]
         parts = []
@@ -378,6 +410,7 @@ def render(d, now):
         out += ["", "Can be written by another account, by the permission bits (access lists are not read; until it is closed, "
                     "this is said here each time):"] + d["open"]
     if not (d["waiting"] or d["stuck"] or d.get("machine") or d.get("open") or d.get("helper_stop") or d.get("by_hand")
+            or d.get("no_python")
             or d.get("trust") or d.get("untrusted") or d.get("norestart") or d.get("machine_two") or d.get("tunes")
             or d.get("off_allow") or (d.get("last_run") or (None,))[0] == "failed"):
         out += ["", "Nothing else here needs you." if run_said else "Nothing needs you."]
@@ -387,6 +420,8 @@ def render(d, now):
 def headline(d):
     """One line for notify_command, or '' when nothing needs a person."""
     parts = []
+    if d.get("no_python"):   # G1.21: before the rest, which it explains
+        parts.append("Pit Stop's hooks run nothing here: no python3 or python runs Python")
     if d.get("trust"):   # G4.51: leads
         parts.append(f"{len(d['trust'])} session(s) {rab_trust_said()} ({d['trust'][0][0]})")
     if d.get("off_allow"):
