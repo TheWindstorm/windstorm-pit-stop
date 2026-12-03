@@ -5071,12 +5071,15 @@ def test_G12_7_setup_undo_puts_back_what_apply_changed(tmp_path, monkeypatch, ca
     before = {"settings": json.loads(sp.read_text()), "config": json.loads((st / "config.json").read_text()),
               "local": json.load(open(local))}
 
+    fleet = su.sys.platform != "win32"   # W4: on Windows --fleet says why not, in Pit Stop's words, and makes nothing
     monkeypatch.setattr(sys, "argv", ["setup.py", "--apply", "--fleet", "--budget", "economy"])
     assert su.main() == 0
+    said = capsys.readouterr().out
     assert json.loads(sp.read_text())["extraKnownMarketplaces"]["thewindstorm"]["autoUpdate"] is True
     assert json.loads((st / "config.json").read_text()) == {"nudge": False, "auto_tune": True, "budget": "economy"}
     assert json.load(open(local))["env"][pc.IDLE_ENV]
-    assert bin_.exists() and (units / "pit-stop-restart.timer").exists() and (st / "restart.json").exists()
+    made = (bin_.exists(), (units / "pit-stop-restart.timer").exists(), (st / "restart.json").exists())
+    assert made == ((True,) * 3 if fleet else (False,) * 3) and (pc.FLEET_WIN_SAID in said) != fleet, said
     # history a person's use leaves behind
     (st / "checkup").mkdir()
     (st / "autotune.log").write_text("x\n")
@@ -5092,9 +5095,10 @@ def test_G12_7_setup_undo_puts_back_what_apply_changed(tmp_path, monkeypatch, ca
     assert json.load(open(local)) == before["local"]
     assert not bin_.exists() and not (units / "pit-stop-restart.timer").exists()
     assert not (units / "pit-stop-restart.service").exists() and not (st / "restart.json").exists()
-    assert ["systemctl", "--user", "disable", "--now", "pit-stop-restart.timer"] in ran
-    for step in ("1. timer: stopped and removed", "   launcher: removed", "2. restart.json: removed",
-                 "3. config.json: auto_tune removed (it was not set), budget removed (it was not set)",
+    assert (["systemctl", "--user", "disable", "--now", "pit-stop-restart.timer"] in ran) == fleet
+    fleet_steps = ("1. timer: stopped and removed", "   launcher: removed", "2. restart.json: removed")
+    assert all((x in out) == fleet for x in fleet_steps), out          # on Windows fleet made none of them
+    for step in ("3. config.json: auto_tune removed (it was not set), budget removed (it was not set)",
                  "4. marketplace entry thewindstorm: put back as it was before setup", "window and idle point put back"):
         assert step in out, step
     left = next(x for x in out.splitlines() if "left in place (history" in x)
@@ -6945,10 +6949,14 @@ def test_G12_17_undo_leaves_the_home_as_it_was_before_setup(tmp_path):
             for n in dirs + files:
                 p = os.path.join(d, n)
                 st = os.lstat(p)
-                out[os.path.relpath(p, home)] = (oct(st.st_mode), None if os.path.isdir(p) else
+                out[os.path.relpath(p, home).replace(os.sep, "/")] = (oct(st.st_mode), None if os.path.isdir(p) else
                                                  hashlib.sha256(open(p, "rb").read()).hexdigest())
         return out
     env = {"TMUX_TMPDIR": os.environ["TMUX_TMPDIR"], "HOME": str(home), "PATH": str(stub), "CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC": "1"}   # no network in a test
+    if os.name == "nt":   # Windows reads the home from USERPROFILE, and Python there needs SYSTEMROOT to start
+        env.update(USERPROFILE=str(home), SYSTEMROOT=os.environ.get("SYSTEMROOT", r"C:\Windows"))
+    fleet = sys.platform != "win32"          # W4: on Windows --fleet says why not, in Pit Stop's words, and makes nothing
+    tilde = lambda *parts: os.path.join("~", *parts)          # noqa: E731  how undo names a path in the home
     setup = lambda *x: subprocess.run([sys.executable, "-I", os.path.join(ROOT, "scripts", "setup.py"), *x], cwd=str(proj),
                                       env=env, capture_output=True, text=True, timeout=120)
     before = listing()                       # an empty home: setup makes ~/.claude itself
@@ -6957,7 +6965,7 @@ def test_G12_17_undo_leaves_the_home_as_it_was_before_setup(tmp_path):
     assert ".claude/pit-stop/config.json" in listing()
     r = setup("--undo")
     assert r.returncode == 0 and listing() == before, (r.stdout, sorted(set(listing()) - set(before)))
-    assert "removed the folder ~/.claude (setup made it; empty now)" in r.stdout and "rm -r" not in r.stdout
+    assert f"removed the folder {tilde('.claude')} (setup made it; empty now)" in r.stdout and "rm -r" not in r.stdout
 
     # with fleet mode: Pit Stop installed (its registry row), as when a person runs setup
     reg = home / ".claude" / "plugins" / "installed_plugins.json"
@@ -6965,16 +6973,19 @@ def test_G12_17_undo_leaves_the_home_as_it_was_before_setup(tmp_path):
     reg.write_text(json.dumps({"plugins": {"windstorm-pit-stop@thewindstorm": [{"scope": "user", "installPath": ROOT}]}}))
     before = listing()
     r = setup("--apply", "--fleet")
-    assert r.returncode == 0 and "fleet mode is set up" in r.stdout, r.stdout[-600:] + r.stderr[-600:]
+    assert r.returncode == 0 and ("fleet mode is set up" in r.stdout) == fleet, r.stdout[-600:] + r.stderr[-600:]
+    import pitstop_common as pc
+    assert (pc.FLEET_WIN_SAID in r.stdout) != fleet, r.stdout[-600:]
     made = listing()
-    for p in (".claude/pit-stop/config.json", ".claude/pit-stop/bin/pit-stop-restart", ".claude/pit-stop/restart.json",
+    assert ".claude/pit-stop/config.json" in made, sorted(made)
+    for p in (".claude/pit-stop/bin/pit-stop-restart", ".claude/pit-stop/restart.json",
               ".config/systemd/user/pit-stop-restart.timer"):
-        assert p in made, (p, sorted(made))
+        assert (p in made) == fleet, (p, sorted(made))                 # on Windows fleet made none of them
     (home / ".claude" / "pit-stop" / "released.json").write_text('{"latest": {"version": "2.1.331"}}')   # what the check writes
     r = setup("--undo")
     assert r.returncode == 0 and r.stdout.strip().splitlines()[-1].startswith("Done:"), r.stdout
     assert listing() == before, (r.stdout, sorted(set(listing()) - set(before)))
-    assert "removed the folder ~/.claude/pit-stop (setup made it; empty now)" in r.stdout and "rm -r" not in r.stdout
+    assert f"removed the folder {tilde('.claude', 'pit-stop')} (setup made it; empty now)" in r.stdout and "rm -r" not in r.stdout
     assert "6. removed what Pit Stop made that held nothing of yours: released.json" in r.stdout
 
     # the person's own setting in the config.json setup made: it stays and is named, with the folder that holds it
@@ -6984,7 +6995,7 @@ def test_G12_17_undo_leaves_the_home_as_it_was_before_setup(tmp_path):
     r = setup("--undo")
     assert json.loads(cfg.read_text()) == {"mine": "yes"}, r.stdout
     assert "3. config.json: auto_tune removed (it was not set); it stays: it holds your settings" in r.stdout, r.stdout
-    assert "kept the folder ~/.claude/pit-stop (setup made it): it holds" in r.stdout and "config.json" in r.stdout
+    assert f"kept the folder {tilde('.claude', 'pit-stop')} (setup made it): it holds" in r.stdout and "config.json" in r.stdout
 
 
 # A child's first words (row P67): it opens its own Python's folder only where that folder's real path is the folder
