@@ -23,6 +23,34 @@ def usage(n):
     return {"input_tokens": 10, "cache_read_input_tokens": n, "output_tokens": 5}
 
 
+
+def _posix_sh():
+    """The shell Claude Code runs a hook command with: sh on Linux and macOS. On Windows, Git for Windows' bash
+    (Claude Code's own choice there; CLAUDE_CODE_GIT_BASH_PATH names it when set). Never WSL's bash.exe in System32,
+    which is another system. None when there is none."""
+    import shutil
+    if os.name != "nt":
+        return shutil.which("sh")
+    for p in (os.environ.get("CLAUDE_CODE_GIT_BASH_PATH"), r"C:\Program Files\Git\bin\bash.exe", shutil.which("bash")):
+        if p and os.path.isfile(p) and "system32" not in p.lower():
+            return p
+    return None
+
+
+def _hook_path(p):
+    """A path as Claude Code substitutes it into a Git Bash hook on Windows: forward slashes. Unchanged elsewhere."""
+    return str(p).replace("\\", "/") if os.name == "nt" else str(p)
+
+
+def _runnable(target, link):
+    """LINK runs TARGET with the same arguments and exit code: a symbolic link on Linux and macOS; on Windows a
+    small sh script, which Git Bash runs by its first line."""
+    if os.name != "nt":
+        os.symlink(target, link)
+        return
+    with open(link, "w", newline="\n") as f:
+        f.write("#!/bin/sh\nexec \"" + str(target).replace("\\", "/") + "\" \"$@\"\n")
+
 def transcript(tmp, name, entries):
     p = tmp / f"{name}.jsonl"
     p.write_text("\n".join(json.dumps(e) for e in entries) + "\n")
@@ -283,25 +311,27 @@ def test_G1_13_hook_command_falls_back_to_python_when_python3_is_a_stub(tmp_path
     and must pass the hook's own exit code through (2 = hold the compaction) on every system."""
     import pytest
     import shutil
-    if os.name == "nt" or not shutil.which("sh"):
+    sh = _posix_sh()
+    if sh is None and (os.name == "nt" or not shutil.which("sh")):   # the same as `sh is None`, read from the machine
         pytest.skip("needs a POSIX sh")
     command = json.load(open(os.path.join(ROOT, "hooks", "hooks.json")))["hooks"]["PreCompact"][0]["hooks"][0]["command"]
     stub = tmp_path / "stubbin"
     stub.mkdir()
-    (stub / "python3").write_text("#!/bin/sh\necho 'Python was not found; run without arguments to install from the Microsoft Store' >&2\nexit 9\n")
+    with open(stub / "python3", "w", newline="\n") as f:   # never \r\n on Windows: Git Bash would read "/bin/sh\r"
+        f.write("#!/bin/sh\necho 'Python was not found; run without arguments to install from the Microsoft Store' >&2\nexit 9\n")
     (stub / "python3").chmod(0o755)
-    os.symlink(sys.executable, stub / "python")
+    _runnable(sys.executable, stub / "python")
     hold = transcript(tmp_path, "hold", [a("tool_use")])
     done = transcript(tmp_path, "done", [a("text")])
     real = tmp_path / "realbin"   # a real python3 alone: its own folder (/usr/bin) would also bring tmux, claude (rule 17)
     real.mkdir()
-    os.symlink(sys.executable, real / "python3")
+    _runnable(sys.executable, real / "python3")
     for path_first in (str(stub), str(real)):   # a stub python3 first, then a real one
-        env = dict(os.environ, CLAUDE_CONFIG_DIR=str(tmp_path / "cfg"), CLAUDE_PLUGIN_ROOT=ROOT,
+        env = dict(os.environ, CLAUDE_CONFIG_DIR=str(tmp_path / "cfg"), CLAUDE_PLUGIN_ROOT=_hook_path(ROOT),
                    PATH=path_first + os.pathsep + os.environ["PATH"])   # the run's stubs before /usr/bin (rule 17)
         env.pop("PIT_STOP_CEILING", None)
         for tr, want in ((hold, 2), (done, 0)):
-            r = subprocess.run(["sh", "-c", command], input=json.dumps({"trigger": "auto", "transcript_path": tr, "session_id": "t"}),
+            r = subprocess.run([sh, "-c", command], input=json.dumps({"trigger": "auto", "transcript_path": tr, "session_id": "t"}),
                                capture_output=True, text=True, env=env)
             assert r.returncode == want, (path_first, want, r.stderr)
             # a hold prints nothing; an allowed compaction prints only the keep-list, never the stub's message
@@ -316,19 +346,20 @@ def test_G1_14_a_hook_whose_plugin_folder_is_gone_lets_claude_code_go_on(tmp_pat
     each hook exits 0 and prints nothing: the compaction (or the stop, or the start) simply goes ahead."""
     import shutil
     import pytest
-    if os.name == "nt" or not shutil.which("sh"):
+    sh = _posix_sh()
+    if sh is None and (os.name == "nt" or not shutil.which("sh")):   # the same as `sh is None`, read from the machine
         pytest.skip("needs a POSIX sh")
     hooks = json.load(open(os.path.join(ROOT, "hooks", "hooks.json")))["hooks"]
     gone = tmp_path / "cache" / "windstorm-pit-stop" / "0.1.2"            # never created: the folder was deleted
-    env = dict(os.environ, CLAUDE_CONFIG_DIR=str(tmp_path / "cfg"), CLAUDE_PLUGIN_ROOT=str(gone))
+    env = dict(os.environ, CLAUDE_CONFIG_DIR=str(tmp_path / "cfg"), CLAUDE_PLUGIN_ROOT=_hook_path(gone))
     for event in ("PreCompact", "Stop", "SessionStart"):
-        r = subprocess.run(["sh", "-c", hooks[event][0]["hooks"][0]["command"]],
+        r = subprocess.run([sh, "-c", hooks[event][0]["hooks"][0]["command"]],
                            input=json.dumps({"trigger": "auto", "session_id": "s", "transcript_path": "/nonexistent"}),
                            capture_output=True, text=True, env=env)
         assert (r.returncode, r.stdout) == (0, ""), (event, r.returncode, r.stderr)
     # the old command (0.1.4 to 0.3.3) held it: python exits 2 on a missing script
     old = 'P=python3; python3 -I -c pass </dev/null >/dev/null 2>&1 || P=python; exec "$P" -I "${CLAUDE_PLUGIN_ROOT}/hooks/precompact_wait_for_break.py"'
-    assert subprocess.run(["sh", "-c", old], input="{}", capture_output=True, text=True, env=env).returncode == 2
+    assert subprocess.run([sh, "-c", old], input="{}", capture_output=True, text=True, env=env).returncode == 2
 
 
 # ---------------------------------------------------------------- 0.2.0
@@ -905,7 +936,8 @@ def test_G1_12_every_hook_command_uses_the_python_probe_and_the_stop_command_pas
     Stop hook's exit 2 (hand the ask to Claude) comes through it unchanged."""
     import shutil
     import pytest
-    if os.name == "nt" or not shutil.which("sh"):
+    sh = _posix_sh()
+    if sh is None and (os.name == "nt" or not shutil.which("sh")):   # the same as `sh is None`, read from the machine
         pytest.skip("needs a POSIX sh")
     hooks = json.load(open(os.path.join(ROOT, "hooks", "hooks.json")))["hooks"]
     assert set(hooks) == {"PreCompact", "Stop", "SessionStart"}
@@ -919,8 +951,8 @@ def test_G1_12_every_hook_command_uses_the_python_probe_and_the_stop_command_pas
     asks.mkdir(parents=True)
     (asks / "s.json").write_text(json.dumps({"newest": "2.1.322", "ver": "2.1.319", "okf": str(tmp_path / "cfg" / "pit-stop" / "restart" / "ok" / "s-12345678"),
                                               "at": 1, "delivered": None}))
-    env = dict(os.environ, CLAUDE_CONFIG_DIR=str(tmp_path / "cfg"), CLAUDE_PLUGIN_ROOT=ROOT, HOME=str(tmp_path / "home"))
-    r = subprocess.run(["sh", "-c", hooks["Stop"][0]["hooks"][0]["command"]], input=json.dumps({"session_id": "s"}),
+    env = dict(os.environ, CLAUDE_CONFIG_DIR=str(tmp_path / "cfg"), CLAUDE_PLUGIN_ROOT=_hook_path(ROOT), HOME=str(tmp_path / "home"))
+    r = subprocess.run([sh, "-c", hooks["Stop"][0]["hooks"][0]["command"]], input=json.dumps({"session_id": "s"}),
                        capture_output=True, text=True, env=env)
     assert r.returncode == 2 and r.stdout == "" and "background jobs" in r.stderr
 

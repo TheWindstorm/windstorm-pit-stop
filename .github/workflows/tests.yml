@@ -21,6 +21,24 @@ jobs:
       - run: python -m pytest -v -o console_output_style=classic tests/
         env:
           COLUMNS: "4096"
+  windows:
+    # The suite on a stock Windows: GitHub's own runner image, named (never windows-latest), with Windows' own
+    # Python, native, not WSL. A test that cannot run on Windows is marked with its reason, never skipped in silence.
+    runs-on: windows-2025
+    strategy:
+      fail-fast: false
+      matrix:
+        python: ["3.10", "3.13"]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python }}
+      - run: python -m pip install pytest
+      - run: python -m pytest -v -o console_output_style=classic tests/
+        env:
+          COLUMNS: "4096"
+          PYTHONUTF8: "1"
   release-check:
     # G7.10: only on the release pull request (head branch release-*), and by hand before a tag; not on every push.
     if: github.event_name == 'pull_request' && startsWith(github.head_ref, 'release-')
