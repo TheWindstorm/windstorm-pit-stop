@@ -400,7 +400,8 @@ def headline(d):
         n, a = max(d["waiting"], key=lambda x: x[1])
         parts.append(f"{len(d['waiting'])} session(s) waiting for you ({n}, {hours(a)})")
     if d.get("by_hand"):
-        parts.append(f"{len(d['by_hand'])} to restart by hand once onto the native install")
+        parts.append(f"{len(d['by_hand'])} to restart by hand " + (f"({pc.WIN_BY_HAND})" if sys.platform == "win32"
+                                                                 else "once onto the native install"))
     if d.get("norestart"):
         parts.append(f"{len(d['norestart'])} did not restart when asked")
     if d.get("untrusted"):

@@ -2051,11 +2051,18 @@ def test_G2_37_restart_only_into_a_native_build(tmp_path, monkeypatch, capsys):
     assert d["by_hand"] == [("A", "2.1.319", "it runs node, not Anthropic's native install")]
     assert "A" not in d["behind_new"] and "B" in d["behind_new"]
     text = ny.render(d, now)
-    heading = (f"Restart by hand ({pc_real.WIN_BY_HAND}):" if sys.platform == "win32"     # G2.40: Windows's own step
-               else "Restart by hand once onto the native install")
-    assert heading in text and "- A (on 2.1.319): it runs node" in text
-    assert "and these do not run it, or it could not be shown that they do):" in text   # gone, unread: not "do not run it"
-    assert "Nothing needs you" not in text and "1 to restart by hand once onto the native install" in ny.headline(d)
+    for win in (False, True):           # G2.40: Windows's own step, in the list and in its headline, on every system
+        monkeypatch.setattr(ny, "sys", _WinView() if win else sys)
+        text, head = ny.render(d, now), ny.headline(d)
+        assert "- A (on 2.1.319): it runs node" in text and "Nothing needs you" not in text, text
+        if win:
+            assert f"Restart by hand ({pc_real.WIN_BY_HAND}):" in text and "native install (" not in text, text
+            assert f"1 to restart by hand ({pc_real.WIN_BY_HAND})" in head and "onto the native" not in head, head
+        else:
+            assert "Restart by hand once onto the native install" in text, text
+            assert "and these do not run it, or it could not be shown that they do):" in text   # gone, unread
+            assert "1 to restart by hand once onto the native install" in head, head
+    monkeypatch.setattr(ny, "sys", sys)
 
 
 def test_G4_18_live_compact_first_then_restart_and_nothing_typed_after(tmp_path, monkeypatch):
