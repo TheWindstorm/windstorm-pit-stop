@@ -4824,6 +4824,17 @@ def test_G6_29_on_windows_setup_names_the_command_that_moves_a_mise_install(tmp_
             assert "does not run on Windows yet" in line and im.METHODS["mise"][1] == "mise use -g claude@latest"
         else:
             assert "--fleet --claude-updates auto --apply" in line and "Move it to the newest" not in line, line
+    # every method the install reading can return, and none: on Windows no crash, no fleet offer, no unfilled
+    # placeholder, and a command only where one was read on Windows (mise)
+    monkeypatch.setattr(su, "sys", _WinView())
+    for method in sorted(im.METHODS) + [None]:
+        lines = su.update_switch_lines(_mach(method=method, restart_ok=True), False)
+        said = " ".join(lines)
+        assert "{" not in said and "--fleet" not in said, (method, said)
+        assert ("Move it to the newest with" in said) == (method == "mise"), (method, said)
+        if lines and method != "mise":
+            assert "does not know the command for this install on Windows yet" in said, (method, said)
+    assert su.update_switch_lines(None, False) == []
 
 
 def test_G6_22_setup_names_the_update_switch(tmp_path, monkeypatch, capsys):
