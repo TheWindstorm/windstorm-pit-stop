@@ -21,7 +21,29 @@ except (ImportError, KeyError):
 os.environ.setdefault("PYTHONUSERBASE", site.getuserbase())   # the runner's own pytest stays importable in a child
 _UID = os.getuid() if hasattr(os, "getuid") else "windows"   # Windows has no uid and no tmux: the name is only a path
 REAL_TMUX = sorted({os.path.join(d, f"tmux-{_UID}") for d in ("/tmp", os.environ.get("TMUX_TMPDIR") or "/tmp")})
-_SESSION_TMP = tempfile.mkdtemp(prefix="pitstop-tests-")
+
+
+def _run_root():
+    r"""Where the run's own folder is made. On Windows the temporary folder sits inside the home (AppData\Local\Temp),
+    and code that looks in each folder above its own (a version pin file) would reach the real home from there. So on
+    Windows the run's folder is made OUTSIDE the home: GitHub's runner folder (RUNNER_TEMP) when there is one, else the
+    folder named by PITSTOP_TEST_ROOT, else <system drive>\pitstop-tests. Elsewhere: the usual temporary folder."""
+    if sys.platform != "win32":
+        return None
+    for root in (os.environ.get("RUNNER_TEMP"), os.environ.get("PITSTOP_TEST_ROOT"),
+                 os.path.join((os.environ.get("SystemDrive") or "C:") + os.sep, "pitstop-tests")):
+        if root and not os.path.realpath(root).lower().startswith(REAL_HOME.lower() + os.sep) \
+                and os.path.realpath(root).lower() != REAL_HOME.lower():
+            os.makedirs(root, exist_ok=True)
+            return root
+    raise pytest.UsageError("no folder outside the home for the run: set PITSTOP_TEST_ROOT to one")
+
+
+_SESSION_TMP = tempfile.mkdtemp(prefix="pitstop-tests-", dir=_run_root())
+
+
+def pytest_report_header(config):
+    return f"the run's own folder (home, Claude folder, tmux folder, temporary files): {_SESSION_TMP}"
 os.environ.update(HOME=os.path.join(_SESSION_TMP, "home"), USERPROFILE=os.path.join(_SESSION_TMP, "home"),
                   APPDATA=os.path.join(_SESSION_TMP, "home", "AppData", "Roaming"),
                   LOCALAPPDATA=os.path.join(_SESSION_TMP, "home", "AppData", "Local"), CLAUDE_CONFIG_DIR=os.path.join(_SESSION_TMP, "home", ".claude"),
