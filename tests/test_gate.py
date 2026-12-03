@@ -366,7 +366,7 @@ def test_G19_7_the_suites_lists_do_not_lean_on_the_machines_python(tmp_path, mon
         r = subprocess.run([os.path.join(opened, "python3"), "-c", code, opened, "-q", "-p", "no:cacheprovider",
                             os.path.join(HERE, "test_pitstop.py"), "-k",
                             "G8_5 or G8_6 or G12_13 or G12_14 or G12_15 or G12_18"],
-                           cwd=ROOT, env=env, capture_output=True, text=True, timeout=600)
+                           cwd=ROOT, env=env, capture_output=True, text=True, encoding="utf-8", timeout=600)
         ran_where_made(r)
         assert r.returncode == 0 and "6 passed" in r.stdout, r.stdout[-1500:]
         assert os.stat(opened).st_mode & 0o777 == 0o777, oct(os.stat(opened).st_mode)   # the child opened it
@@ -399,7 +399,7 @@ def test_G19_11_a_test_changes_a_mode_only_on_the_folder_it_made(tmp_path, monke
         for d in py:
             os.chmod(d, 0o700)
         r = subprocess.run([str(program), "-I", "-c", tp.OPENS_ITS_FOLDER + "print('more', sys.argv[1:])", str(folder), "a"],
-                           capture_output=True, text=True, timeout=60, env=env)
+                           capture_output=True, text=True, encoding="utf-8", timeout=60, env=env)
         return r, {d for d in py if os.stat(d).st_mode & 0o777 == 0o777}
     for program, folder, opens in ((py[made], made, made), (py[made / "deep"], made, made / "deep"),
                                    (tmp_path / "way-in" / "python3", made, made), (py[made], tmp_path / "way-in", made)):

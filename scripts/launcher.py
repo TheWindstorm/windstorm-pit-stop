@@ -28,6 +28,12 @@ it stays pinned until someone changes it. Standard library only.
 import sys
 if sys.version_info < (3, 9):   # row P66: the floor, read before anything else; the file parses on 3.6
     sys.exit("Pit Stop: this Python is %d.%d.%d, and Pit Stop needs 3.9 or newer; it did nothing." % sys.version_info[:3])
+if sys.platform == "win32":   # UTF-8 on Windows pipes, before anything is read or said (the code page is not UTF-8)
+    for _io, _err in ((sys.stdout, "replace"), (sys.stderr, "replace"), (sys.stdin, "strict")):
+        try:
+            _io.reconfigure(encoding="utf-8", errors=_err)
+        except Exception:   # noqa: BLE001  no stream (pythonw), or not a text stream: nothing to set
+            pass
 import glob
 import json
 import os
