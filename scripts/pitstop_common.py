@@ -14,12 +14,14 @@ import sys
 import time
 import unicodedata
 
-if sys.platform == "win32":   # UTF-8 on Windows pipes, before anything is read or said (the code page is not UTF-8)
-    for _io, _err in ((sys.stdout, "replace"), (sys.stderr, "replace"), (sys.stdin, "strict")):
-        try:
-            _io.reconfigure(encoding="utf-8", errors=_err)
-        except Exception:   # noqa: BLE001  no stream (pythonw), or not a text stream: nothing to set
-            pass
+# UTF-8 pipes before anything is read or said: on Windows the code page is not UTF-8. Claude Code's JSON comes in as
+# UTF-8 everywhere; a byte that is not UTF-8 becomes U+FFFD in that one string (a path then names no file), so the
+# hook still says what it must instead of stopping silently at the read.
+for _io in ((sys.stdout, sys.stderr, sys.stdin) if sys.platform == "win32" else (sys.stdin,)):
+    try:
+        _io.reconfigure(encoding="utf-8", errors="replace")
+    except Exception:   # noqa: BLE001  no stream (pythonw), or not a text stream: nothing to set
+        pass
 
 HOME = os.path.expanduser("~")
 CLAUDE_DIR = os.environ.get("CLAUDE_CONFIG_DIR", os.path.join(HOME, ".claude"))
