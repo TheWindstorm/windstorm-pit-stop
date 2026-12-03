@@ -1984,7 +1984,9 @@ def test_G2_37_restart_only_into_a_native_build(tmp_path, monkeypatch, capsys):
     assert d["by_hand"] == [("A", "2.1.319", "it runs node, not Anthropic's native install")]
     assert "A" not in d["behind_new"] and "B" in d["behind_new"]
     text = ny.render(d, now)
-    assert "Restart by hand once onto the native install" in text and "- A (on 2.1.319): it runs node" in text
+    heading = (f"Restart by hand ({pc_real.WIN_BY_HAND}):" if sys.platform == "win32"     # G2.40: Windows's own step
+               else "Restart by hand once onto the native install")
+    assert heading in text and "- A (on 2.1.319): it runs node" in text
     assert "and these do not run it, or it could not be shown that they do):" in text   # gone, unread: not "do not run it"
     assert "Nothing needs you" not in text and "1 to restart by hand once onto the native install" in ny.headline(d)
 
