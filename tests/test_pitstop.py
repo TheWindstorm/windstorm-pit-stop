@@ -581,7 +581,8 @@ def test_G1_5_hook_reads_the_user_level_folder_profile(tmp_path):
 
 
 def _run(script, payload, tmp, extra_env=None):
-    env = dict(os.environ, CLAUDE_CONFIG_DIR=str(tmp / "cfg"), HOME=str(tmp / "home"))
+    # the hook's home is the test's: HOME on Linux and macOS, USERPROFILE on Windows (where Python reads it from)
+    env = dict(os.environ, CLAUDE_CONFIG_DIR=str(tmp / "cfg"), HOME=str(tmp / "home"), USERPROFILE=str(tmp / "home"))
     env.update(extra_env or {})
     r = subprocess.run([sys.executable, "-I", os.path.join(ROOT, "hooks", script)],
                        input=payload if isinstance(payload, str) else json.dumps(payload),   # a str goes in raw
