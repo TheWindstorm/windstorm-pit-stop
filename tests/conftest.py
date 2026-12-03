@@ -28,6 +28,12 @@ os.environ.update(HOME=os.path.join(_SESSION_TMP, "home"), USERPROFILE=os.path.j
                   TMUX_TMPDIR=os.path.join(_SESSION_TMP, "tmux"))
 for _k in ("XDG_RUNTIME_DIR", "DBUS_SESSION_BUS_ADDRESS", "TMUX", "TMUX_PANE"):
     os.environ.pop(_k, None)
+# Windows keeps its temporary folder inside the home (AppData\Local\Temp): the run's own temporary files, pytest's
+# included, go inside the run's folder instead, so none of them is made in the real home.
+_RUN_TEMP = os.path.join(_SESSION_TMP, "tmp")
+os.makedirs(_RUN_TEMP)
+os.environ.update(TEMP=_RUN_TEMP, TMP=_RUN_TEMP, TMPDIR=_RUN_TEMP)
+tempfile.tempdir = _RUN_TEMP
 os.makedirs(os.environ["HOME"])
 os.makedirs(os.environ["TMUX_TMPDIR"])
 _SYSTEM = ("tmux", "claude", "crontab", "systemctl", "loginctl", "launchctl")
@@ -104,6 +110,22 @@ def _audit(event, args):
 
 
 sys.addaudithook(_audit)
+
+if sys.platform == "win32":
+    # On Windows, os.kill(pid, 0) and os.kill(pid, CTRL_C_EVENT) send a Ctrl+C to the processes on the console, the
+    # suite's own run among them (issue #201). The suite never sends one: such a call fails the test that made it,
+    # with that reason, and the code under test sees the call refused.
+    _real_kill = os.kill
+
+    def _no_console_signal(pid, sig):
+        import signal as _signal
+        if sig in (0, getattr(_signal, "CTRL_C_EVENT", 0), getattr(_signal, "CTRL_BREAK_EVENT", 1)):
+            _seen["hits"].append(f"os.kill({pid}, {sig}) on Windows: a console Ctrl+C, not a question about a process "
+                                 "(issue #201); refused")
+            raise OSError(f"os.kill({pid}, {sig}) refused on Windows by the suite (issue #201)")
+        return _real_kill(pid, sig)
+
+    os.kill = _no_console_signal
 
 
 def _guard_says(hits):
