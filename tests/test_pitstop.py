@@ -8890,3 +8890,52 @@ def test_W2_windows_liveness_reads_this_process_on_windows():
     gone = subprocess.Popen([sys.executable, "-c", "pass"])
     gone.wait()
     assert pc.pid_state(gone.pid) == "gone"
+
+
+def test_W3_newest_installed_is_what_a_new_session_starts(monkeypatch):
+    """W3 (real Windows 11, 0.6.3): an old native versions folder (2.1.268) beside mise's 2.1.335, which a new
+    session starts. The newest installed is 2.1.335, never the old folder's number; with the native install on
+    PATH, the native folder's newest is still the answer."""
+    import pitstop_common as pc
+    import install_method as im
+    monkeypatch.setattr(pc, "newest_installed_version", lambda: "2.1.268")
+    mise = "/home/you/.local/share/mise/installs/claude/2.1.335/bin/claude"
+    monkeypatch.setattr(im, "find_claude", lambda *a, **k: (mise, mise))
+    monkeypatch.setattr(im, "version_by_running", lambda *a, **k: None)
+    assert im.classify(mise, mise) == "mise"
+    assert pc.newest_local_version() == "2.1.335"
+    native = os.path.expanduser("~/.local/share/claude/versions/2.1.268")
+    monkeypatch.setattr(im, "find_claude", lambda *a, **k: (os.path.expanduser("~/.local/bin/claude"), native))
+    monkeypatch.setattr(im, "classify", lambda real, link=None, exists=None: "native")
+    assert pc.newest_local_version() == "2.1.268"
+
+
+def test_W1_W4_W5_setup_and_status_on_windows(monkeypatch, capsys):
+    """W1 (real Windows 11, 0.6.3: the plan died with "module 'os' has no attribute 'getuid'"): on Windows the
+    write-access check says it does not apply and reads nothing, so setup's plan runs to its end. W4: --fleet says
+    in Pit Stop's own words that fleet mode is not on Windows yet and when it is due, never systemd. W5: status
+    never shows a Python error's own text as the person's line."""
+    import setup as su
+    import needs_you
+    monkeypatch.delattr(su.os, "getuid", raising=False)
+    monkeypatch.setattr(su.sys, "platform", "win32")
+    def no_scan(*a, **k):
+        raise AssertionError("open_scan read on Windows")
+    monkeypatch.setattr(su, "open_scan", no_scan)
+    assert su.close_open(False) == [su.WIN_OPEN_SAID] == su.close_open(True)
+    assert "not checked on Windows" in su.WIN_OPEN_SAID and needs_you.open_now() == []
+    for word in ("not on Windows yet", "0.6.5", "claude --resume"):
+        assert word in su.FLEET_WIN_SAID
+    assert "systemd" not in su.FLEET_WIN_SAID
+    monkeypatch.setattr(su, "timer_value_stop", lambda *a, **k: "systemd cannot take a backslash")
+    monkeypatch.setattr(su.sys, "argv", ["setup.py", "--fleet"])
+    code = su.main()
+    out = capsys.readouterr().out
+    assert code == 0 and "systemd" not in out and out.count("fleet mode is not on Windows yet") == 2, out
+    assert "Traceback" not in out and "has no attribute" not in out
+    monkeypatch.setattr(su.sys, "platform", "linux")
+    def boom(*a, **k):
+        raise AttributeError("module 'os' has no attribute 'getuid'")
+    monkeypatch.setattr(su, "open_scan", boom)
+    said = needs_you.open_now()
+    assert said and "has no attribute" not in said[0] and "AttributeError" in said[0] and "report" in said[0], said

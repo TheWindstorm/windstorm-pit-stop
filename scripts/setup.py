@@ -1210,11 +1210,22 @@ def open_lines(scan, first=()):
     return [f"{i}. {x}" for i, x in enumerate(out, 1)]
 
 
+FLEET_WIN_SAID = ("fleet mode is not on Windows yet: it restarts sessions by typing into them through tmux, which "
+                  "Windows does not have. It is due in Pit Stop 0.6.5. Until then, end each session at a break and "
+                  "start it again with claude --resume; holding refreshes for a break, tuning, the checkup and the "
+                  "status list work here now.")
+WIN_OPEN_SAID = ("   not checked on Windows: this check reads Unix permission bits, which Windows does not use "
+                 "(Windows access lists are not read)")
+
+
 def close_open(apply, home=None):
     """Rule 28 for what an earlier run left open (G12.13): a setup run under a wide-open umask (000, as some job
     queues start) left Pit Stop's state folder 0777 and its timer files 0666. Removes group and other write from
     what Pit Stop wrote (open_scan's "mine"); only narrows, never widens; --undo does not open them again. The
-    folders on the way that are not Pit Stop's are named (open_lines), not changed. Returns the lines to print."""
+    folders on the way that are not Pit Stop's are named (open_lines), not changed. Returns the lines to print.
+    W1: on Windows there are no permission bits of this kind to read; it says so and reads nothing."""
+    if sys.platform == "win32":
+        return [WIN_OPEN_SAID]
     scan = open_scan(home)
     mine = scan["mine"]
     short = lambda p: p.replace(pc.HOME, "~", 1) if p.startswith(pc.HOME) else p
@@ -2053,6 +2064,9 @@ def main():
         for line in said:
             print(line)
         return 1 if any(x.startswith(NOT_OFF) for x in said) else 0
+    if a.fleet and sys.platform == "win32":   # W4: in Pit Stop's own words, never another system's
+        print(f"Pit Stop setup: {FLEET_WIN_SAID} The rest of setup runs as it would without --fleet.")
+        a.fleet = False
     stop = timer_value_stop(sys.executable, platform.system() == "Darwin") if a.fleet else None
     if stop:      # G12.48: before the first write
         print(f"Pit Stop setup: {stop}")
@@ -2166,7 +2180,8 @@ def main():
         print(line)
 
     if not a.fleet:
-        print("Fleet mode: not asked for. If you run several sessions in tmux, add --fleet to see that plan.")
+        print(f"Fleet mode: {FLEET_WIN_SAID}" if sys.platform == "win32" else
+              "Fleet mode: not asked for. If you run several sessions in tmux, add --fleet to see that plan.")
         return 0
     print("Fleet mode:")
     if not shutil.which("tmux"):

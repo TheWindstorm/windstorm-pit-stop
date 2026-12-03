@@ -254,7 +254,20 @@ def newest_local_version():
     installed it: the native installer's newest, else the version of the
     claude sessions run (npm, Homebrew, WinGet, mise, ...: see install_method.py).
     None when neither is found. Restarts with /restart still need the native
-    install; this is for judging and reporting "behind"."""
+    install; this is for judging and reporting "behind".
+    W3: when the claude a new session starts is NOT the native install (mise, npm, ...), its version is the answer,
+    never the number of a native versions folder left from before (seen: an old 2.1.268 folder beside mise's 2.1.335)."""
+    try:
+        import install_method as im
+        link, real = im.find_claude()
+        if real:
+            kind = im.classify(real, link)
+            if kind != "native":
+                v = im.version_from_path(real, kind) or im.version_by_running(link)
+                if v:
+                    return v
+    except Exception:   # noqa: BLE001 (the native folder below is still read)
+        pass
     v = newest_installed_version()
     if v:
         return v

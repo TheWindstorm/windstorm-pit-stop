@@ -117,11 +117,14 @@ def off_reasons(cfg):
 
 def open_now():
     """Rule 28 (G12.14): what another account can reach and write, as numbered lines; [] when nothing."""
+    if sys.platform == "win32":                             # W1: no Unix permission bits there; setup says so
+        return []
     try:
         import setup as su
         scan = su.open_scan()
-    except Exception as e:                                  # rule 6: said, not skipped
-        return [f"1. could not be checked: {e}"]
+    except Exception as e:                                  # rule 6: said, not skipped; W5: in words, not Python's
+        return [f"1. could not be checked (Pit Stop met an error of kind {type(e).__name__} reading it; "
+                "please report it)"]
     mine = [(p, m) for p, m in scan["mine"] if su.writable_by_others(p, m)]
     first = [f"{len(mine)} of Pit Stop's own files or folders (such as {mine[0][0].replace(pc.HOME, '~', 1)}, "
              f"{oct(mine[0][1])[2:]}): run Pit Stop's setup with --apply once (/pit-stop setup); it closes them."] if mine else []
