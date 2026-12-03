@@ -494,6 +494,8 @@ def running_build(pid):
         pid = int(pid)
     except (TypeError, ValueError):
         return "unread", "no process id"
+    if sys.platform == "win32":   # neither /proc nor ps knows a Windows process: never "no such process" for a live one
+        return "unread", WIN_BUILD_UNREAD
     try:
         exe = os.readlink(f"/proc/{pid}/exe")
     except OSError as e:
@@ -847,6 +849,8 @@ def prune_backups(path, keep=3):
             pass
 
 
+WIN_BUILD_UNREAD = "on Windows this Pit Stop does not read a session's program yet"
+WIN_BY_HAND = "on Windows, end each at a break and start it again with claude --resume"
 FLEET_WIN_SAID = ("fleet mode is not on Windows yet: it restarts sessions by typing into them through tmux, which "
                   "Windows does not have. It is due in Pit Stop 0.6.5. Until then, end each session at a break and "
                   "start it again with claude --resume; holding refreshes for a break, tuning, the checkup and the "

@@ -1360,8 +1360,12 @@ def update_switch_lines(mach, asked):
     if not mach or mach.get("method") not in ("mise", "homebrew") or asked:
         return []
     name = {"mise": "mise", "homebrew": "Homebrew"}[mach["method"]]
-    d, why = restart_settings()
     can = f"  Claude Code cannot update this install by itself: {name} does."
+    if sys.platform == "win32":   # the fleet helper does not run on Windows: the one command that moves it, from one place
+        import install_method as im
+        return [f"{can} Move it to the newest with: {im.METHODS[mach['method']][1]}. Pit Stop's fleet helper, which "
+                f"can do it on Linux and macOS, does not run on Windows yet."]
+    d, why = restart_settings()
     if why:
         return [f"{can} Whether Pit Stop's update of it is on could not be told: restart.json, {why}."]
     if d and d.get("claude_updates") == "auto":
