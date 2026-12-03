@@ -83,13 +83,38 @@ def test_G1_20_words_and_paths_cross_a_windows_pipe_as_utf8(tmp_path):
     assert code == 0 and words.encode("utf-8") in out, (code, out, err)
 
 
+def test_G1_20_a_byte_that_is_not_utf8_never_silences_a_hook(tmp_path):
+    """A byte in Claude Code's JSON that is not UTF-8 (fed raw through a real pipe, UTF-8 mode off) never stops a hook
+    at its read: the note after a compaction is still said, the Stop hook still hands over its ask, and PreCompact
+    lets the compaction go on. The damaged path names no file, so nothing is done to one."""
+    env = {k: v for k, v in os.environ.items() if k not in ("PYTHONUTF8", "PYTHONIOENCODING", "PIT_STOP_CEILING")}
+    env.update(CLAUDE_CONFIG_DIR=str(tmp_path / "cfg"), HOME=str(tmp_path / "home"), USERPROFILE=str(tmp_path / "home"))
+
+    def hook(name, raw):
+        r = subprocess.run([sys.executable, "-X", "utf8=0", "-I", os.path.join(ROOT, "hooks", name)], input=raw,
+                           capture_output=True, env=env)
+        return r.returncode, r.stdout.decode("utf-8"), r.stderr.decode("utf-8")
+    bad = b"/work/caf\xff"
+    code, out, _ = hook("session_start.py", b'{"source": "compact", "session_id": "s", "cwd": "' + bad + b'"}')
+    assert code == 0 and out.startswith("Pit Stop: this session's context was just compacted"), out
+    asks = tmp_path / "cfg" / "pit-stop" / "asks"
+    asks.mkdir(parents=True)
+    (asks / "s.json").write_text(json.dumps({"newest": "2.1.322", "ver": "2.1.319", "at": 1, "delivered": None,
+                                             "okf": str(tmp_path / "cfg" / "pit-stop" / "restart" / "ok" / "s-1")}))
+    code, out, err = hook("stop_pit_stop.py", b'{"session_id": "s", "cwd": "' + bad + b'"}')
+    assert code == 2 and "background jobs" in err, (code, out, err)
+    code, out, _ = hook("precompact_wait_for_break.py",
+                        b'{"trigger": "auto", "session_id": "s", "transcript_path": "' + bad + b'.jsonl"}')
+    assert code == 0, (code, out)
+
+
 def test_G1_20_every_program_sets_utf8_first_on_windows():
     """Each program a person, a hook or Claude Code runs sets its pipes to UTF-8 on Windows before it reads or says
     anything: through the shared module at import, or with the same lines of its own where it stands alone; and every
     subprocess the tests start says how its text is decoded."""
     import ast
     import glob as g
-    block = 'reconfigure(encoding="utf-8", errors=_err)'
+    block = '_io.reconfigure(encoding="utf-8", errors="replace")'
     common = open(os.path.join(ROOT, "scripts", "pitstop_common.py"), encoding="utf-8").read()
     assert block in common and common.index(block) < common.index("\ndef ")      # at import, before any function
     for f in g.glob(os.path.join(ROOT, "scripts", "*.py")) + g.glob(os.path.join(ROOT, "hooks", "*.py")):
