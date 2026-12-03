@@ -170,7 +170,9 @@ def older_install(folder, root=None, claude_dir=None):
     else:
         cmd = "start sessions here without --plugin-dir " + root
     if mine and old_scope in ("project", "local"):
-        cmd = f"cd {mine.get('projectPath')} && {cmd}"
+        # G1.21: Windows PowerShell 5.1 and cmd join nothing with &&: two steps in words there
+        cmd = (f"in {mine.get('projectPath')}, run: {cmd}" if sys.platform == "win32"
+               else f"cd {mine.get('projectPath')} && {cmd}")
     return {"folder": folder, "old": old, "old_scope": old_scope, "new": newer["version"],
             "new_scope": newer.get("scope"), "command": cmd}
 

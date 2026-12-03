@@ -859,6 +859,8 @@ def prune_backups(path, keep=3):
 
 
 WIN_BUILD_UNREAD = "on Windows this Pit Stop does not read a session's program yet"
+# G1.21: the Python a person types. On Windows "python3" is often the Microsoft Store's app alias (exit 9009).
+PY_SHOWN = "python" if sys.platform == "win32" else "python3"
 WIN_BY_HAND = "on Windows, end each at a break and start it again with claude --resume"
 FLEET_WIN_SAID = ("fleet mode is not on Windows yet: it restarts sessions by typing into them through tmux, which "
                   "Windows does not have. It is due in Pit Stop 0.6.5. Until then, end each session at a break and "
