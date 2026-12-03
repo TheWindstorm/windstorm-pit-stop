@@ -336,7 +336,8 @@ def render(d, now):
         out += ["", "Waiting for you (a question or permission prompt on screen):"]
         out += [f"- {n}: {hours(a)}" for n, a in sorted(d["waiting"], key=lambda x: -x[1])]
     if d.get("by_hand"):
-        out += ["", "Restart by hand once onto the native install (the helper types nothing into these: /restart is "
+        out += ["", f"Restart by hand ({pc.WIN_BY_HAND}):" if sys.platform == "win32" else
+                    "Restart by hand once onto the native install (the helper types nothing into these: /restart is "
                     "a command only in Anthropic's native build, and these do not run it, or it could not be shown that "
                     "they do):"]
         out += [f"- {n} (on {v}): {why}" for n, v, why in d["by_hand"]]

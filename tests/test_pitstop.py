@@ -4747,6 +4747,59 @@ def _undo_home(tmp_path, monkeypatch):
                 bin_=bin_, ran=ran)
 
 
+class _WinView:
+    """sys as a module sees it on Windows (platform only), everything else the real one: for words that hang on the
+    platform alone. The real Windows run checks the same words on a real Windows process."""
+    platform = "win32"
+
+    def __getattr__(self, k):
+        return getattr(sys, k)
+
+
+def test_G2_40_on_windows_a_live_session_is_never_said_gone(tmp_path, monkeypatch):
+    """Seen in CI on Windows (0.6.4's code): the program of the test's own live process was read as "no such process",
+    and the status list put a session that is behind under "Restart by hand once onto the native install". On Windows
+    the list says the program is not read there yet and gives Windows's step; never "no such process" for a live one."""
+    import pitstop_common as real_pc
+    read = real_pc.running_build                    # the real reader (the made-up sessions below stand for native ones)
+    kind, what = read(os.getpid())                                      # this test's own live process, on this system
+    assert what != "no such process"
+    if sys.platform == "win32":
+        assert (kind, what) == ("unread", real_pc.WIN_BUILD_UNREAD)
+    pc, rab, ny = _needs(tmp_path, monkeypatch, {"allow_names": ["D"]})
+    now = time.time()
+    s = dict(_s("D", status="idle", version="2.1.319", now=now), pid=os.getpid())
+    for view in (sys, _WinView()):
+        monkeypatch.setattr(pc, "sys", view)
+        monkeypatch.setattr(ny, "sys", view)
+        monkeypatch.setattr(pc, "running_build", read)       # it reads the module's sys: the view in force
+        text = ny.render(ny.collect([s], "2.1.322", now), now)
+        assert "no such process" not in text, text
+        win = view is not sys or sys.platform == "win32"
+        assert (f"Restart by hand ({pc.WIN_BY_HAND}):" in text) == win and ("onto the native install" in text) != win \
+            or kind == "native", text
+        if win:
+            assert f"its running program could not be read ({pc.WIN_BUILD_UNREAD})" in text, text
+
+
+def test_G6_29_on_windows_setup_names_the_command_that_moves_a_mise_install(tmp_path, monkeypatch):
+    """On Windows, setup never offers the fleet helper's updates (it does not run there): it names the one command
+    that moves a mise install, the same command the install reading names (one place). Read on a Windows laptop's
+    own mise: the tool is called "claude", held at "latest" in the global config."""
+    import install_method as im
+    h = _undo_home(tmp_path, monkeypatch)
+    su = h["su"]
+    mise = _mach(method="mise", restart_ok=True)
+    for view in (sys, _WinView()):
+        monkeypatch.setattr(su, "sys", view)
+        line = " ".join(su.update_switch_lines(mise, False))
+        if view.platform == "win32":
+            assert f"Move it to the newest with: {im.METHODS['mise'][1]}." in line and "--fleet" not in line, line
+            assert "does not run on Windows yet" in line and im.METHODS["mise"][1] == "mise use -g claude@latest"
+        else:
+            assert "--fleet --claude-updates auto --apply" in line and "Move it to the newest" not in line, line
+
+
 def test_G6_22_setup_names_the_update_switch(tmp_path, monkeypatch, capsys):
     """Row P99 (the owner's report: sessions showed "Run mise upgrade claude, update available"). Claude Code cannot
     update a mise or Homebrew install by itself; setup's plan says so and names the one switch. Nothing is switched
