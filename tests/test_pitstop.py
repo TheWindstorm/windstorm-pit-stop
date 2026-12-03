@@ -547,7 +547,9 @@ def test_G1_14_a_hook_goes_on_where_no_python_3_answers(tmp_path):
     exits 2, which holds a compaction and keeps a turn from ending. Neither answering, the hook exits 0, says nothing
     and makes nothing; a python that answers is run, and its own exit 2 comes through."""
     import shutil
-    if os.name == "nt" or not shutil.which("sh"):
+    from _hookshell import posix_sh
+    sh = posix_sh()
+    if sh is None and (os.name == "nt" or not shutil.which("sh")):   # the same as `sh is None`, read from the machine
         pytest.skip("needs a POSIX sh")
     hooks = json.load(open(os.path.join(ROOT, "hooks", "hooks.json")))["hooks"]
     two = ("#!/bin/sh\ncase $1 in -I) echo 'Unknown option: -I' >&2; exit 2;; esac\nexit 0\n")      # Python 2.7.18's answer
@@ -559,12 +561,13 @@ def test_G1_14_a_hook_goes_on_where_no_python_3_answers(tmp_path):
         d = tmp_path / name.replace(" ", "-")
         d.mkdir()
         for n, body in files.items():
-            (d / n).write_text(body)
+            with open(d / n, "w", newline="\n") as f:      # never \r\n on Windows: Git Bash would read "/bin/sh\r"
+                f.write(body)
             (d / n).chmod(0o755)
         for event in ("PreCompact", "Stop", "SessionStart"):
-            env = {"HOME": str(home), "CLAUDE_CONFIG_DIR": str(home / "cfg"), "CLAUDE_PLUGIN_ROOT": ROOT, "PATH": str(d),
+            env = {"HOME": str(home), "CLAUDE_CONFIG_DIR": str(home / "cfg"), "CLAUDE_PLUGIN_ROOT": _hook_path(ROOT), "PATH": str(d),
                    "TMUX_TMPDIR": os.environ["TMUX_TMPDIR"]}
-            r = subprocess.run([shutil.which("sh"), "-c", hooks[event][0]["hooks"][0]["command"]], input="{}",
+            r = subprocess.run([sh, "-c", hooks[event][0]["hooks"][0]["command"]], input="{}",
                                capture_output=True, text=True, env=env)
             assert (r.returncode, r.stdout, r.stderr) == (0, "", ""), (name, event, r)
             assert os.listdir(home) == [], (name, event)
