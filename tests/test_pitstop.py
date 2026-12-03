@@ -2625,6 +2625,16 @@ def _s(name, version="2.1.322", status="idle", st_age=60, started_ago=3600, now=
             "pid": os.getpid()}
 
 
+def _judged(rab, sessions):
+    """The live helper has judged each session since it fell behind: its look stamp (NO_BREAK is said only after one)."""
+    import pitstop_common as pc
+    for s in sessions:
+        f = pc.looked_file(rab.BASE, rab.lane_key(s["name"], pc.safe_id(s["sessionId"])))
+        os.makedirs(os.path.dirname(f), exist_ok=True)
+        with open(f, "w") as h:
+            h.write(str(time.time()))
+
+
 def test_G8_1_needs_you_lists_who_waits_who_is_stuck_and_why(tmp_path, monkeypatch):
     pc, rab, ny = _needs(tmp_path, monkeypatch, {"allow_names": ["A", "B", "C", "D", "E"]})
     now = time.time()
@@ -2635,6 +2645,7 @@ def test_G8_1_needs_you_lists_who_waits_who_is_stuck_and_why(tmp_path, monkeypat
                 _s("D", status="idle", version="2.1.319", now=now),
                 _s("E", status="waiting", st_age=600, now=now),                      # a prompt for 10 minutes: not yet
                 _s("Other", version="2.1.318", now=now)]                             # not on the list
+    _judged(rab, sessions)
     d = ny.collect(sessions, "2.1.322", now)
     assert [n for n, _ in d["waiting"]] == ["B"]
     why = {n: w for n, _, _, w in d["stuck"]}
@@ -2694,6 +2705,84 @@ def test_G8_3_needs_you_counts_sessions_whose_hooks_are_missing_or_wrong(tmp_pat
         json.dump({"generation": 1}, f)
     monkeypatch.setattr(rab, "plugin_info", lambda: {"root": new, "gen": 1, "versions": pc.plugin_versions()})
     assert ny.collect(sessions, "2.1.322", now)["unloaded"] == ["NoHook"]            # merely older is not listed
+
+
+def test_G8_15_the_list_never_says_the_helper_looked_when_it_did_not(tmp_path, monkeypatch):
+    """Seen in a planted world on 0.6.4's code: a session three days behind, idle, trusted and on the list, on a machine
+    where the helper never ran (no restart.log). The list said the helper "found no break it could use when it last
+    looked" and sent the person to a log that was not there. NO_BREAK is said only after the helper's look stamp."""
+    pc, rab, ny = _needs(tmp_path, monkeypatch, {"allow_names": ["D"]})
+    now = time.time()
+    os.utime(os.path.join(pc.VERSIONS, "2.1.322"), (now - 3 * 86400, now - 3 * 86400))   # behind for three days
+    s = _s("D", status="idle", version="2.1.319", st_age=90000, now=now)
+    stamp = pc.looked_file(rab.BASE, rab.lane_key("D", pc.safe_id(s["sessionId"])))
+
+    def said():
+        d = ny.collect([s], "2.1.322", now)
+        return d["stuck"][0][3], d["reasons"], ny.render(d, now)
+    # never looked: no stamp, no log
+    why, reasons, text = said()
+    assert not os.path.exists(rab.LOG) and not os.path.exists(stamp)
+    assert why == ny.NOT_LOOKED and reasons == {"the helper has not looked at it yet": 1}
+    assert ny.NO_BREAK not in text and "when it last looked" not in text and "/pit-stop checkup" in text
+    # a look from before it fell behind is not a look at it now
+    os.makedirs(os.path.dirname(stamp), exist_ok=True)
+    with open(stamp, "w") as f:
+        f.write("1")
+    os.utime(stamp, (now - 4 * 86400, now - 4 * 86400))
+    assert said()[0] == ny.NOT_LOOKED
+    # the stamp could not be read: said so, never "looked"
+    real = pc.os.path.getmtime
+    monkeypatch.setattr(pc.os.path, "getmtime", lambda f: (_ for _ in ()).throw(PermissionError(13, "denied"))
+                        if f == stamp else real(f))
+    why, reasons, text = said()
+    assert why == ny.LOOK_UNREAD and reasons == {"whether the helper looked could not be read": 1}
+    assert "when it last looked" not in text
+    monkeypatch.setattr(pc.os.path, "getmtime", real)
+    # a live run judges it: the stamp is written and the list says NO_BREAK, as G8.13 proves for each skip
+    monkeypatch.setattr(rab, "LIVE", True)
+    os.remove(stamp)
+    monkeypatch.setattr(rab, "screen", lambda t, escapes=False: ["\u2500" * 40, "\u276f a word of mine", "\u2500" * 40])
+    monkeypatch.setattr(rab, "pane_in_mode", lambda t: False)
+    monkeypatch.setattr(rab, "type_line", lambda t, text: pytest.fail("typed"))
+    rab.handle(s, "2.1.322", "pane", now, {"restart": 0, "compact": 0})
+    assert os.path.exists(stamp) and said()[0] == ny.NO_BREAK
+    # a dry run writes nothing, so it is no look
+    os.remove(stamp)
+    monkeypatch.setattr(rab, "LIVE", False)
+    rab.handle(s, "2.1.322", "pane", now, {"restart": 0, "compact": 0})
+    assert not os.path.exists(stamp) and said()[0] == ny.NOT_LOOKED
+
+
+def test_G8_15_on_windows_checkup_says_why_the_helper_does_not_run(tmp_path, monkeypatch):
+    """The not-looked words send the person to the checkup: on Windows, where the helper cannot run yet, the
+    checkup says why in fleet mode's own Windows words (one place, the same words setup says)."""
+    pc, ck, proj = _checkup(tmp_path, monkeypatch)
+    import setup as su
+    now = calendar.timegm((2026, 11, 8, 0, 0, 0))
+    d = ck.collect(14, now, [{"name": "Lane One", "cwd": proj, "version": "2.1.319", "status": "idle",
+                               "statusUpdatedAt": now * 1000}])
+    monkeypatch.setattr(ck.sys, "platform", "win32")
+    txt = ck.render_text(d, [])
+    assert su.FLEET_WIN_SAID == pc.FLEET_WIN_SAID and "- sessions behind: " + pc.FLEET_WIN_SAID in txt
+    assert "fleet mode is ON" not in txt and "type /restart in each" not in txt
+    monkeypatch.setattr(ck.sys, "platform", "linux")
+    assert pc.FLEET_WIN_SAID not in ck.render_text(d, [])
+
+
+def test_G8_15_undo_removes_the_helpers_look_stamps(tmp_path, monkeypatch):
+    """The look stamps hold no history: setup --undo removes them, says so, and leaves the helper's other records."""
+    pc, rab, ny = _needs(tmp_path, monkeypatch)
+    import setup as su
+    monkeypatch.setattr(su, "already_scheduled", lambda: [])
+    st = os.path.join(pc.STATE_DIR, "restart", "state")
+    os.makedirs(st, exist_ok=True)
+    for n in ("a-1.looked", "b-2.looked", "a-1.last"):
+        with open(os.path.join(st, n), "w") as f:
+            f.write("1")
+    out = "\n".join(su.undo(ledger=str(tmp_path / "none.json"), run_cmd=lambda *a, **k: None))
+    assert "2 look stamp(s) of the helper" in out, out
+    assert glob.glob(os.path.join(st, "*.looked")) == [] and os.path.exists(os.path.join(st, "a-1.last"))
 
 
 def test_G8_13_the_list_says_a_sentence_that_is_true_for_every_skip(tmp_path, monkeypatch, capsys):
@@ -2764,6 +2853,7 @@ def test_G8_4_needs_you_names_a_session_outside_tmux_and_announces_only_new_name
     monkeypatch.setattr(rab, "pid_tty", lambda pid: "/dev/pts/1")
     d = ny.collect([_s("NoPane", version="2.1.319", now=now)], "2.1.322", now, panes={"/dev/pts/7": "elsewhere:0.0"})
     assert "tmux pane" in d["stuck"][0][3]
+    _judged(rab, [_s("NoPane", version="2.1.319", now=now)])
     d = ny.collect([_s("NoPane", version="2.1.319", now=now)], "2.1.322", now, panes={"/dev/pts/1": "here:0.0"})
     assert "no break it could use" in d["stuck"][0][3]
     told = []
@@ -4901,6 +4991,7 @@ def test_G8_11_one_status_file_per_machine(tmp_path, monkeypatch):
     rows = [s("A one", 1, version="2.1.322"), s("B two", 2), s("C three", 3, "busy"), s("D four", 4, "waiting"),
             s("E five", 5, "shell"), s("F six", 6), s("G seven", 7), s("H eight", 8), s("B two", 9)]
     panes = {f"t{i}": "%1" for i in (1, 2, 3, 4, 5, 7, 8, 9)}
+    _judged(rab, rows)
     out = ny.write_status(rows, "2.1.322", now, panes=panes)
     d = json.load(open(status))
     assert d == out and os.stat(status).st_mode & 0o777 == 0o600

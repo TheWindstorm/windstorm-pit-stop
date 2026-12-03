@@ -1210,10 +1210,7 @@ def open_lines(scan, first=()):
     return [f"{i}. {x}" for i, x in enumerate(out, 1)]
 
 
-FLEET_WIN_SAID = ("fleet mode is not on Windows yet: it restarts sessions by typing into them through tmux, which "
-                  "Windows does not have. It is due in Pit Stop 0.6.5. Until then, end each session at a break and "
-                  "start it again with claude --resume; holding refreshes for a break, tuning, the checkup and the "
-                  "status list work here now.")
+FLEET_WIN_SAID = pc.FLEET_WIN_SAID   # W4's words, in one place (checkup says them too)
 WIN_OPEN_SAID = ("   not checked on Windows: this check reads Unix permission bits, which Windows does not use "
                  "(Windows access lists are not read)")
 
@@ -1836,6 +1833,12 @@ def undo(ledger=None, run_cmd=None, word=False):
         if os.path.isfile(p) and not os.path.islink(p):
             os.remove(p)
             gone.append(x)
+    looks = [p for p in glob.glob(os.path.join(glob.escape(pc.STATE_DIR), "restart", "state", "*.looked"))
+             if os.path.isfile(p) and not os.path.islink(p)]     # the helper's per-session look stamps: no history in them
+    for p in looks:
+        os.remove(p)
+    if looks:
+        gone.append(f"{len(looks)} look stamp(s) of the helper (restart/state/*.looked)")
     if cf.get("existed") is False:                               # a backup of the config.json setup made: only
         for b in sorted(glob.glob(glob.escape(pc.CONFIG) + ".bak-pitstop-*")):   # Pit Stop's keys in it
             data = pc.read_json(b, None)

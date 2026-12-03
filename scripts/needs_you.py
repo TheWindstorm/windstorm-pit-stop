@@ -49,6 +49,10 @@ NO_RESTART = "asked to restart and did not"      # G4.64
 TRUST_CODES = {"untrusted": "its folder is not marked trusted", "unread": "its folder's trust could not be read"}   # G4.53
 NO_BREAK = ("the helper found no break it could use when it last looked; its log says why "
             "(~/.claude/pit-stop/restart/restart.log)")
+NOT_LOOKED = ("the helper has not looked at this session since it fell behind; /pit-stop checkup says whether the "
+              "helper runs on this machine")
+LOOK_UNREAD = ("whether the helper has looked at this session could not be read (~/.claude/pit-stop/restart/state); "
+               "/pit-stop checkup says whether the helper runs on this machine")
 NOT_LISTED = "not on the list the helper may touch"
 WAITING_AFTER = 2 * 3600
 STUCK_AFTER = 24 * 3600
@@ -241,8 +245,11 @@ def collect(sessions, newest, now, panes=None, machine=None, machine_behind_s=No
                     why += f" (asked to list and stop them {hours(max(0, now - asked))} ago)"
             elif st == "busy":
                 why, code = "it is in the middle of a turn right now; the helper looks again every few minutes", "working"
-            else:
-                why, code = NO_BREAK, "no break it could use yet"     # G8.13: true for every skip that comes here
+            else:     # G8.13: NO_BREAK is true for every skip that comes here, once the helper has judged the session
+                why, code = {"yes": (NO_BREAK, "no break it could use yet"),
+                             "no": (NOT_LOOKED, "the helper has not looked at it yet"),
+                             "unread": (LOOK_UNREAD, "whether the helper looked could not be read")}[
+                    pc.looked(rab.BASE, key, since)]
             count(code)
             if code == NO_RESTART:
                 norestart.append((name, ver, why))

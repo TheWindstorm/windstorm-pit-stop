@@ -321,7 +321,8 @@ def render_text(d, cmp_lines):
             "- holds an automatic refresh that arrives mid-task until the next break whenever it can (in every session with its hooks)",
             ("- daily tuning is ON: each project moves one step toward its fitted point and the step is measured"
              if d["pitstop"]["auto_tune"] else "- daily tuning is OFF: /pit-stop setup switches it on"),
-            ("- sessions behind: Claude Code's /restart works only with Anthropic's native installer on macOS or Linux; "
+            ("- sessions behind: " + pc.FLEET_WIN_SAID if sys.platform == "win32" else
+             "- sessions behind: Claude Code's /restart works only with Anthropic's native installer on macOS or Linux; "
              "end each at a break and start it again with claude --resume"
              if d.get("machine") and not d["machine"].get("restart_ok") else
              "- fleet mode is ON: sessions behind are restarted onto the newest Claude Code at a break"

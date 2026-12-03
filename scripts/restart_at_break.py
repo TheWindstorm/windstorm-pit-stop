@@ -1314,6 +1314,10 @@ def handle(s, newest, target, now, counts):
     lastf, mmf = os.path.join(st_dir, key + ".last"), os.path.join(st_dir, key + ".mismatch")
     compf, okf = os.path.join(st_dir, key + ".compact"), os.path.join(BASE, "ok", key)
     typedf = os.path.join(st_dir, key + ".asked")
+    if LIVE:   # NO_BREAK in the status list is said only for a session the helper has judged (it says so in its log)
+        os.makedirs(st_dir, exist_ok=True)
+        with open(pc.looked_file(BASE, key), "w") as f:
+            f.write(str(now))
     status = s.get("status")
     typing_blocked = None
     mm = pc.read_json(mmf, {}) or {}

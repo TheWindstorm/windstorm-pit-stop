@@ -847,6 +847,29 @@ def prune_backups(path, keep=3):
             pass
 
 
+FLEET_WIN_SAID = ("fleet mode is not on Windows yet: it restarts sessions by typing into them through tmux, which "
+                  "Windows does not have. It is due in Pit Stop 0.6.5. Until then, end each session at a break and "
+                  "start it again with claude --resume; holding refreshes for a break, tuning, the checkup and the "
+                  "status list work here now.")
+
+
+
+def looked_file(base, key):
+    """The helper stamps this each time it judges a session in a live run (NO_BREAK is said only after one)."""
+    return os.path.join(base, "state", key + ".looked")
+
+
+def looked(base, key, since):
+    """Has the helper looked at this session since it fell behind (SINCE, or None)? "yes", "no" or "unread"."""
+    try:
+        m = os.path.getmtime(looked_file(base, key))
+    except FileNotFoundError:
+        return "no"
+    except OSError:
+        return "unread"
+    return "yes" if since is None or m >= since else "no"
+
+
 def behind_since(ver):
     """When a session on VER fell behind: the time the first newer Claude Code
     was installed on this machine (the oldest file in its versions folder that
