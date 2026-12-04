@@ -1214,10 +1214,11 @@ def test_G12_25_removed_is_said_only_from_claude_codes_own_list_read(tmp_path, m
         if where != cfg:                                   # the standard place: ~/.claude's own list, as before
             (where / "plugins").mkdir(exist_ok=True)
             shutil.copy(cfg / "plugins" / "installed_plugins.json", where / "plugins" / "installed_plugins.json")
-        out = subprocess.run([sys.executable, "-I", str(b / "pit-stop-restart")], capture_output=True, text=True, encoding="utf-8",
-                             timeout=60, env={"HOME": str(home), "PATH": "/nonexistent",
-                                              "TMUX_TMPDIR": os.environ["TMUX_TMPDIR"]}).stdout
-        assert out.strip() == f"HELPER {want} 1", (where, out)
+        r = subprocess.run([sys.executable, "-I", str(b / "pit-stop-restart")], capture_output=True, text=True, encoding="utf-8",
+                           timeout=60, env={"HOME": str(home), "PATH": "/nonexistent",
+                                            "TMUX_TMPDIR": os.environ["TMUX_TMPDIR"]})
+        out = r.stdout
+        assert out.strip() == f"HELPER {want} 1", (where, out, r.returncode, r.stderr[-1500:])   # a child's own words
     # CLAUDE_CONFIG_DIR, when the timer has it, is what is read; scripts/launcher.py itself keeps the old default
     assert launcher.claude_dir_of(str(cfg / "pit-stop" / "bin" / "pit-stop-restart"), {"CLAUDE_CONFIG_DIR": "/y"}) == "/y"
     assert launcher.claude_dir_of(os.path.join(ROOT, "scripts", "launcher.py"), {}) == os.path.join(
@@ -4102,6 +4103,7 @@ def test_G4_15_a_held_folder_is_held_however_its_path_is_written(tmp_path, monke
     monkeypatch.chdir(tmp_path)
     assert rab.allowed("A", R, dict(rab.CFG, deny_paths=["held"]))     # an entry that is no full path stays text
     monkeypatch.setenv("HOME", str(links))
+    monkeypatch.setenv("USERPROFILE", str(links))                     # Windows's ~ (expanduser reads it there)
     assert not rab.allowed("A", R, dict(rab.CFG, deny_paths=["~/way"]))
 
 
