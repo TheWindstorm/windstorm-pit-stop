@@ -863,10 +863,11 @@ WIN_BUILD_UNREAD = "on Windows this Pit Stop does not read a session's program y
 # G1.21: the Python a person types. On Windows "python3" is often the Microsoft Store's app alias (exit 9009).
 PY_SHOWN = "python" if sys.platform == "win32" else "python3"
 WIN_BY_HAND = "on Windows, end each at a break and start it again with claude --resume"
-FLEET_WIN_SAID = ("fleet mode is not on Windows yet: it restarts sessions by typing into them through tmux, which "
-                  "Windows does not have. It is due in Pit Stop 0.6.5. Until then, end each session at a break and "
-                  "start it again with claude --resume; holding refreshes for a break, tuning, the checkup and the "
-                  "status list work here now.")
+# W4 (FALSE ruled 12-04): no version is promised; Claude Code's own /restart gate (macOS and Linux only) was read, not seen
+FLEET_WIN_SAID = ("fleet mode is not on Windows: it restarts a session by typing /restart into it, and Claude Code "
+                  "(2.1.336, the newest we read) does not offer /restart on Windows. Until it does, end each session "
+                  "at a break and start it again with claude --resume; holding refreshes for a break, tuning, the "
+                  "checkup and the status list work here now.")
 
 
 

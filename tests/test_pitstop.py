@@ -9369,7 +9369,8 @@ def test_W3_newest_installed_is_what_a_new_session_starts(monkeypatch):
 def test_W1_W4_W5_setup_and_status_on_windows(monkeypatch, capsys):
     """W1 (real Windows 11, 0.6.3: the plan died with "module 'os' has no attribute 'getuid'"): on Windows the
     write-access check says it does not apply and reads nothing, so setup's plan runs to its end. W4: --fleet says
-    in Pit Stop's own words that fleet mode is not on Windows yet and when it is due, never systemd. W5: status
+    in Pit Stop's own words that fleet mode is not on Windows and why (Claude Code offers no /restart there), with no
+    version promised and never systemd. W5: status
     never shows a Python error's own text as the person's line."""
     import setup as su
     import needs_you
@@ -9380,14 +9381,15 @@ def test_W1_W4_W5_setup_and_status_on_windows(monkeypatch, capsys):
     monkeypatch.setattr(su, "open_scan", no_scan)
     assert su.close_open(False) == [su.WIN_OPEN_SAID] == su.close_open(True)
     assert "not checked on Windows" in su.WIN_OPEN_SAID and needs_you.open_now() == []
-    for word in ("not on Windows yet", "0.6.5", "claude --resume"):
+    for word in ("fleet mode is not on Windows:", "does not offer /restart on Windows", "2.1.336", "claude --resume"):
         assert word in su.FLEET_WIN_SAID
-    assert "systemd" not in su.FLEET_WIN_SAID
+    for word in ("systemd", "0.6.5", "due in", "tmux"):        # W4 FALSE (12-04): no release is promised a restart
+        assert word not in su.FLEET_WIN_SAID
     monkeypatch.setattr(su, "timer_value_stop", lambda *a, **k: "systemd cannot take a backslash")
     monkeypatch.setattr(su.sys, "argv", ["setup.py", "--fleet"])
     code = su.main()
     out = capsys.readouterr().out
-    assert code == 0 and "systemd" not in out and out.count("fleet mode is not on Windows yet") == 2, out
+    assert code == 0 and "systemd" not in out and out.count("fleet mode is not on Windows:") == 2, out
     assert "Traceback" not in out and "has no attribute" not in out
     monkeypatch.setattr(su.sys, "platform", "linux")
     def boom(*a, **k):
