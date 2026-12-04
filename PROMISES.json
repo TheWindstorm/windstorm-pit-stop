@@ -1244,6 +1244,7 @@
    "seen": "2026-11-29, a Linux desktop with many sessions: two sessions on the fleet helper's allow list stood behind the newest Claude Code for six and four days. Each had background jobs, so the helper left its question about them for the session's Stop hook, which hands it over when a turn ends. Both sessions were idle with a background shell running, so no turn ended: the helper logged 'ask waits for the end of its next turn' every two minutes, and left the question afresh every twelve hours. The needs-you list gave another reason; had it reached the background jobs, it would have said they were asked about, which they never were. One message sent into each session by hand ended a turn there, and within minutes each wrote its list of jobs. Then 2026-12-09, steered, a fleet box, a chosen session, seen once, on Claude Code 2.1.337 with 2.1.340 the newest: the session sat idle with a background job running, so no turn ended; after 36 minutes the helper typed its question into the session, which wrote its list of jobs and stopped them within seconds. It had started one job again after that, so the helper waited; once that job had ended, the helper restarted the session at a break, on 2.1.340 in the same session, and typed the start-your-jobs note 10 seconds later; the session read its list and left the job off, since that job's time had passed. The restart added 1.83 MB and 758 lines to the session's terminal history, against a transcript of 271 MB. The walk on a stock machine moves to before 0.6.5's tag, by the owner's order of 2026-12-09, because it needs a test account signed in to Claude Code.",
    "promise": "A session that is behind, idle, and waiting for a turn to end so it can be handed the question about its background jobs does not wait without end. Once the question has waited ask_fallback_after with no turn ended, the fleet helper types it itself, under the same checks as for a session without Pit Stop's hooks (idle, an empty input box, no dialog on screen, a warm cache or a small context). While those checks keep it out, the needs-you list says the true reason, that the session has been idle N days and the question waits for its next turn, and the one step a person can take: send it any message.",
    "test": "test_G4_50_a_question_left_for_a_turn_that_never_comes_is_typed_or_said",
+   "stand_in": "Claude Code (a stand-in session in a tmux pane: its screen, whether its turn ends, and what it does with a typed note)",
    "proven": "",
    "moved_why": "",
    "moved_by_person": ""
@@ -1938,20 +1939,6 @@
    "moved_by_person": ""
   },
   {
-   "id": "P148",
-   "codon": "G12.69",
-   "issue": 224,
-   "owner": "maintainer",
-   "first_ship_in": "0.6.4",
-   "ship_in": "0.6.4",
-   "seen": "2026-12-05, once, on one Windows 11 laptop in a test account: Claude Code's own settings.json, written with LF line ends, came back with CRLF line ends after setup --apply and still CRLF after setup --undo, whose words say \"put back as it was before setup\"; the JSON was the same, the bytes were not. Pit Stop writes a person's file in text mode, and on Windows text mode turns each line end into CRLF; the same writer serves a folder's settings.local.json and the MEMORY.md trim. Read in the code, not yet seen on a machine: that writer and the trim's read also use the system's code page on Windows, not UTF-8.",
-   "promise": "A person's file Pit Stop writes keeps the line ends it has: LF stays LF, CRLF stays CRLF, a new file is LF, and its text is UTF-8 on every system. A file that mixes both gets the line end most of its lines have, because Pit Stop writes the whole file again from its values. Undo's \"put back as it was before setup\" is then true byte for byte for a file with one kind of line end.",
-   "test": "test_G12_69_a_persons_file_keeps_its_own_line_ends",
-   "proven": "",
-   "moved_why": "",
-   "moved_by_person": ""
-  },
-  {
    "id": "P145",
    "codon": "G6.32",
    "issue": 221,
@@ -1964,6 +1951,34 @@
    "proven": "",
    "moved_why": "Moved earlier, into 0.6.4, on the maintainer's ruling of 2026-12-04: its fix is one sentence and its test, in 0.6.4's head.",
    "moved_by_person": "maintainer"
+  },
+  {
+   "id": "P146",
+   "codon": "G19.15",
+   "issue": 222,
+   "owner": "maintainer",
+   "first_ship_in": "0.6.5",
+   "ship_in": "0.6.5",
+   "seen": "2026-12-04, read in tests/test_promises.py at the 0.6.4 release head: the gate asks for a 'proven' line only of a row due in an older version than the one being built. So a version can be tagged over a row due in it whose test leans on a stand-in for how Claude Code, tmux, the service manager, git or GitHub answers, with no real machine having seen it. Row P95 (G4.50), due 0.6.4, is one: its test types into a stand-in session, and its 'proven' line is empty. The rows do not say which tests lean on a stand-in.",
+   "promise": "Every row says in 'stand_in' what its test stands in for when its verdict leans on how Claude Code, tmux, the service manager, git or GitHub answers, or 'none'. The tests refuse a version while a row due in it has a stand-in and an empty 'proven' line, so a row like that is seen on a real machine before its version is tagged, not after. A planted row with a stand-in and no 'proven' line turns the test red.",
+   "test": "",
+   "proven": "",
+   "moved_why": "",
+   "moved_by_person": ""
+  },
+  {
+   "id": "P148",
+   "codon": "G12.69",
+   "issue": 224,
+   "owner": "maintainer",
+   "first_ship_in": "0.6.4",
+   "ship_in": "0.6.4",
+   "seen": "2026-12-05, once, on one Windows 11 laptop in a test account: Claude Code's own settings.json, written with LF line ends, came back with CRLF line ends after setup --apply and still CRLF after setup --undo, whose words say \"put back as it was before setup\"; the JSON was the same, the bytes were not. Pit Stop writes a person's file in text mode, and on Windows text mode turns each line end into CRLF; the same writer serves a folder's settings.local.json and the MEMORY.md trim. Read in the code, not yet seen on a machine: that writer and the trim's read also use the system's code page on Windows, not UTF-8.",
+   "promise": "A person's file Pit Stop writes keeps the line ends it has: LF stays LF, CRLF stays CRLF, a new file is LF, and its text is UTF-8 on every system. A file that mixes both gets the line end most of its lines have, because Pit Stop writes the whole file again from its values. Undo's \"put back as it was before setup\" is then true byte for byte for a file with one kind of line end.",
+   "test": "test_G12_69_a_persons_file_keeps_its_own_line_ends",
+   "proven": "",
+   "moved_why": "",
+   "moved_by_person": ""
   },
   {
    "id": "P150",

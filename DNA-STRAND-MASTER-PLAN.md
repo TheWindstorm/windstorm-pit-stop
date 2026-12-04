@@ -859,6 +859,8 @@ A codon or a PROMISES row counts as proven only by a test the runner collected a
 
 **G19.14 The repository refuses a merge into main while a required check fails (open).** GitHub itself refuses to merge a pull request into main while a required check fails or has not run; the maintainer's way back, a pull request that puts a catalog pin back (red by design), is merged by the maintainer's hand and is said in the same words. Proof: `test_G19_14_main_refuses_a_merge_while_a_required_check_fails`.
 
+**G19.15 A row with a stand-in is proven before its tag (open).** Every row in `PROMISES.json` says in `stand_in` what its test stands in for when its verdict leans on how Claude Code, tmux, the service manager, git or GitHub answers, or `none`. `tests/test_promises.py` refuses a version while a row due in it has a stand-in and an empty `proven` line, so such a row is seen on a real machine before its version is tagged. Row P146. Proof: `test_G19_15_a_row_with_a_stand_in_is_proven_before_its_tag`.
+
 ## Part 5. Milestones
 
 - M0 (released 0.1 to 0.5): G1, G2, G3, G4, G5, G7 (fleet), G8, G9, G10, G11, G12.
