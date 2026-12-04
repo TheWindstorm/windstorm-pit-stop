@@ -233,6 +233,8 @@ One shared module, `scripts/pitstop_common.py`, plus the hook generation file, r
 
 **G3.12 A dead row never hides the live one.** Where two rows of `~/.claude/sessions/` hold one session id, `registry_sessions()` keeps the row whose process runs, whichever file is read first. Proof: `test_G3_12_a_dead_row_never_hides_the_live_one`.
 
+**G3.13 On Windows a process is read, never signalled.** On Windows no path of `scripts/pitstop_common.py` calls `os.kill` or any signal call: whether a process runs is read with `OpenProcess` and `GetExitCodeProcess`, with three answers (runs, gone, could not be read), and one that could not be read is never counted as running or as not running. Row P126. Proof: `test_G3_13_on_windows_liveness_never_calls_os_kill`.
+
 ### G4 Restart helper at a break
 
 The helper `scripts/restart_at_break.py` types `/compact`, `/restart` or a short note into a session's tmux pane, or, when switched on, its Herdr pane (G4.35 to G4.38), only when the session is at a break and its input box is free, so every session moves to the newest Claude Code without a person.
@@ -377,6 +379,8 @@ The helper `scripts/restart_at_break.py` types `/compact`, `/restart` or a short
 
 **G4.70 A version counts as installed only when its file is whole (open).** `newest_installed_version()` in `scripts/pitstop_common.py` reads each version file found by name with three answers: whole, not whole, could not be read. Only a whole file is counted; on the other two the version is not counted and no session is restarted toward it, said in the log. Proof: `test_G4_70_a_version_counts_only_when_whole`.
 
+**G4.71 Fleet mode on Windows names Claude Code's reason and promises no release.** Claude Code offers `/restart` only on macOS and Linux (read in its code). On Windows, `scripts/setup.py --fleet` and the checkup say so with the version read, promise no release and never name systemd; at each new Claude Code version its gate is read again. Rows P139 and P129. Proof: `test_G4_71_on_windows_fleet_mode_names_claude_codes_reason_and_promises_no_release`.
+
 ### G5 Hook reload
 
 With `reload_plugins: true` in `restart.json`, the helper types `/reload-plugins` (no turn starts) into a session whose Pit Stop hooks are missing or of the wrong hook generation, at a break, and confirms it from the screen.
@@ -459,6 +463,8 @@ Pit Stop tells which way Claude Code was installed on a machine, which version a
 
 **G6.29 On Windows setup names the command that moves the install.** On Windows `scripts/setup.py` names the one command that moves a mise install, from the same table the install reading uses, says it does not know the command for any other install there yet, prints no unfilled placeholder and makes no fleet offer. Row P134. Proof: `test_G6_29_on_windows_setup_names_the_command_that_moves_a_mise_install`.
 
+**G6.30 The newest version installed is what a new session starts.** `newest_local_version()` in `scripts/pitstop_common.py` reads the newest version installed as the one a new session would start, a version manager's active version included, not the newest folder under the native versions folder. Row P138. Proof: `test_G6_30_newest_installed_is_what_a_new_session_starts`.
+
 ### G7 Pit Stop keeps itself current
 
 Pit Stop switches on Claude Code's own updates for the marketplace it came from, brings plugins up to date with Claude Code's plugin commands before the helper restarts anyone, and tells a session once per version that a newer Claude Code is installed.
@@ -526,6 +532,8 @@ Pit Stop keeps a short list, `~/.claude/pit-stop/needs-you.md`, of what only a p
 **G8.14 The list prints the helper's own skip words (open).** The helper keeps the words of its last skip of a behind session in `state/<key>.skip`; the list prints them when they are under an hour old. Proof: `test_G8_14_the_list_prints_the_last_skip_words`.
 
 **G8.15 The list says the helper looked only when it did.** The status list says the helper found no break only after a live run judged the session since it fell behind (its look stamp); otherwise it says the helper has not looked since then and names the checkup, and an unreadable stamp is said as such. On Windows the checkup says why the helper does not run. `setup --undo` removes the look stamps. Row P132. Proof: `test_G8_15_the_list_never_says_the_helper_looked_when_it_did_not`.
+
+**G8.16 Status never shows a Python error as the person's line.** `scripts/needs_you.py` says on Windows that the write-access check is not checked there (it reads Unix permission bits); elsewhere a failed check is named by its kind, with a line to report it, never by Python's own text. Row P140. Proof: `test_G8_16_status_never_shows_a_python_error_as_the_persons_line`.
 
 ### G9 Checkup
 
@@ -703,7 +711,7 @@ The `/pit-stop` skill's frontmatter avoids what strict YAML parsers reject (G12.
 
 **G12.56 Undo says setup changed the catalog entry only when its record holds that.** `scripts/setup.py --undo`, step 4: with no `marketplace` change in setup's record and no backup showing one, the line reads that setup changed nothing there, never "setup wrote true". What undo changes does not move. Proof: `test_G12_56_undo_catalog_line_from_the_record`.
 
-**G12.57 Setup's steps come in one order and a plan writes nothing (open).** `scripts/setup.py` prints its steps 1 to 3, the write-access lines and the fleet steps in that order; without `--apply` no file under the home is made or changed, with and without `--fleet`. Proof: `test_G12_57_setup_order_and_a_plan_writes_nothing`.
+**G12.57 Undo says what it leaves in a folder only the daily tune changed (open).** The daily tune keeps no record for undo, so `scripts/setup.py --undo` does not put back a folder it changed after setup; the undo's list says so above its last line, names the two keys left in that folder's `.claude/settings.local.json` and the way to take them out, and the README says the same beside the way to leave. Putting such folders back is a later release's row. Proof: `test_G12_57_undo_says_a_folder_only_the_daily_tune_changed_keeps_its_keys`.
 
 **G12.58 The launcher hands its own run on (open).** `main()` in `scripts/launcher.py` starts the installed helper with its own arguments, `PIT_STOP_LAUNCHER` set and `CLAUDE_CONFIG_DIR` set to the folder whose list it read; with nothing to run it prints one line and exits 0. Proof: `test_G12_58_the_launcher_hands_its_run_on`.
 
@@ -717,7 +725,11 @@ The `/pit-stop` skill's frontmatter avoids what strict YAML parsers reject (G12.
 
 **G12.63 A failed write of setup is a named stop (open).** A write that fails in steps 4 to 6 ends setup with what was written so far and the file that failed, exit 1 and no traceback. Proof: `test_G12_63_a_failed_write_is_a_named_stop`.
 
-**G12.57 Undo says what it leaves in a folder only the daily tune changed (open).** The daily tune keeps no record for undo, so `scripts/setup.py --undo` does not put back a folder it changed after setup; the undo's list says so above its last line, names the two keys left in that folder's `.claude/settings.local.json` and the way to take them out, and the README says the same beside the way to leave. Putting such folders back is a later release's row. Proof: `test_G12_57_undo_says_a_folder_only_the_daily_tune_changed_keeps_its_keys`.
+**G12.64 On a Mac the person can tell which Login Items entry is Pit Stop's (open).** On a Mac, `scripts/setup.py --fleet --apply` says before and after it loads the launch agent that macOS lists it under the Python program's name and that switching it off stops fleet mode; status and the checkup say when it is switched off. Row P130. Proof: `test_G12_64_on_a_mac_setup_names_the_login_items_entry`.
+
+**G12.65 Setup's steps come in one order and a plan writes nothing (open).** `scripts/setup.py` prints its steps 1 to 3, the write-access lines and the fleet steps in that order; without `--apply` no file under the home is made or changed, with and without `--fleet`. Proof: `test_G12_65_setup_order_and_a_plan_writes_nothing`.
+
+**G12.66 On Windows setup's plan runs to its end.** On Windows the write-access check of `scripts/setup.py` says it does not apply there (it reads Unix permission bits) and reads nothing, so the plan, and `--apply`, run to their end. Row P137. Proof: `test_G12_66_on_windows_setups_plan_runs_to_its_end`.
 
 ### G13 Self-update for everyone (open)
 
