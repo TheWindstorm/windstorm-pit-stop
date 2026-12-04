@@ -274,7 +274,7 @@ def test_G19_5_the_suite_never_uses_the_home_of_the_account_running_it(tmp_path)
                        "test_starts_a_child_with_no_home": "FAILED",
                        "test_a_childs_path_reaches_this_machines_own_programs": "FAILED",
                        "test_runs_this_machines_own_program": "FAILED", "test_the_stub_answers_first": "PASSED",
-                       "test_stays_in_its_own_home": "PASSED"}, (out.split("= ERRORS =", 1)[-1][:3000], out[-4000:])
+                       "test_stays_in_its_own_home": "PASSED"}, (out.split(" ERRORS ", 1)[-1].lstrip("= \r\n")[:3000], out[-4000:])
     assert "6 failed, 3 passed" in out and "rule 17: this test reached the home or the tools" in out, out[-4000:]
     conf = root / "tests" / "conftest.py"                                # the control: no guard, nothing caught
     conf.write_text(conf.read_text().replace("sys.addaudithook(_audit)", "pass"))
