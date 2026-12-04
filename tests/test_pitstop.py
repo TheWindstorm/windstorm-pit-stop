@@ -5742,6 +5742,33 @@ def test_G12_33_undo_names_by_path_everything_it_leaves(tmp_path, monkeypatch, c
     assert f"   backup Pit Stop made, left in place: {short(b)}" in out.splitlines(), out
 
 
+def test_G12_57_undo_says_a_folder_only_the_daily_tune_changed_keeps_its_keys(tmp_path, monkeypatch, capsys):
+    """The daily tune keeps no record for undo, so undo does not put back a folder only it changed (a later release's
+    row). Until then undo says so above its last line, with the two keys left and the way to take them out."""
+    h = _undo_home(tmp_path, monkeypatch)
+    _setup_out(h, monkeypatch, capsys, "--apply", "--no-auto-tune", "--no-self-update")
+    later = tmp_path / "tuned-later"                    # a folder the daily tune wrote after setup: in no record of setup's
+    (later / ".claude").mkdir(parents=True)
+    keys = {"CLAUDE_CODE_AUTO_COMPACT_WINDOW": "500000", "CLAUDE_CODE_IDLE_COMPACT_MIN_TOKENS": "200000"}
+    (later / ".claude" / "settings.local.json").write_text(json.dumps({"env": keys}))
+    os.makedirs(h["pc"].FOLDERS, exist_ok=True)
+    with open(os.path.join(h["pc"].FOLDERS, "later.json"), "w") as f:
+        json.dump({"folder": str(later)}, f)
+    lines = _setup_out(h, monkeypatch, capsys, "--undo").splitlines()
+    # the premise: undo truly leaves the two keys in that folder (were this put back, the words below would be false)
+    assert json.loads((later / ".claude" / "settings.local.json").read_text())["env"] == keys
+    said = ("   A folder the daily tune changed after setup is not put back: its .claude/settings.local.json keeps "
+            "CLAUDE_CODE_AUTO_COMPACT_WINDOW and CLAUDE_CODE_IDLE_COMPACT_MIN_TOKENS; remove those two there "
+            "to take your own choice back.")
+    assert said in lines and lines.index(said) == len(lines) - 2, lines
+    assert lines[-1].startswith("Done: what Pit Stop's setup changed is put back; anything that stayed is named above.")
+    assert all(k in h["pc"].WINDOW_ENV + " " + h["pc"].IDLE_ENV for k in keys)   # the words name the keys Pit Stop writes
+    readme = open(os.path.join(ROOT, "README.md"), encoding="utf-8").read()
+    assert ("A folder the daily tune changed after setup is not put back: its `.claude/settings.local.json` keeps "
+            "`CLAUDE_CODE_AUTO_COMPACT_WINDOW` and `CLAUDE_CODE_IDLE_COMPACT_MIN_TOKENS`") in readme
+    assert "neither the undo nor the uninstall takes those two keys out of a folder only the daily tune changed" in readme
+
+
 def test_G12_44_step_6_names_a_command_only_where_it_differs(tmp_path, monkeypatch, capsys):
     """Row P68 (seen 2026-11-25 on a Mac): step 6 named a command to make where the schedule it found already ran
     exactly that one. It is named only where the found command is another; unread is said as that."""

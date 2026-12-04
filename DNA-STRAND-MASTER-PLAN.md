@@ -611,6 +611,8 @@ The `/pit-stop` skill's frontmatter avoids what strict YAML parsers reject (G12.
 
 **G12.56 Undo says setup changed the catalog entry only when its record holds that (open).** `scripts/setup.py --undo`, step 4: with no `marketplace` change in setup's record and no backup showing one, the line reads that setup changed nothing there, never "setup wrote true". What undo changes does not move. Proof: `test_G12_56_undo_catalog_line_from_the_record`.
 
+**G12.57 Undo says what it leaves in a folder only the daily tune changed (open).** The daily tune keeps no record for undo, so `scripts/setup.py --undo` does not put back a folder it changed after setup; the undo's list says so above its last line, names the two keys left in that folder's `.claude/settings.local.json` and the way to take them out, and the README says the same beside the way to leave. Putting such folders back is a later release's row. Proof: `test_G12_57_undo_says_a_folder_only_the_daily_tune_changed_keeps_its_keys`.
+
 ### G13 Self-update for everyone (open)
 
 Every install, not only fleet mode, moves to a new Pit Stop release by itself and tells the person once.

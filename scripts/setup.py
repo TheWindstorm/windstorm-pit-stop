@@ -1888,6 +1888,10 @@ def undo(ledger=None, run_cmd=None, word=False):
             if re.fullmatch(r"\d{8}T\d{6}Z", b[len(p) + len(".bak-pitstop-"):])]
     for b in kept:
         out.append(foreign(f"   backup Pit Stop made, left in place: {home(b)}"))
+    # G12.57: the daily tune keeps no record for undo, so a folder only it wrote keeps Pit Stop's two keys; said, never hidden
+    out.append("   A folder the daily tune changed after setup is not put back: its .claude/settings.local.json keeps "
+               "CLAUDE_CODE_AUTO_COMPACT_WINDOW and CLAUDE_CODE_IDLE_COMPACT_MIN_TOKENS; remove those two there "
+               "to take your own choice back.")
     # rule 8: a foreign file does not stop a leave; the last line says it is done and where what stayed is named
     out.append(f"Done: what Pit Stop's setup changed is put back; anything that stayed is named above. "
                f"To remove Pit Stop itself: claude plugin uninstall windstorm-pit-stop@{name or 'thewindstorm'}")
