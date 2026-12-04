@@ -123,6 +123,8 @@ An automatic compaction is held by a PreCompact hook until the session reaches a
 
 **G1.20 Words and paths cross a Windows pipe as UTF-8.** On Windows every program and hook sets stdout and stderr to UTF-8 (replace) before it reads or says anything, and on every system it reads stdin as UTF-8 with a byte that is not UTF-8 replaced, so a folder name outside the code page never stops a print or a hook's read without a word. Row P135. Proof: `test_G1_20_words_and_paths_cross_a_windows_pipe_as_utf8`.
 
+**G1.21 The hook judges the session as it is, not a tail written late (open).** `hooks/precompact_wait_for_break.py` decides from the transcript's tail; seen on a Linux machine over two weeks, that tail was behind the session, so it allowed compaction just after a tool result, which its own `decide()` calls mid-action. The cause is read first, then fixed. Row P131. Proof: `test_G1_21_the_hook_reads_a_tail_written_late`.
+
 ### G2 Refresh point tuned per folder
 `/pit-stop optimize` and a daily background tune read a folder's own session history and set its idle point, window and hook ceiling, moving one step at a time and checking each move before the next.
 
@@ -384,6 +386,10 @@ The helper `scripts/restart_at_break.py` types `/compact`, `/restart` or a short
 **G4.70 A version counts as installed only when its file is whole (open).** `newest_installed_version()` in `scripts/pitstop_common.py` reads each version file found by name with three answers: whole, not whole, could not be read. Only a whole file is counted; on the other two the version is not counted and no session is restarted toward it, said in the log. Proof: `test_G4_70_a_version_counts_only_when_whole`.
 
 **G4.71 Fleet mode on Windows names Claude Code's reason and promises no release.** Claude Code offers `/restart` only on macOS and Linux (read in its code). On Windows, `scripts/setup.py --fleet` and the checkup say so with the version read, promise no release and never name systemd; at each new Claude Code version its gate is read again. Rows P139 and P129. Proof: `test_G4_71_on_windows_fleet_mode_names_claude_codes_reason_and_promises_no_release`.
+
+**G4.72 A restart refused while Remote Control is connected is said, and tried once later (open).** `scripts/restart_at_break.py` reads Claude Code's refusal line, says the reason and what ends it, and tries again at its next normal run after the line no longer applies, never into a pane that still shows it and never twice in a run. Row P136. Proof: `test_G4_72_a_restart_refused_for_remote_control_is_said_and_tried_once_later`.
+
+**G4.73 On a case-blind disk a held folder is held in any case (open).** The deny_paths reading in `scripts/pitstop_common.py` asks the disk, in the entry's own folder, whether it is case-blind (never the system's name); there an entry and a folder that differ only in case name the same folder, and on a case-sensitive disk another case is another folder. Row P128. Proof: `test_G4_73_a_held_folder_is_held_in_any_case_where_the_disk_is_case_blind`.
 
 ### G5 Hook reload
 
