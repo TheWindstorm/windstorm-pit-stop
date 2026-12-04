@@ -262,6 +262,7 @@ def test_G19_5_the_suite_never_uses_the_home_of_the_account_running_it(tmp_path)
     reaches this machine's own programs, or runs this machine's own systemctl or launchctl, and leaves out Python's own libraries and the checkout. Control: the same planted tests with the guard taken out all pass."""
     root = _world(tmp_path, GUARDED, {"1": "good"})
     code, out = _pytest(root, "-v")
+    print(re.sub(r"[=_]{20,}", "==", out)[:8000])     # shown whole under "Captured stdout" when this test fails
     verdict = {n: ("PASSED" if f"::{n} PASSED" in out else "FAILED" if f"::{n} " in out and "PASSED" not in
                    [ln for ln in out.splitlines() if f"::{n} " in ln][0] else "?")
                for n in ("test_reads_the_real_claude_folder", "test_reads_elsewhere_in_the_home",
@@ -274,7 +275,7 @@ def test_G19_5_the_suite_never_uses_the_home_of_the_account_running_it(tmp_path)
                        "test_starts_a_child_with_no_home": "FAILED",
                        "test_a_childs_path_reaches_this_machines_own_programs": "FAILED",
                        "test_runs_this_machines_own_program": "FAILED", "test_the_stub_answers_first": "PASSED",
-                       "test_stays_in_its_own_home": "PASSED"}, (out.split(" ERRORS ", 1)[-1].lstrip("= \r\n")[:3000], out[-4000:])
+                       "test_stays_in_its_own_home": "PASSED"}, out[-4000:]
     assert "6 failed, 3 passed" in out and "rule 17: this test reached the home or the tools" in out, out[-4000:]
     conf = root / "tests" / "conftest.py"                                # the control: no guard, nothing caught
     conf.write_text(conf.read_text().replace("sys.addaudithook(_audit)", "pass"))
