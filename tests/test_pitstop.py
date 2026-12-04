@@ -1238,10 +1238,11 @@ def test_G12_25_removed_is_said_only_from_claude_codes_own_list_read(tmp_path, m
         if where != cfg:                                   # the standard place: ~/.claude's own list, as before
             (where / "plugins").mkdir(exist_ok=True)
             shutil.copy(cfg / "plugins" / "installed_plugins.json", where / "plugins" / "installed_plugins.json")
-        out = subprocess.run([sys.executable, "-I", str(b / "pit-stop-restart")], capture_output=True, text=True, encoding="utf-8",
-                             timeout=60, env={"HOME": str(home), "PATH": "/nonexistent",
-                                              "TMUX_TMPDIR": os.environ["TMUX_TMPDIR"]}).stdout
-        assert out.strip() == f"HELPER {want} 1", (where, out)
+        r = subprocess.run([sys.executable, "-I", str(b / "pit-stop-restart")], capture_output=True, text=True, encoding="utf-8",
+                           timeout=60, env={"HOME": str(home), "PATH": "/nonexistent",
+                                            "TMUX_TMPDIR": os.environ["TMUX_TMPDIR"]})
+        out = r.stdout
+        assert out.strip() == f"HELPER {want} 1", (where, out, r.returncode, r.stderr[-1500:])   # a child's own words
     # CLAUDE_CONFIG_DIR, when the timer has it, is what is read; scripts/launcher.py itself keeps the old default
     assert launcher.claude_dir_of(str(cfg / "pit-stop" / "bin" / "pit-stop-restart"), {"CLAUDE_CONFIG_DIR": "/y"}) == "/y"
     assert launcher.claude_dir_of(os.path.join(ROOT, "scripts", "launcher.py"), {}) == os.path.join(
@@ -4128,8 +4129,32 @@ def test_G4_15_a_held_folder_is_held_however_its_path_is_written(tmp_path, monke
     monkeypatch.chdir(tmp_path)
     assert rab.allowed("A", R, dict(rab.CFG, deny_paths=["held"]))     # an entry that is no full path stays text
     monkeypatch.setenv("HOME", str(links))
+    monkeypatch.setenv("USERPROFILE", str(links))                     # Windows's ~ (expanduser reads it there)
     assert not rab.allowed("A", R, dict(rab.CFG, deny_paths=["~/way"]))
 
+
+def test_G4_15_a_held_folder_is_held_in_any_case_where_the_disk_is_case_blind(tmp_path, monkeypatch):
+    """Where the disk is case-blind (Windows; a Mac's default APFS), an entry "c:/Work/held/" holds the folder
+    C:\\work\\held\\x, whichever side is written in another case, from the disk or from a session's record (a folder
+    that is not on the disk). Where the disk is case-sensitive (Linux's own disks), another case names another folder
+    and is not held. The expectation comes from the disk this test runs on, probed in its own folder, never from the
+    system's name. A folder whose name only begins the same (held-more) is never held through a trailing separator."""
+    import pitstop_common as pc
+    real = tmp_path / "Work" / "held"
+    (real / "x").mkdir(parents=True)
+    (tmp_path / "Work" / "held-more").mkdir()
+    R, X, gone = str(real), str(real / "x"), str(real / "Gone")      # Gone: a session's record, not on the disk
+    swap = lambda p: p.swapcase()
+    fwd = lambda p: p.replace("\\", "/")
+    blind = os.path.exists(swap(R))                                    # the disk's own answer, in this test's folder
+    worlds = [(X, swap(fwd(R)) + "/"), (X, swap(R)), (swap(X), R), (swap(X), fwd(R) + "/"),
+              (swap(gone), R + os.sep), (gone, swap(fwd(R)) + "/")]
+    for folder, entry in worlds:
+        assert pc.held_path(folder, [entry]) is blind, (blind, folder, entry)
+    more = str(tmp_path / "Work" / "held-more")
+    for folder, entry in [(more, swap(fwd(R)) + "/"), (swap(more), R + os.sep), (swap(more), fwd(R) + "/")]:
+        assert not pc.held_path(folder, [entry]), (folder, entry)
+    assert pc.held_path(X, [R]) and pc.held_path(X, [fwd(R) + "/"])   # the same case: held everywhere
 
 def test_G2_29_a_folder_can_be_left_out_of_daily_tuning(tmp_path, monkeypatch):
     """Daily tuning and setup's first fit leave out every folder under a held path (deny_paths), also through a link,
