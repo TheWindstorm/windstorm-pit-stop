@@ -14,6 +14,16 @@ if HERE not in sys.path:
     sys.path.insert(0, HERE)
 import _gate  # noqa: E402
 
+
+def _child_env(env):
+    """A child's environment built from scratch, as given; on Windows with SYSTEMROOT too, without which Python there
+    cannot start (3.10: "_Py_HashRandomization_Init: failed to get random numbers"; 3.13 was seen to end 0xC0000005)."""
+    env = dict(env)
+    if os.name == "nt":
+        env.setdefault("SYSTEMROOT", os.environ.get("SYSTEMROOT", r"C:\Windows"))
+    return env
+
+
 PLANTED = '''import os
 import sys
 
@@ -394,7 +404,7 @@ def test_G19_11_a_test_changes_a_mode_only_on_the_folder_it_made(tmp_path, monke
     (made / "way-out").symlink_to(elsewhere)
     (tmp_path / "way-in").symlink_to(made)
 
-    env = {"HOME": os.environ["HOME"], "TMUX_TMPDIR": os.environ["TMUX_TMPDIR"], "PATH": str(made)}
+    env = _child_env({"HOME": os.environ["HOME"], "TMUX_TMPDIR": os.environ["TMUX_TMPDIR"], "PATH": str(made)})
 
     def child(program, folder):
         for d in py:

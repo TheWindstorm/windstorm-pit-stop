@@ -19,6 +19,15 @@ HOOK = os.path.join(ROOT, "hooks", "precompact_wait_for_break.py")
 sys.path.insert(0, os.path.join(ROOT, "scripts"))
 
 
+def _child_env(env):
+    """A child's environment built from scratch, as given; on Windows with SYSTEMROOT too, without which Python there
+    cannot start (3.10: "_Py_HashRandomization_Init: failed to get random numbers"; 3.13 was seen to end 0xC0000005)."""
+    env = dict(env)
+    if os.name == "nt":
+        env.setdefault("SYSTEMROOT", os.environ.get("SYSTEMROOT", r"C:\Windows"))
+    return env
+
+
 def usage(n):
     return {"input_tokens": 10, "cache_read_input_tokens": n, "output_tokens": 5}
 
@@ -730,8 +739,8 @@ def test_G1_14_a_hook_goes_on_where_no_python_3_answers(tmp_path):
             (d / n).write_text(body)
             (d / n).chmod(0o755)
         for event in ("PreCompact", "Stop", "SessionStart"):
-            env = {"HOME": str(home), "CLAUDE_CONFIG_DIR": str(home / "cfg"), "CLAUDE_PLUGIN_ROOT": ROOT, "PATH": str(d),
-                   "TMUX_TMPDIR": os.environ["TMUX_TMPDIR"]}
+            env = _child_env({"HOME": str(home), "CLAUDE_CONFIG_DIR": str(home / "cfg"), "CLAUDE_PLUGIN_ROOT": ROOT, "PATH": str(d),
+                   "TMUX_TMPDIR": os.environ["TMUX_TMPDIR"]})
             r = subprocess.run([shutil.which("sh"), "-c", hooks[event][0]["hooks"][0]["command"]], input="{}",
                                capture_output=True, text=True, encoding="utf-8", env=env)
             assert (r.returncode, r.stdout, r.stderr) == (0, "", ""), (name, event, r)
@@ -1215,8 +1224,8 @@ def test_G12_25_removed_is_said_only_from_claude_codes_own_list_read(tmp_path, m
             (where / "plugins").mkdir(exist_ok=True)
             shutil.copy(cfg / "plugins" / "installed_plugins.json", where / "plugins" / "installed_plugins.json")
         r = subprocess.run([sys.executable, "-I", str(b / "pit-stop-restart")], capture_output=True, text=True, encoding="utf-8",
-                           timeout=60, env={"HOME": str(home), "PATH": "/nonexistent",
-                                            "TMUX_TMPDIR": os.environ["TMUX_TMPDIR"]})
+                           timeout=60, env=_child_env({"HOME": str(home), "PATH": "/nonexistent",
+                                            "TMUX_TMPDIR": os.environ["TMUX_TMPDIR"]}))
         out = r.stdout
         assert out.strip() == f"HELPER {want} 1", (where, out, r.returncode, r.stderr[-1500:])   # a child's own words
     # CLAUDE_CONFIG_DIR, when the timer has it, is what is read; scripts/launcher.py itself keeps the old default
@@ -6346,8 +6355,8 @@ def test_G19_10_the_python_floor_is_the_one_ci_runs_checked_first(tmp_path):
             if not below and f not in hooks:
                 continue                                    # a script at the floor runs on; the form above holds it
             home = homes[below]
-            env = {"HOME": str(home), "TMUX_TMPDIR": os.environ["TMUX_TMPDIR"], "CLAUDE_CONFIG_DIR": str(home / "cfg"),
-                   "PATH": str(tmp_path / "no-path")}
+            env = _child_env({"HOME": str(home), "TMUX_TMPDIR": os.environ["TMUX_TMPDIR"], "CLAUDE_CONFIG_DIR": str(home / "cfg"),
+                   "PATH": str(tmp_path / "no-path")})
             r = subprocess.run([sys.executable, "-I", "-c", FLOOR_RUN, old, f, "--live", "--apply"], input="{}",
                                capture_output=True, text=True, encoding="utf-8", env=env, cwd=str(home), timeout=60)
             if not below:
@@ -7017,7 +7026,7 @@ def test_G12_12_nothing_made_is_writable_by_another_account(tmp_path):
     local = proj / ".claude" / "settings.local.json"
     local.write_text("{}")
     os.chmod(local, 0o600)
-    env = {"TMUX_TMPDIR": os.environ["TMUX_TMPDIR"], "HOME": str(home), "CLAUDE_CONFIG_DIR": str(cfg), "PATH": "/nonexistent", "CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC": "1"}
+    env = _child_env({"TMUX_TMPDIR": os.environ["TMUX_TMPDIR"], "HOME": str(home), "CLAUDE_CONFIG_DIR": str(cfg), "PATH": "/nonexistent", "CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC": "1"})
     for _ in range(2):                                                  # twice: the second run is not refused
         r = subprocess.run([sys.executable, "-I", os.path.join(ROOT, "scripts", "setup.py"), "--apply", "--no-tune-now"],
                            cwd=str(proj), env=env, capture_output=True, text=True, encoding="utf-8", timeout=120, preexec_fn=lambda: os.umask(0))
@@ -7080,7 +7089,7 @@ def _g12_13(tmp_path, stat):
     for d in (home, cfg, proj, proj / ".claude"):
         os.chmod(d, 0o755)
     mode = lambda p: stat.S_IMODE(os.lstat(p).st_mode)
-    env = {"TMUX_TMPDIR": os.environ["TMUX_TMPDIR"], "HOME": str(home), "CLAUDE_CONFIG_DIR": str(cfg), "PATH": "/nonexistent", "CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC": "1"}
+    env = _child_env({"TMUX_TMPDIR": os.environ["TMUX_TMPDIR"], "HOME": str(home), "CLAUDE_CONFIG_DIR": str(cfg), "PATH": "/nonexistent", "CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC": "1"})
     run = lambda *x: subprocess.run([made_python(), "-I", os.path.join(ROOT, "scripts", "setup.py"), *x, "--no-tune-now"],
                                     cwd=str(proj), env=env, capture_output=True, text=True, encoding="utf-8", timeout=120)
     r = run()                                                          # the plan names them and changes nothing
@@ -7122,7 +7131,7 @@ def test_G12_14_status_repeats_an_open_folder_until_it_is_closed():
         os.chmod(state, 0o777)
         for d in (units, units.parent):
             os.chmod(d, 0o777)
-        env = {"TMUX_TMPDIR": os.environ["TMUX_TMPDIR"], "HOME": str(home), "CLAUDE_CONFIG_DIR": str(cfg), "PATH": "/nonexistent", "CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC": "1"}
+        env = _child_env({"TMUX_TMPDIR": os.environ["TMUX_TMPDIR"], "HOME": str(home), "CLAUDE_CONFIG_DIR": str(cfg), "PATH": "/nonexistent", "CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC": "1"})
         code = ("import sys, time; sys.path.insert(0, sys.argv[1]); import needs_you as ny; now = time.time(); "
                 "d = ny.collect([], None, now, open_=ny.open_now()); print(ny.render(d, now)); print('HEAD', ny.headline(d))")
         status = lambda: subprocess.run([made_python(), "-I", "-c", code, os.path.join(ROOT, "scripts")], env=env,
@@ -7170,7 +7179,7 @@ def test_G12_15_a_private_group_of_one_is_not_another_account():
             os.chmod(d, 0o755)
         for d in (home / ".config", units.parent, units):
             os.chmod(d, 0o775)
-        env = {"TMUX_TMPDIR": os.environ["TMUX_TMPDIR"], "HOME": str(home), "CLAUDE_CONFIG_DIR": str(cfg), "PATH": "/nonexistent", "CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC": "1"}
+        env = _child_env({"TMUX_TMPDIR": os.environ["TMUX_TMPDIR"], "HOME": str(home), "CLAUDE_CONFIG_DIR": str(cfg), "PATH": "/nonexistent", "CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC": "1"})
         code = ("import json, sys; sys.path.insert(0, sys.argv[1]); import setup as su; m = json.loads(sys.argv[2]); "
                 "su.group_members = lambda gid: None if m is None else set(m); "
                 "print(json.dumps([l for l in su.open_lines(su.open_scan()) if 'Pit Stop cannot tell' in l]))")
@@ -7227,7 +7236,7 @@ def test_G12_16_a_folder_the_person_does_not_own_gets_no_command():
         for d in (home, cfg, cfg / "pit-stop", home / "Library"):
             os.chmod(d, 0o755)
         os.chmod(agents, 0o777)
-        env = {"TMUX_TMPDIR": os.environ["TMUX_TMPDIR"], "HOME": str(home), "CLAUDE_CONFIG_DIR": str(cfg), "PATH": "/nonexistent", "CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC": "1"}
+        env = _child_env({"TMUX_TMPDIR": os.environ["TMUX_TMPDIR"], "HOME": str(home), "CLAUDE_CONFIG_DIR": str(cfg), "PATH": "/nonexistent", "CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC": "1"})
         code = ("import json, os, sys; sys.path.insert(0, sys.argv[1]); import setup as su; me = int(sys.argv[2]); "
                 "os.getuid = lambda: me; su.group_members = lambda gid: set(); "
                 "print(json.dumps([l for l in su.open_lines(su.open_scan()) if 'LaunchAgents' in l]))")
@@ -7269,7 +7278,7 @@ def test_G12_17_undo_leaves_the_home_as_it_was_before_setup(tmp_path):
                 out[os.path.relpath(p, home).replace(os.sep, "/")] = (oct(st.st_mode), None if os.path.isdir(p) else
                                                  hashlib.sha256(open(p, "rb").read()).hexdigest())
         return out
-    env = {"TMUX_TMPDIR": os.environ["TMUX_TMPDIR"], "HOME": str(home), "PATH": str(stub), "CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC": "1"}   # no network in a test
+    env = _child_env({"TMUX_TMPDIR": os.environ["TMUX_TMPDIR"], "HOME": str(home), "PATH": str(stub), "CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC": "1"})   # no network in a test
     if os.name == "nt":   # Windows reads the home from USERPROFILE, and Python there needs SYSTEMROOT to start
         env.update(USERPROFILE=str(home), SYSTEMROOT=os.environ.get("SYSTEMROOT", r"C:\Windows"))
     fleet = sys.platform != "win32"          # W4: on Windows --fleet says why not, in Pit Stop's words, and makes nothing
@@ -7352,7 +7361,7 @@ def made_python(folder=None):
         os.chmod(p, 0o755)
         # A Python built for another place (seen: a standalone 3.9 built for /install) finds no library under
         # another name; a pyvenv.cfg beside the stand-in names the real one's folder, and Python reads it under -I.
-        env = {"HOME": os.environ["HOME"], "TMUX_TMPDIR": os.environ["TMUX_TMPDIR"], "PATH": str(folder)}
+        env = _child_env({"HOME": os.environ["HOME"], "TMUX_TMPDIR": os.environ["TMUX_TMPDIR"], "PATH": str(folder)})
         ok = lambda: subprocess.run([p, "-I", "-c", "import encodings, json"], env=env, capture_output=True,
                                     timeout=60).returncode == 0
         if not ok():
@@ -7403,8 +7412,8 @@ def test_G12_20_the_way_back_in_is_walked(tmp_path):
     def uninstall():
         reg.write_text(json.dumps({"version": 2, "plugins": {}}))
         (cache / ".orphaned_at").write_text("1")
-    env = {"TMUX_TMPDIR": os.environ["TMUX_TMPDIR"], "HOME": str(home), "PATH": str(stub),
-           "CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC": "1"}
+    env = _child_env({"TMUX_TMPDIR": os.environ["TMUX_TMPDIR"], "HOME": str(home), "PATH": str(stub),
+           "CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC": "1"})
     py = lambda *x: subprocess.run([sys.executable, "-I", *map(str, x)], cwd=str(proj), env=env,   # noqa: E731
                                    capture_output=True, text=True, encoding="utf-8", timeout=120)
     setup = lambda *x: py(cache / "scripts" / "setup.py", *x)   # noqa: E731
@@ -7497,7 +7506,7 @@ def test_G12_21_a_schedule_that_could_not_be_read_is_not_none(tmp_path):
     up, exit 1. "no crontab for <user>" (cron 3.0pl1's own words) and no crontab program at all are none there."""
     sys.path.insert(0, os.path.join(ROOT, "scripts"))
     import setup as su
-    env = {"TMUX_TMPDIR": os.environ["TMUX_TMPDIR"], "CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC": "1"}
+    env = _child_env({"TMUX_TMPDIR": os.environ["TMUX_TMPDIR"], "CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC": "1"})
     hits, unread, said = su.schedule_read(run_cmd=lambda cmd, t: None)        # crontab gave no answer at all
     assert "crontab" in unread and "crontab" not in hits and said == "crontab -l gave no answer in 10 s"
     assert su.schedule_read(run_cmd=lambda cmd, t: None, cron_none_said=True)[1] == []   # the person's word
@@ -7762,8 +7771,8 @@ def test_G12_22_fleet_mode_is_set_up_only_when_the_timer_is_read_running(tmp_pat
             (home / ".config" / "systemd" / "user").mkdir(parents=True, exist_ok=True)
             (home / ".config" / "systemd" / "user" / u).write_text(text)
         return home, subprocess.run([sys.executable, "-I", os.path.join(ROOT, "scripts", "setup.py"), "--apply", "--fleet"],
-                                    cwd=str(home / "proj"), env={"TMUX_TMPDIR": os.environ["TMUX_TMPDIR"], "HOME": str(home),
-                                                                 "PATH": str(stub), "CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC": "1"},
+                                    cwd=str(home / "proj"), env=_child_env({"TMUX_TMPDIR": os.environ["TMUX_TMPDIR"], "HOME": str(home),
+                                                                 "PATH": str(stub), "CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC": "1"}),
                                     capture_output=True, text=True, encoding="utf-8", timeout=120)
     lines = {
         "running": "   fleet mode is set up",
@@ -7814,8 +7823,8 @@ def test_G12_22_fleet_mode_is_set_up_only_when_the_timer_is_read_running(tmp_pat
     (home / ".claude" / "plugins" / "installed_plugins.json").write_text(json.dumps(
         {"plugins": {"windstorm-pit-stop@thewindstorm": [{"scope": "user", "installPath": ROOT}]}}))
     r = subprocess.run([sys.executable, "-I", os.path.join(ROOT, "scripts", "setup.py"), "--apply", "--fleet"],
-                       cwd=str(home / "proj"), env={"TMUX_TMPDIR": os.environ["TMUX_TMPDIR"], "HOME": str(home),
-                                                    "PATH": str(stub), "CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC": "1"},
+                       cwd=str(home / "proj"), env=_child_env({"TMUX_TMPDIR": os.environ["TMUX_TMPDIR"], "HOME": str(home),
+                                                    "PATH": str(stub), "CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC": "1"}),
                        capture_output=True, text=True, encoding="utf-8", timeout=120)
     assert r.returncode == 0 and "   the timer: a crontab line runs it (read from crontab -l)" in r.stdout, r.stdout[-600:]
     assert "   fleet mode is set up" in r.stdout
@@ -7902,8 +7911,8 @@ def test_G12_23_nothing_setup_writes_names_a_plugin_cache_folder(tmp_path, monke
     (home / ".claude" / "plugins" / "installed_plugins.json").write_text(json.dumps(
         {"plugins": {"windstorm-pit-stop@thewindstorm": [{"scope": "user", "installPath": ROOT}]}}))
     r = subprocess.run([sys.executable, "-I", os.path.join(ROOT, "scripts", "setup.py"), "--apply", "--fleet", "--no-tune-now"],
-                       cwd=str(home / "proj"), env={"TMUX_TMPDIR": os.environ["TMUX_TMPDIR"], "HOME": str(home),
-                                                    "PATH": str(stub), "CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC": "1"},
+                       cwd=str(home / "proj"), env=_child_env({"TMUX_TMPDIR": os.environ["TMUX_TMPDIR"], "HOME": str(home),
+                                                    "PATH": str(stub), "CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC": "1"}),
                        capture_output=True, text=True, encoding="utf-8", timeout=120)
     unit_dir = home / ".config" / "systemd" / "user"
     written = [home / ".claude" / "pit-stop" / "bin" / "pit-stop-restart", home / ".claude" / "pit-stop" / "restart.json",
@@ -7958,8 +7967,8 @@ def test_G12_23_setup_run_from_a_cache_version_folder_writes_that_path_nowhere(t
                                                    "extraKnownMarketplaces": {}}, indent=2))
     before = {f: f.stat().st_mtime_ns for f in home.rglob("*") if f.is_file()}
     r = subprocess.run([sys.executable, "-I", str(ver / "scripts" / "setup.py"), "--apply", "--fleet", "--no-tune-now"],
-                       cwd=str(home / "proj"), env={"TMUX_TMPDIR": os.environ["TMUX_TMPDIR"], "HOME": str(home),
-                                                    "PATH": str(stub), "CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC": "1"},
+                       cwd=str(home / "proj"), env=_child_env({"TMUX_TMPDIR": os.environ["TMUX_TMPDIR"], "HOME": str(home),
+                                                    "PATH": str(stub), "CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC": "1"}),
                        capture_output=True, text=True, encoding="utf-8", timeout=120)
     unit = home / ".config" / "systemd" / "user" / "pit-stop-restart.service"
     assert unit.exists() and "fleet mode is set up" in r.stdout, r.stdout[-1500:] + r.stderr[-800:]
@@ -8163,8 +8172,8 @@ def test_G12_48_a_value_setup_writes_into_a_timer_file_is_held_whole(tmp_path, c
     (home / ".claude" / "plugins").mkdir(parents=True)
     (home / ".claude" / "plugins" / "installed_plugins.json").write_text(json.dumps(
         {"plugins": {"windstorm-pit-stop@thewindstorm": [{"scope": "user", "installPath": ROOT}]}}))
-    env = {"TMUX_TMPDIR": os.environ["TMUX_TMPDIR"], "HOME": str(home), "PATH": str(stub),
-           "CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC": "1"}
+    env = _child_env({"TMUX_TMPDIR": os.environ["TMUX_TMPDIR"], "HOME": str(home), "PATH": str(stub),
+           "CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC": "1"})
     setup = [sys.executable, "-I", os.path.join(ROOT, "scripts", "setup.py"), "--fleet", "--no-tune-now"]
     plan = subprocess.run(setup, cwd=str(home / "proj"), env=env, capture_output=True, text=True, encoding="utf-8", timeout=120)
     r = subprocess.run(setup + ["--apply"], cwd=str(home / "proj"), env=env, capture_output=True, text=True, encoding="utf-8", timeout=120)
@@ -8245,8 +8254,8 @@ def test_G12_48_a_value_no_timer_file_can_hold_is_refused_before_the_first_write
         os.symlink(sys.executable, py)
     before = {str(f): (f.is_symlink(), f.read_bytes() if f.is_file() else None) for f in home.rglob("*")}
     r = subprocess.run([py, "-I", os.path.join(ROOT, "scripts", "setup.py"), "--fleet", "--no-tune-now", "--apply"],
-                       cwd=str(home / "proj"), env={"TMUX_TMPDIR": os.environ["TMUX_TMPDIR"], "HOME": str(home),
-                                                    "PATH": str(stub), "CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC": "1"},
+                       cwd=str(home / "proj"), env=_child_env({"TMUX_TMPDIR": os.environ["TMUX_TMPDIR"], "HOME": str(home),
+                                                    "PATH": str(stub), "CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC": "1"}),
                        capture_output=True, text=True, encoding="utf-8", timeout=120)
     after = {str(f): (f.is_symlink(), f.read_bytes() if f.is_file() else None) for f in home.rglob("*")}
     out = r.stdout.splitlines()
@@ -8361,8 +8370,8 @@ def test_G12_49_fleet_mode_is_set_up_only_when_the_timers_command_line_is_read_w
         (ud / "pit-stop-restart.service.d" / "10-own.conf").write_text(
             f"[Service]\nEnvironment={'MADE_UP_TOKEN' if 'variable' in case else 'PATH'}={SECRET}\n")
     r = subprocess.run([sys.executable, "-I", os.path.join(ROOT, "scripts", "setup.py"), "--fleet", "--no-tune-now", "--apply"],
-                       cwd=str(home / "proj"), env={"TMUX_TMPDIR": os.environ["TMUX_TMPDIR"], "HOME": str(home),
-                                                    "PATH": str(stub), "CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC": "1"},
+                       cwd=str(home / "proj"), env=_child_env({"TMUX_TMPDIR": os.environ["TMUX_TMPDIR"], "HOME": str(home),
+                                                    "PATH": str(stub), "CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC": "1"}),
                        capture_output=True, text=True, encoding="utf-8", timeout=120)
     out, said = r.stdout + r.stderr, r.stdout[r.stdout.find("7. check"):]
     assert not started.exists(), "setup started the service to try it"
@@ -8429,8 +8438,8 @@ def test_G12_52_the_plan_reads_back_a_unit_setup_wrote_as_apply_does(tmp_path, c
     (home / ".claude" / "plugins").mkdir(parents=True)
     (home / ".claude" / "plugins" / "installed_plugins.json").write_text(json.dumps(
         {"plugins": {"windstorm-pit-stop@thewindstorm": [{"scope": "user", "installPath": ROOT}]}}))
-    env = {"TMUX_TMPDIR": os.environ["TMUX_TMPDIR"], "HOME": str(home), "PATH": str(stub),
-           "CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC": "1"}
+    env = _child_env({"TMUX_TMPDIR": os.environ["TMUX_TMPDIR"], "HOME": str(home), "PATH": str(stub),
+           "CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC": "1"})
     setup = lambda *x: subprocess.run([sys.executable, "-I", os.path.join(ROOT, "scripts", "setup.py"), "--fleet",
                                        "--no-tune-now", *x], cwd=str(home / "proj"), env=env, capture_output=True,
                                       text=True, encoding="utf-8", timeout=120)
@@ -8783,7 +8792,7 @@ def test_G12_18_the_walk_covers_what_decides_what_runs():
             os.chmod(f, 0o666)
         for d in (sessions, bindir):
             os.chmod(d, 0o777)
-        env = {"TMUX_TMPDIR": os.environ["TMUX_TMPDIR"], "HOME": str(home), "CLAUDE_CONFIG_DIR": str(cfg), "PATH": str(bindir)}
+        env = _child_env({"TMUX_TMPDIR": os.environ["TMUX_TMPDIR"], "HOME": str(home), "CLAUDE_CONFIG_DIR": str(cfg), "PATH": str(bindir)})
         pybin = home / "pybin"                         # P40: the Python program Pit Stop runs; the child opens its folder
         made_python(pybin)
         r = subprocess.run([str(pybin / "python3"), "-I", "-c", OPENS_ITS_FOLDER +
@@ -8838,8 +8847,8 @@ def _g12_50_home(base, name, where):
 def _g12_50_roads(home, cfg, uid=None):
     """Setup's own print (its plan, as main() prints close_open) and /pit-stop status's repeat (needs_you), each as
     printed, for a made home; UID: the number Pit Stop is made to run as (G12.16's way)."""
-    env = {"TMUX_TMPDIR": os.environ["TMUX_TMPDIR"], "HOME": str(home), "CLAUDE_CONFIG_DIR": str(cfg),
-           "PATH": "/nonexistent", "CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC": "1"}
+    env = _child_env({"TMUX_TMPDIR": os.environ["TMUX_TMPDIR"], "HOME": str(home), "CLAUDE_CONFIG_DIR": str(cfg),
+           "PATH": "/nonexistent", "CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC": "1"})
     pre = ("import os, sys; sys.path.insert(0, sys.argv[1]); "
            + (f"os.getuid = lambda: {uid}; " if uid is not None else "")
            + "import setup as su; su.group_members = lambda gid: set(); ")
@@ -9009,8 +9018,8 @@ def test_G1_18_a_record_is_read_whole_to_its_line_feed(tmp_path):
     }
     hook = os.path.join(ROOT, "hooks", "precompact_wait_for_break.py")
     cfg = tmp_path / "cfg"
-    env = {"HOME": str(tmp_path), "CLAUDE_CONFIG_DIR": str(cfg), "PATH": str(tmp_path / "none"),
-           "TMUX_TMPDIR": os.environ["TMUX_TMPDIR"]}
+    env = _child_env({"HOME": str(tmp_path), "CLAUDE_CONFIG_DIR": str(cfg), "PATH": str(tmp_path / "none"),
+           "TMUX_TMPDIR": os.environ["TMUX_TMPDIR"]})
     logf = cfg / "pit-stop" / "precompact.log"
 
     def run(name, char, recs):
