@@ -7036,7 +7036,7 @@ def test_G12_11_undo_removes_only_timer_files_setup_wrote(tmp_path, monkeypatch)
     assert bin_.read_text() == "#!/bin/sh\necho mine\n" and "launcher" in out and "left as it is" in out
 
 
-def test_G12_12_nothing_made_is_writable_by_another_account(tmp_path):
+def test_G12_12_nothing_made_has_group_or_other_write(tmp_path):
     import re
     import stat
     entries = [f for f in sorted(glob.glob(os.path.join(ROOT, "hooks", "*.py")) + glob.glob(os.path.join(ROOT, "scripts", "*.py")))
