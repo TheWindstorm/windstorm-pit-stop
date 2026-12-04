@@ -391,6 +391,8 @@ The helper `scripts/restart_at_break.py` types `/compact`, `/restart` or a short
 
 **G4.73 On a case-blind disk a held folder is held in any case (open).** The deny_paths reading in `scripts/pitstop_common.py` asks the disk, in the entry's own folder, whether it is case-blind (never the system's name); there an entry and a folder that differ only in case name the same folder, and on a case-sensitive disk another case is another folder. Row P128. Proof: `test_G4_73_a_held_folder_is_held_in_any_case_where_the_disk_is_case_blind`.
 
+**G4.74 On Windows folder trust reads Claude Code's own key form (open).** `folder_trust()` in `scripts/pitstop_common.py` compares folders in the form Claude Code writes them in its account file on Windows (read on a Windows machine first) and walks up to the drive's root. A precondition for the fleet helper on Windows. Row P141. Proof: `test_G4_74_on_windows_folder_trust_reads_claude_codes_own_key_form`.
+
 ### G5 Hook reload
 
 With `reload_plugins: true` in `restart.json`, the helper types `/reload-plugins` (no turn starts) into a session whose Pit Stop hooks are missing or of the wrong hook generation, at a break, and confirms it from the screen.
