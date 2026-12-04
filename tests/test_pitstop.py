@@ -9397,3 +9397,62 @@ def test_W1_W4_W5_setup_and_status_on_windows(monkeypatch, capsys):
     monkeypatch.setattr(su, "open_scan", boom)
     said = needs_you.open_now()
     assert said and "has no attribute" not in said[0] and "AttributeError" in said[0] and "report" in said[0], said
+
+
+# P131 (issue 209): until 0.6.5's cure, these sentences say only what the compaction hook holds. (file, old words, words now)
+P131_SAID = (
+    ("README.md", "Pit Stop waits for the break. On the machine we measured, it moved 34 refreshes off the middle of work in one day.",
+     "Pit Stop holds it while a tool call is in flight (it can still let one run just after a tool result; 0.6.5 is due to "
+     "fix that). On the machine we measured, it held 34 refreshes that came in the middle of work, in one day."),
+    ("README.md", "if the session is in the middle of a task, Pit Stop holds that to the next break, which can be a little past "
+     "500K, never past the ceiling.",
+     "if the session is in the middle of a task, Pit Stop holds it while a tool call is in flight and lets it run at the next "
+     "break, which can be a little past 500K, never past the ceiling. It can let one run just after a tool result, before "
+     "the model has answered it; 0.6.5 is due to fix that."),
+    ("README.md", "Pit Stop's hook holds that until the next break, up to a ceiling.",
+     "Pit Stop's hook holds that while a tool call is in flight, up to a ceiling; it can let one run just after a tool "
+     "result (due to be fixed in 0.6.5)."),
+    ("README.md", "Holds *automatic* compaction while a tool call is in flight, and lets it run at the next break.",
+     "Holds *automatic* compaction while a tool call is in flight. It can let one run just after a tool result, before the "
+     "model has answered it; 0.6.5 is due to fix that."),
+    ("skills/pit-stop/SKILL.md", "The hook holds that compaction until the next break, up to a ceiling.",
+     "The hook holds that compaction while a tool call is in flight, up to a ceiling; it can let one run just after a tool "
+     "result (due to be fixed in 0.6.5)."),
+    ("skills/pit-stop/SKILL.md", "holds AUTOMATIC compaction while a tool call is in flight and lets it run at the next break.",
+     "holds AUTOMATIC compaction while a tool call is in flight; it can let one run just after a tool result, before the "
+     "model has answered it (due to be fixed in 0.6.5)."),
+    (".claude-plugin/plugin.json", "compaction held until a break",
+     "automatic compaction held while a tool call is in flight"),
+    ("scripts/checkup.py", "- holds an automatic refresh that arrives mid-task until the next break whenever it can (in every "
+     "session with its hooks)",
+     "- holds an automatic refresh while a tool call is in flight (in every session with its hooks); it can let one run just "
+     "after a tool result, due to be fixed in 0.6.5"),
+    ("scripts/checkup.py", "Pit Stop holds it until the next break whenever it can.",
+     "Pit Stop holds it while a tool call is in flight; it can let one run just after a tool result (due to be fixed in "
+     "0.6.5)."),
+)
+
+
+def _p131_wrong(texts):
+    """What in {file: text} says more than the hook holds: an old sentence back, or a sentence of now gone."""
+    out = []
+    for f, old, now in P131_SAID:
+        if old in texts[f]:
+            out.append(f"{f}: the old promise is back: {old[:50]}")
+        if texts[f].count(now) != 1:
+            out.append(f"{f}: not said once: {now[:50]}")
+    return out
+
+
+def test_G1_21_words_say_only_what_the_hook_holds():
+    """P131 (issue 209, seen on a Linux machine's sessions over two weeks): the hook can let an automatic compaction run
+    just after a tool result, before the model has answered it, so no sentence may promise the next break until 0.6.5's
+    cure. Each sentence of now is said once and no old one is back. Planted: each old sentence put back in place of its
+    sentence of now, one at a time, is refused, so the check is not blind."""
+    texts = {f: open(os.path.join(ROOT, f), encoding="utf-8").read() for f in {p[0] for p in P131_SAID}}
+    assert _p131_wrong(texts) == [], _p131_wrong(texts)
+    for f, old, now in P131_SAID:
+        planted = dict(texts)
+        planted[f] = planted[f].replace(now, old)
+        wrong = _p131_wrong(planted)
+        assert any("old promise is back" in w for w in wrong) and any("not said once" in w for w in wrong), (f, wrong)

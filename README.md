@@ -77,7 +77,7 @@ Haiku 5.5 charges five times more per token once a prompt passes 100K, which is 
 ### 4. Less baggage, cleaner breaks
 
 - **Old topics get in the way.** When you switch from the login page to the invoice bug, everything about the login page is still in the backpack, and the model has to work around it on every reply. A refresh between tasks leaves a short summary and a clear head.
-- **Bad timing loses the thread.** Without Pit Stop, Claude Code refreshes the moment a size is reached, even in the middle of a task, and the summary cuts a task in half. Pit Stop waits for the break. On the machine we measured, it moved 34 refreshes off the middle of work in one day.
+- **Bad timing loses the thread.** Without Pit Stop, Claude Code refreshes the moment a size is reached, even in the middle of a task, and the summary cuts a task in half. Pit Stop holds it while a tool call is in flight (it can still let one run just after a tool result; 0.6.5 is due to fix that). On the machine we measured, it held 34 refreshes that came in the middle of work, in one day.
 
 ### 5. Pit Stop's own cost: about 2% on the day we measured
 
@@ -154,9 +154,9 @@ Claude Code compacts in two ways, and Pit Stop sets a point for each:
 | Point | What happens there | Setting |
 |---|---|---|
 | **Idle point** | A session that has gone quiet compacts by itself, shortly before its prompt cache expires (about 55 minutes with the 1-hour cache), if its context is at least this big. This is the pit stop at a break. Claude Code's default is 200K and it never goes under 100K. | `CLAUDE_CODE_IDLE_COMPACT_MIN_TOKENS` |
-| **Window** | The hard point, for a session that never goes quiet. Claude Code asks to compact a little before the context reaches it (seen once, November 22, 2026, on Claude Code 2.1.330: at 108K with a 23K file read about to be added, at a 150K window); Pit Stop's hook holds that until the next break, up to a ceiling. | `CLAUDE_CODE_AUTO_COMPACT_WINDOW` |
+| **Window** | The hard point, for a session that never goes quiet. Claude Code asks to compact a little before the context reaches it (seen once, November 22, 2026, on Claude Code 2.1.330: at 108K with a 23K file read about to be added, at a 150K window); Pit Stop's hook holds that while a tool call is in flight, up to a ceiling; it can let one run just after a tool result (due to be fixed in 0.6.5). | `CLAUDE_CODE_AUTO_COMPACT_WINDOW` |
 
-So a session set to 200K / 500K compacts at 200K or more when it gets a quiet hour, and, if it never does, Claude Code asks a little before 500K; if the session is in the middle of a task, Pit Stop holds that to the next break, which can be a little past 500K, never past the ceiling.
+So a session set to 200K / 500K compacts at 200K or more when it gets a quiet hour, and, if it never does, Claude Code asks a little before 500K; if the session is in the middle of a task, Pit Stop holds it while a tool call is in flight and lets it run at the next break, which can be a little past 500K, never past the ceiling. It can let one run just after a tool result, before the model has answered it; 0.6.5 is due to fix that.
 
 **When Claude Code prepares the summary early.** Claude Code can write the summary ahead of time, in the background: it asks the hook at about 82% of the window, and when the window is reached it swaps the finished summary in within milliseconds, keeping the newest messages word for word. That swap can land in the middle of a tool call and the hook is not asked again. So with this on, Pit Stop's hold decides where the summary *ends* (at a break, so the summary covers finished steps), and the swap itself costs no wait. Whether it is on is Anthropic's rollout and the `precomputeCompactionEnabled` setting; on the fleet this was measured on, 96 of 537 automatic compactions in a week were swaps of this kind. `/pit-stop optimize` counts them separately.
 
@@ -164,7 +164,7 @@ So a session set to 200K / 500K compacts at 200K or more when it gets a quiet ho
 
 | Part | What it does | On by default? |
 |---|---|---|
-| **Compact at a break** (hook) | Holds *automatic* compaction while a tool call is in flight, and lets it run at the next break. Once a hold has used half of its room, a `git commit` or `git push` that just finished also counts as a break (for turns that run for hours and never reach one). It always allows a manual `/compact`, anything at or above a hard ceiling, and any error case. | Yes, when the plugin is enabled |
+| **Compact at a break** (hook) | Holds *automatic* compaction while a tool call is in flight. It can let one run just after a tool result, before the model has answered it; 0.6.5 is due to fix that. Once a hold has used half of its room, a `git commit` or `git push` that just finished also counts as a break (for turns that run for hours and never reach one). It always allows a manual `/compact`, anything at or above a hard ceiling, and any error case. | Yes, when the plugin is enabled |
 | **Keep-list for the summary** (hook) | When an automatic compaction goes ahead, tells the summary what to keep: the task in progress and its next step, open to-dos, background jobs and how to start them again, files being changed, decisions. You can add a note of your own or switch it off. | Yes |
 | **Checklist after a compaction** (hook) | Three lines added to the session's context: check your background jobs, re-read only what the next step needs, say so if the next step is unclear. | Yes |
 | **Update line** (hook) | When a newer Claude Code is installed than a session runs, you see one line, once per version: type `/restart` at a break. Claude does not see it and no turn starts. Silent when fleet mode is running. | Yes |
