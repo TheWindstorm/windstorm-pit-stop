@@ -213,7 +213,7 @@ def test_G1_21_status_says_when_no_python_runs_the_hooks(tmp_path, monkeypatch):
     """Where python3 and python are both the Microsoft Store's app alias (exit 9009), every hook exits 0 and says
     nothing. On Windows, where a session shows no hook, status asks the hooks' own probe (once per PATH) and says so in
     one line, first, and in its headline; elsewhere, or with every session's hook seen, it never asks."""
-    pc, rab, ny = _needs(tmp_path, monkeypatch, {})
+    pc, rab, ny = _needs(tmp_path, monkeypatch, {}, made=False)   # starts no Python program: runs on Windows too
     import subprocess as sp
 
     def world(answers):
@@ -2811,8 +2811,11 @@ def test_G2_5_usage_per_day_needs_a_day_of_history_and_counts_a_model_call_once(
 
 
 # ---------------------------------------------------------------- 0.3.0: the short list of what needs a person
-def _needs(tmp_path, monkeypatch, cfg=None):
-    monkeypatch.setattr(sys, "executable", made_python())   # the Python where the test put it (P40)
+def _needs(tmp_path, monkeypatch, cfg=None, made=True):
+    """MADE: the Python where the test put it (P40), a bash stand-in that Windows cannot start; a test that never
+    starts or reads that program leaves it off and runs on Windows as it is."""
+    if made:
+        monkeypatch.setattr(sys, "executable", made_python())
     import pitstop_common as pc
     rab = _rab(tmp_path, monkeypatch)
     import needs_you as ny
