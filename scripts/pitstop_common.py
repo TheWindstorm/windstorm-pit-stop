@@ -337,8 +337,9 @@ def held_path(folder, entries):
     """True when FOLDER starts with one of ENTRIES (restart.json's deny_paths), each side as written or by its real
     path, so a folder reached through a link is held too (G4.15). What is compared as text stays a bare prefix."""
     def real(p):
-        try:   # a trailing slash is kept: it is part of what the entry holds
-            return os.path.realpath(p) + (os.sep if p.endswith(os.sep) and os.path.realpath(p) != os.sep else "")
+        try:   # a trailing slash is kept: it is part of what the entry holds ("/" too on Windows, its os.altsep)
+            ends = p.endswith(tuple(x for x in (os.sep, os.altsep) if x))
+            return os.path.realpath(p) + (os.sep if ends and os.path.realpath(p) != os.sep else "")
         except (OSError, ValueError):
             return p
     forms = {folder} | ({real(folder)} if os.path.isabs(folder) else set())
