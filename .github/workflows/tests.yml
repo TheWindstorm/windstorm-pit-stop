@@ -29,8 +29,8 @@ jobs:
         env:
           COLUMNS: "4096"
   windows-answers:
-    # The six tests whose Windows answer counts only from a Windows run, by name, at the head to be tagged.
-    # Only these six: the rest of the suite on Windows still has its known failures (tests not built for Windows
+    # The nine tests whose Windows answer counts only from a Windows run, by name, at the head to be tagged.
+    # Only these nine: the rest of the suite on Windows still has its known failures (tests not built for Windows
     # yet), so the whole Windows suite runs on its own branch until main gets it. GitHub's runner image, named.
     runs-on: windows-2025
     strategy:
@@ -51,6 +51,8 @@ jobs:
           "tests/test_pitstop.py::test_G1_19_a_hook_goes_on_where_no_python_3_answers"
           "tests/test_pitstop.py::test_G1_19_the_store_aliass_exit_is_said_the_same_everywhere"
           "tests/test_pitstop.py::test_G2_40_on_windows_a_live_session_is_never_said_gone"
+          "tests/test_pitstop.py::test_G1_21_status_says_when_no_python_runs_the_hooks"
+          "tests/test_pitstop.py::test_G2_41_on_windows_status_asks_the_hooks_python_question_as_a_hook_does"
           "tests/test_pitstop.py::test_G3_14_a_line_into_a_reader_that_stopped_ends_with_its_own_code"
         env:
           COLUMNS: "4096"

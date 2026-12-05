@@ -5,6 +5,7 @@ import json
 import os
 import re
 import shlex
+import shutil
 import subprocess
 import sys
 import time
@@ -243,9 +244,15 @@ def test_G1_21_status_says_when_no_python_runs_the_hooks(tmp_path, monkeypatch):
     pc, rab, ny = _needs(tmp_path, monkeypatch, {}, made=False)   # starts no Python program: runs on Windows too
     import subprocess as sp
 
+    there = tmp_path / "on-path"
+    there.mkdir()
+    for n in ("python3", "python"):
+        (there / n).write_text("")                                      # found on PATH; the stand-in run answers
+
     def world(answers):
         def run(argv, **kw):
-            a = answers[argv[0]]
+            assert os.path.dirname(argv[0]) == str(there), argv          # G2.41: the full path found on PATH
+            a = answers[os.path.basename(argv[0])]
             if isinstance(a, BaseException):
                 raise a
             assert argv[1:] == ["-I", "-c", "pass"] and kw["timeout"] and kw["stdin"] == sp.DEVNULL, (argv, kw)
@@ -255,7 +262,7 @@ def test_G1_21_status_says_when_no_python_runs_the_hooks(tmp_path, monkeypatch):
     for answers, ok in (({"python3": alias, "python": alias}, False), ({"python3": alias, "python": 0}, True),
                         ({"python3": 0, "python": alias}, True), ({"python3": OSError(), "python": 0}, True),
                         ({"python3": OSError(), "python": sp.TimeoutExpired("python", 20)}, False)):
-        assert ny.hook_python_answers(run=world(answers)) is ok, answers
+        assert ny.hook_python_answers(run=world(answers), path=str(there)) is ok, answers
     now = time.time()
     sess = [_s("A", version="2.1.322", now=now)]
     for win, answers, said in ((True, False, True), (True, True, False), (False, False, False)):
@@ -278,6 +285,50 @@ def test_G1_21_status_says_when_no_python_runs_the_hooks(tmp_path, monkeypatch):
     d = ny.collect(sess, "2.1.322", now)
     assert d["nohook"] == [] and not d["no_python"] and ny.NO_PYTHON not in ny.render(d, now), d
     monkeypatch.setattr(ny, "sys", sys)
+
+
+def test_G2_41_on_windows_status_asks_the_hooks_python_question_as_a_hook_does(tmp_path, monkeypatch):
+    """A hook's shell (Git Bash on Windows) finds python3 and python along PATH, in its order, and nowhere else. Windows,
+    asked for a bare name, looks first in the folder of the program asking: there status, run with py -3 and a
+    python.org Python left off PATH, found a Python that no hook reaches, and said nothing while every hook ran the
+    Microsoft Store's alias. Status runs the full path a walk of PATH finds, and only that. The stand-ins run no Python
+    (on Windows a copy of where.exe, which refuses -I and exits 2); the Python running this test sits in its own
+    folder beside them, as py -3's did."""
+    pc, rab, ny = _needs(tmp_path, monkeypatch, {}, made=False)
+    monkeypatch.setattr(ny, "_HOOK_PY", {})
+    win = os.name == "nt"
+    stand = tmp_path / "alias-only"
+    stand.mkdir()
+    for n in ("python3", "python"):
+        if win:
+            shutil.copy(os.path.join(os.environ["SystemRoot"], "System32", "where.exe"), stand / (n + ".exe"))
+        else:
+            (stand / n).write_text("#!/bin/sh\nexit 9\n")
+            (stand / n).chmod(0o755)
+    ran = []
+    real = subprocess.run
+
+    def run(argv, **kw):
+        ran.append(argv[0])
+        return real(argv, **kw)
+    here = os.path.dirname(sys.executable)
+    # only the stand-ins on PATH: no Python runs the hooks, whatever sits beside the Python asking
+    assert ny.hook_python_answers(run=run, path=str(stand)) is False, ran
+    assert ran and all(os.path.dirname(a) == str(stand) for a in ran), ran   # never a bare name
+    # the same question through PATH itself, with no path given: the answer is read from PATH as set
+    monkeypatch.setenv("PATH", str(stand))
+    monkeypatch.setattr(ny, "_HOOK_PY", {})
+    assert ny.hook_python_answers() is False
+    # the running Python's own folder on PATH: it answers, by its full path
+    ran.clear()
+    assert ny.hook_python_answers(run=run, path=here) is True, ran
+    assert ran and os.path.dirname(ran[-1]) == here, ran
+    # the stand-ins first on PATH, a real Python after them: the hooks' shell stops at the first of each name
+    ran.clear()
+    assert ny.hook_python_answers(run=run, path=os.pathsep.join([str(stand), here])) is False, ran
+    # a name on no PATH folder is never run
+    ran.clear()
+    assert ny.hook_python_answers(run=run, path=str(tmp_path / "empty")) is False and ran == [], ran
 
 
 def test_G1_2_hook_always_allows_manual_bad_and_missing(tmp_path):

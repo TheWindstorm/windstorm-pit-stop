@@ -177,25 +177,44 @@ NO_PYTHON = ("Pit Stop's hooks run nothing on this computer: neither python3 nor
 _HOOK_PY = {}   # PATH -> the answer: asked once per run, again only where PATH differs
 
 
-def hook_python_answers(run=None):
+def _hook_shell_finds(name, path):
+    """G2.41: the program a hook's shell runs for NAME: the first PATH folder, in PATH's order, that holds NAME.exe or
+    NAME (Git Bash on Windows looks for both), or None. Never the folder of the program asking: Windows itself, asked
+    for a bare name, looks there first, and a hook never does."""
+    for d in path.split(os.pathsep):
+        if not d:
+            continue
+        for n in (name + ".exe", name) if sys.platform == "win32" else (name,):
+            f = os.path.join(d, n)
+            if os.path.exists(f) and not os.path.isdir(f):
+                return f
+    return None
+
+
+def hook_python_answers(run=None, path=None):
     """G1.21: True when python3 or python runs Python here, by the hooks' own probe (-I -c pass, nothing read or
     written). Asked on Windows only, and only where a session shows no hook: there both names can be the Microsoft
-    Store's app alias, and then every hook exits 0 and says nothing."""
-    path = os.environ.get("PATH", "")
-    if run is None and path in _HOOK_PY:
+    Store's app alias, and then every hook exits 0 and says nothing. G2.41: each name is run by the full path the
+    hooks' shell finds along PATH, never by a bare name (status run with py -3 would find a Python no hook reaches)."""
+    given = path is not None
+    path = os.environ.get("PATH", "") if path is None else path
+    if run is None and not given and path in _HOOK_PY:
         return _HOOK_PY[path]
     import subprocess
     go = run or subprocess.run
     ok = False
     for name in ("python3", "python"):
+        f = _hook_shell_finds(name, path)
+        if f is None:
+            continue
         try:
-            if go([name, "-I", "-c", "pass"], stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
+            if go([f, "-I", "-c", "pass"], stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
                   stderr=subprocess.DEVNULL, timeout=20).returncode == 0:
                 ok = True
                 break
         except (OSError, subprocess.SubprocessError):
             continue
-    if run is None:
+    if run is None and not given:
         _HOOK_PY[path] = ok
     return ok
 

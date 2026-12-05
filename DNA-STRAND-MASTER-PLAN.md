@@ -206,6 +206,8 @@ An automatic compaction is held by a PreCompact hook until the session reaches a
 
 **G2.40 On Windows a live session is never said gone.** Where the running program of a session cannot be read on Windows, the status list says it is not read there yet and gives Windows's step (end it at a break, start it again with `claude --resume`), never "no such process". Row P133. Proof: `test_G2_40_on_windows_a_live_session_is_never_said_gone`.
 
+**G2.41 Status asks the hooks' Python question as a hook does.** On Windows, status runs each of python3 and python by the full path the hooks' shell finds along PATH, in PATH's order, never by a bare name: Windows, asked for a bare name, looks first in the folder of the program asking, which no hook does. A Python beside the one running status does not count. Row P162. Proof: `test_G2_41_on_windows_status_asks_the_hooks_python_question_as_a_hook_does`.
+
 ### G3 Shared readers
 One shared module, `scripts/pitstop_common.py`, plus the hook generation file, reads Claude Code's transcripts, session listings, plugin records and Pit Stop's own state the same way for every part of the plugin.
 
