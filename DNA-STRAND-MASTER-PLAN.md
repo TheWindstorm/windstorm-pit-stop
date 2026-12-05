@@ -521,7 +521,7 @@ The `/pit-stop` skill's frontmatter avoids what strict YAML parsers reject (G12.
 
 **G12.11 Undo removes only the timer files setup wrote.** Setup records each unit, timer, plist and launcher it writes with its sha256 and never overwrites one that is not Pit Stop's; `--undo` stops and removes a file only while it matches that record or, with no record, carries Pit Stop's mark, and names any other with the command that switches it off; it still exits 0 and ends `Done: ... named above.` Proof: `test_G12_11_undo_removes_only_timer_files_setup_wrote`.
 
-**G12.12 Nothing we make has group or other write.** Every entry file adds 022 to the umask it was started with, right after the G12.9 line; `write_json_atomic` and `backup` create each file with its final mode, a backup keeping the original's mode without group or other write. Seen 2026-11-24: a load gate on a shared machine started jobs with umask 000. Proof: `test_G12_12_nothing_made_is_writable_by_another_account`.
+**G12.12 Nothing we make has group or other write.** Every entry file adds 022 to the umask it was started with, right after the G12.9 line; `write_json_atomic` and `backup` create each file with its final mode, a backup keeping the original's mode without group or other write. Seen 2026-11-24: a load gate on a shared machine started jobs with umask 000. Proof: `test_G12_12_nothing_made_has_group_or_other_write`.
 
 **G12.13 Setup closes what an earlier run left open.** Every setup run removes group and other write from what Pit Stop wrote (the state folder and its own names, the launcher, and the unit, timer or plist when ours) and names, numbered and not changed, each folder from the home down to what it runs that another account can reach and write, with what that means and the chmod. Seen 2026-11-24: 0.6.1 under umask 000. Proof: `test_G12_13_setup_closes_what_an_earlier_run_left_open`.
 
@@ -610,6 +610,8 @@ The `/pit-stop` skill's frontmatter avoids what strict YAML parsers reject (G12.
 **G12.55 One session left out by the person's word (open).** `scripts/setup.py --leave-out NAME` adds NAME to `deny_names` in `restart.json` after a backup, and `--leave-in NAME` takes it off; each prints the one change and is a no-op when it is already so; an unreadable file is never rewritten. No hook and no helper run calls either. Proof: `test_G12_55_one_session_left_out_by_the_persons_word`.
 
 **G12.56 Undo says setup changed the catalog entry only when its record holds that (open).** `scripts/setup.py --undo`, step 4: with no `marketplace` change in setup's record and no backup showing one, the line reads that setup changed nothing there, never "setup wrote true". What undo changes does not move. Proof: `test_G12_56_undo_catalog_line_from_the_record`.
+
+**G12.57 Undo says what it leaves in a folder only the daily tune changed (open).** The daily tune keeps no record for undo, so `scripts/setup.py --undo` does not put back a folder it changed after setup; the undo's list says so above its last line, names the two keys left in that folder's `.claude/settings.local.json` and the way to take them out, and the README says the same beside the way to leave. Putting such folders back is a later release's row. Proof: `test_G12_57_undo_says_a_folder_only_the_daily_tune_changed_keeps_its_keys`.
 
 ### G13 Self-update for everyone (open)
 

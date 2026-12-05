@@ -5768,6 +5768,33 @@ def test_G12_33_undo_names_by_path_everything_it_leaves(tmp_path, monkeypatch, c
     assert f"   backup Pit Stop made, left in place: {short(b)}" in out.splitlines(), out
 
 
+def test_G12_57_undo_says_a_folder_only_the_daily_tune_changed_keeps_its_keys(tmp_path, monkeypatch, capsys):
+    """The daily tune keeps no record for undo, so undo does not put back a folder only it changed (a later release's
+    row). Until then undo says so above its last line, with the two keys left and the way to take them out."""
+    h = _undo_home(tmp_path, monkeypatch)
+    _setup_out(h, monkeypatch, capsys, "--apply", "--no-auto-tune", "--no-self-update")
+    later = tmp_path / "tuned-later"                    # a folder the daily tune wrote after setup: in no record of setup's
+    (later / ".claude").mkdir(parents=True)
+    keys = {"CLAUDE_CODE_AUTO_COMPACT_WINDOW": "500000", "CLAUDE_CODE_IDLE_COMPACT_MIN_TOKENS": "200000"}
+    (later / ".claude" / "settings.local.json").write_text(json.dumps({"env": keys}))
+    os.makedirs(h["pc"].FOLDERS, exist_ok=True)
+    with open(os.path.join(h["pc"].FOLDERS, "later.json"), "w") as f:
+        json.dump({"folder": str(later)}, f)
+    lines = _setup_out(h, monkeypatch, capsys, "--undo").splitlines()
+    # the premise: undo truly leaves the two keys in that folder (were this put back, the words below would be false)
+    assert json.loads((later / ".claude" / "settings.local.json").read_text())["env"] == keys
+    said = ("   A folder the daily tune changed after setup is not put back: its .claude/settings.local.json keeps "
+            "CLAUDE_CODE_AUTO_COMPACT_WINDOW and CLAUDE_CODE_IDLE_COMPACT_MIN_TOKENS; remove those two there "
+            "to take your own choice back.")
+    assert said in lines and lines.index(said) == len(lines) - 2, lines
+    assert lines[-1].startswith("Done: what Pit Stop's setup changed is put back; anything that stayed is named above.")
+    assert all(k in h["pc"].WINDOW_ENV + " " + h["pc"].IDLE_ENV for k in keys)   # the words name the keys Pit Stop writes
+    readme = open(os.path.join(ROOT, "README.md"), encoding="utf-8").read()
+    assert ("A folder the daily tune changed after setup is not put back: its `.claude/settings.local.json` keeps "
+            "`CLAUDE_CODE_AUTO_COMPACT_WINDOW` and `CLAUDE_CODE_IDLE_COMPACT_MIN_TOKENS`") in readme
+    assert "neither the undo nor the uninstall takes those two keys out of a folder only the daily tune changed" in readme
+
+
 def test_G12_44_step_6_names_a_command_only_where_it_differs(tmp_path, monkeypatch, capsys):
     """Row P68 (seen 2026-11-25 on a Mac): step 6 named a command to make where the schedule it found already ran
     exactly that one. It is named only where the found command is another; unread is said as that."""
@@ -7035,7 +7062,7 @@ def test_G12_11_undo_removes_only_timer_files_setup_wrote(tmp_path, monkeypatch)
     assert bin_.read_text() == "#!/bin/sh\necho mine\n" and "launcher" in out and "left as it is" in out
 
 
-def test_G12_12_nothing_made_is_writable_by_another_account(tmp_path):
+def test_G12_12_nothing_made_has_group_or_other_write(tmp_path):
     import re
     import stat
     entries = [f for f in sorted(glob.glob(os.path.join(ROOT, "hooks", "*.py")) + glob.glob(os.path.join(ROOT, "scripts", "*.py")))
@@ -9368,7 +9395,8 @@ def test_W3_newest_installed_is_what_a_new_session_starts(monkeypatch):
 def test_W1_W4_W5_setup_and_status_on_windows(monkeypatch, capsys):
     """W1 (real Windows 11, 0.6.3: the plan died with "module 'os' has no attribute 'getuid'"): on Windows the
     write-access check says it does not apply and reads nothing, so setup's plan runs to its end. W4: --fleet says
-    in Pit Stop's own words that fleet mode is not on Windows yet and when it is due, never systemd. W5: status
+    in Pit Stop's own words that fleet mode is not on Windows and why (Claude Code offers no /restart there), with no
+    version promised and never systemd. W5: status
     never shows a Python error's own text as the person's line."""
     import setup as su
     import needs_you
@@ -9379,14 +9407,15 @@ def test_W1_W4_W5_setup_and_status_on_windows(monkeypatch, capsys):
     monkeypatch.setattr(su, "open_scan", no_scan)
     assert su.close_open(False) == [su.WIN_OPEN_SAID] == su.close_open(True)
     assert "not checked on Windows" in su.WIN_OPEN_SAID and needs_you.open_now() == []
-    for word in ("not on Windows yet", "0.6.5", "claude --resume"):
+    for word in ("fleet mode is not on Windows:", "does not offer /restart on Windows", "2.1.336", "claude --resume"):
         assert word in su.FLEET_WIN_SAID
-    assert "systemd" not in su.FLEET_WIN_SAID
+    for word in ("systemd", "0.6.5", "due in", "tmux"):        # W4 FALSE (12-04): no release is promised a restart
+        assert word not in su.FLEET_WIN_SAID
     monkeypatch.setattr(su, "timer_value_stop", lambda *a, **k: "systemd cannot take a backslash")
     monkeypatch.setattr(su.sys, "argv", ["setup.py", "--fleet"])
     code = su.main()
     out = capsys.readouterr().out
-    assert code == 0 and "systemd" not in out and out.count("fleet mode is not on Windows yet") == 2, out
+    assert code == 0 and "systemd" not in out and out.count("fleet mode is not on Windows:") == 2, out
     assert "Traceback" not in out and "has no attribute" not in out
     monkeypatch.setattr(su.sys, "platform", "linux")
     def boom(*a, **k):
@@ -9394,3 +9423,73 @@ def test_W1_W4_W5_setup_and_status_on_windows(monkeypatch, capsys):
     monkeypatch.setattr(su, "open_scan", boom)
     said = needs_you.open_now()
     assert said and "has no attribute" not in said[0] and "AttributeError" in said[0] and "report" in said[0], said
+
+
+def test_G12_69_a_persons_file_keeps_its_own_line_ends(tmp_path, monkeypatch, capsys):
+    """Row P148 (seen 2026-12-05 on a Windows 11 test account): Claude Code's settings.json, LF from Claude Code,
+    came back CRLF after setup --apply and again after --undo, whose words say "put back as it was before setup".
+    A person's file Pit Stop writes keeps the line ends it has: LF stays LF, CRLF stays CRLF, a new file is LF (as
+    Claude Code writes it), and the text is UTF-8 on every system. A file that mixes both cannot keep its bytes,
+    because Pit Stop writes the whole file again from its values: it gets the line end most of its lines have.
+    Bytes are compared after apply -> undo (settings.json and a tuned folder's settings.local.json) and after a
+    MEMORY.md trim, on Linux, macOS and Windows alike."""
+    import reading_check as rc
+
+    def with_ends(text, kind):
+        if kind == "crlf":
+            return text.replace("\n", "\r\n")
+        if kind == "mixed":                       # the first line CRLF, the rest LF: most lines are LF
+            first, rest = text.split("\n", 1)
+            return first + "\r\n" + rest
+        return text
+    for kind in ("lf", "crlf", "mixed"):
+        k = tmp_path / kind
+        k.mkdir()
+        h = _undo_home(k, monkeypatch)
+        pc = h["pc"]
+        planted = {}
+        for path, data in ((h["sp"], h["person"]), (h["local"], json.load(open(h["local"], encoding="utf-8")))):
+            b = with_ends(json.dumps(data, indent=2) + "\n", kind).encode("utf-8")
+            with open(path, "wb") as f:
+                f.write(b)
+            planted[str(path)] = b
+        _setup_out(h, monkeypatch, capsys, "--apply")
+        for path, b in planted.items():
+            now = open(path, "rb").read()
+            if path == str(h["sp"]):                 # the premise: apply really wrote this file
+                assert json.loads(now) != json.loads(b), path
+            if kind == "crlf":
+                assert now.count(b"\n") == now.count(b"\r\n"), (kind, path, now[:80])
+            else:
+                assert b"\r" not in now, (kind, path, now[:80])
+        _setup_out(h, monkeypatch, capsys, "--undo")
+        for path, b in planted.items():
+            want = b.replace(b"\r\n", b"\n") if kind == "mixed" else b
+            assert open(path, "rb").read() == want, (kind, path)
+    new = tmp_path / "new" / "settings.json"
+    pc.write_person_json(str(new), {"a": "é"})
+    assert open(new, "rb").read() == '{\n  "a": "\\u00e9"\n}\n'.encode("utf-8")
+    pc.write_json_atomic(str(tmp_path / "new" / "own.json"), {"b": 1})
+    assert open(tmp_path / "new" / "own.json", "rb").read() == b'{\n  "b": 1\n}\n'
+    own = tmp_path / "new" / "kept.json"
+    own.write_bytes(b'{\r\n  "b": 1\r\n}\r\n')
+    pc.write_json_atomic(str(own), {"b": 2})
+    assert own.read_bytes() == b'{\r\n  "b": 2\r\n}\r\n'
+    # the trim: a MEMORY.md with each kind of line end; the trim's own words hold a dash that is not ASCII
+    body = "# Old heading\n- [A one](user_a.md) - hook a\n- [B two](user_b.md) - hook b\n"
+    for kind in ("lf", "crlf", "mixed"):
+        home = tmp_path / ("mem-" + kind)
+        home.mkdir()
+        mi = home / "MEMORY.md"
+        for f in ("user_a.md", "user_b.md"):
+            (home / f).write_text("x\n")
+        monkeypatch.setattr(pc, "memory_index", lambda project, mi=mi: str(mi))
+        planted = with_ends(body, kind).encode("utf-8")
+        mi.write_bytes(planted)
+        monkeypatch.setattr(sys, "argv", ["reading_check.py", "--project", str(home), "--trim", "--write"])
+        assert rc.main() == 0
+        capsys.readouterr()
+        end = "\r\n" if kind == "crlf" else "\n"
+        assert mi.read_bytes() == rc.trim(body).replace("\n", end).encode("utf-8"), kind
+        baks = list(home.glob("MEMORY.md.bak-pitstop-*"))
+        assert len(baks) == 1 and baks[0].read_bytes() == planted, kind
