@@ -731,6 +731,10 @@ The `/pit-stop` skill's frontmatter avoids what strict YAML parsers reject (G12.
 
 **G12.66 On Windows setup's plan runs to its end.** On Windows the write-access check of `scripts/setup.py` says it does not apply there (it reads Unix permission bits) and reads nothing, so the plan, and `--apply`, run to their end. Row P137. Proof: `test_G12_66_on_windows_setups_plan_runs_to_its_end`.
 
+**G12.67 On Windows undo runs to its end without a Unix account call (open).** `undo_again()` and `agent_off()` in `scripts/setup.py` never call `os.getuid()` on Windows: where undo finds Pit Stop-marked systemd or launchd files there it names them by path, says it does not switch them off there, and runs to its end. Row P143. Proof: `test_G12_67_on_windows_undo_runs_to_its_end_without_a_unix_account_call`.
+
+**G12.68 On Windows the launcher's advice names no systemctl line (open).** `timer_off()` in `scripts/launcher.py` names no systemctl or launchctl line on Windows and points to the README's "Leaving Pit Stop" section, as on macOS. Row P144. Proof: `test_G12_68_on_windows_the_gone_advice_names_no_systemctl_line`.
+
 **G12.69 A person's file keeps its own line ends.** `write_person_text()` and `write_json_atomic()` in `scripts/pitstop_common.py` write a file with the line ends it has (CRLF only where most of its lines had CRLF, LF for a new file) and as UTF-8, on every system; the trim reads MEMORY.md as UTF-8. Row P148. Proof: `test_G12_69_a_persons_file_keeps_its_own_line_ends`.
 
 ### G13 Self-update for everyone (open)
