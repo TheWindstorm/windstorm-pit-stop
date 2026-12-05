@@ -1211,6 +1211,8 @@ def open_lines(scan, first=()):
 
 
 FLEET_WIN_SAID = pc.FLEET_WIN_SAID   # W4's words, in one place (checkup says them too)
+CLAUDE_UPDATES_WIN_SAID = ("  --claude-updates: fleet mode, and with it Pit Stop's updates of Claude Code, is not on Windows "
+                           "yet: nothing switched on")
 WIN_OPEN_SAID = ("   not checked on Windows: this check reads Unix permission bits, which Windows does not use "
                  "(Windows access lists are not read)")
 
@@ -2080,6 +2082,7 @@ def main():
     if a.fleet and sys.platform == "win32":   # W4: in Pit Stop's own words, never another system's
         print(f"Pit Stop setup: {FLEET_WIN_SAID} The rest of setup runs as it would without --fleet.")
         a.fleet = False
+        a.fleet_off_on_windows = True
     stop = timer_value_stop(sys.executable, platform.system() == "Darwin") if a.fleet else None
     if stop:      # G12.48: before the first write
         print(f"Pit Stop setup: {stop}")
@@ -2106,7 +2109,8 @@ def main():
     for line in said + update_switch_lines(mach, a.fleet and a.claude_updates):
         print(line)
     if a.claude_updates and not a.fleet:
-        print("  --claude-updates needs --fleet (the fleet helper runs the update): nothing switched on")
+        print(CLAUDE_UPDATES_WIN_SAID if getattr(a, "fleet_off_on_windows", False) else   # G6.32: the real cause
+              "  --claude-updates needs --fleet (the fleet helper runs the update): nothing switched on")
     if mach and not mach.get("restart_ok"):
         print("  NOTE: Claude Code's /restart works only with Anthropic's native installer on macOS or Linux (not WSL), so "
               "Pit Stop cannot restart sessions onto a new version here; holding refreshes for a break and tuning work.")

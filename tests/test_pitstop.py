@@ -9553,3 +9553,19 @@ def test_G1_21_words_say_only_what_the_hook_holds():
         planted[f] = planted[f].replace(now, old)
         wrong = _p131_wrong(planted)
         assert any("old promise is back" in w for w in wrong) and any("not said once" in w for w in wrong), (f, wrong)
+
+
+def test_G6_32_on_windows_claude_updates_with_fleet_names_the_real_cause(monkeypatch, capsys):
+    """Row P145 (seen 2026-12-05 on a Windows 11 test account: setup --fleet --claude-updates auto printed
+    "--claude-updates needs --fleet" to a person who gave --fleet): on Windows the line names the real cause, that
+    fleet mode and with it Pit Stop's updates of Claude Code are not on Windows yet, and never says --fleet is missing.
+    Without --fleet, on any system, the old line stays."""
+    su = _windows_setup(monkeypatch)
+    for argv, real in ((["--fleet", "--claude-updates", "auto"], True), (["--claude-updates", "auto"], False)):
+        monkeypatch.setattr(su.sys, "argv", ["setup.py"] + argv)
+        su.main()
+        out = capsys.readouterr().out
+        assert out.count(su.CLAUDE_UPDATES_WIN_SAID) == (1 if real else 0), out
+        assert ("needs --fleet" in out) is (not real), out
+    assert "not on Windows yet: nothing switched on" in su.CLAUDE_UPDATES_WIN_SAID
+    assert "needs --fleet" not in su.CLAUDE_UPDATES_WIN_SAID
