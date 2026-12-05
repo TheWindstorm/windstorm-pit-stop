@@ -1,0 +1,205 @@
+{
+ "about": "Claude Code's input box as drawn (tmux capture-pane -e), read on 2026-12-01 on a stock Linux guest: 2.1.333, tmux 3.4, a session with no sign-in, dark theme, focus events off; with 2.1.332, and with focus events on, the box rows were the same. Long border rows are cut to 20.",
+ "screens": {
+  "after-clear": [
+   "\u001b[38;5;174m▝▜\u001b[48;5;16m█████\u001b[49m█▀\u001b[39m  \u001b[38;5;246mOpus\u001b[39m \u001b[38;5;246m5.5\u001b[39m \u001b[38;5;246m·\u001b[39m \u001b[38;5;246mAPI\u001b[39m \u001b[38;5;246mUsage\u001b[39m \u001b[38;5;246mBilling\u001b[39m",
+   "\u001b[38;5;174m ▝▝\u001b[39m   \u001b[38;5;174m▝▝\u001b[39m   \u001b[38;5;246m~/work\u001b[39m",
+   "\u001b[38;5;244m────────────────────\u001b[39m \u001b[38;5;244mBox\u001b[39m \u001b[38;5;244mRead\u001b[39m \u001b[38;5;244m─",
+   "\u001b[39m❯ \u001b[7m \u001b[0m",
+   "\u001b[38;5;244m────────────────────",
+   "\u001b[39m  \u001b[38;5;220m⏵⏵ auto mode on\u001b[38;5;246m (shift+tab to cycle)\u001b[39m                                                                                    \u001b[38;5;211mNot logged in · run /login\u001b[39m",
+   "                                                                                                                        \u001b[38;5;246mctrl+y\u001b[39m \u001b[38;5;246mto\u001b[39m \u001b[38;5;246mpaste\u001b[39m \u001b[38;5;246mdeleted\u001b[39m \u001b[38;5;246mtext\u001b[39m"
+  ],
+  "after-own-line-cleared": [
+   "\u001b[38;5;246m\u001b[48;5;237m❯ \u001b[38;5;231mhello\u001b[39m",
+   "\u001b[38;5;246m\u001b[49m  ⎿  \u001b[38;5;211mNot logged in · Please run /login\u001b[39m",
+   "\u001b[38;5;244m──────────────────── Box Read ─",
+   "\u001b[39m❯ \u001b[7mO\u001b[0;2mnce fixed, resend your message\u001b[0m",
+   "\u001b[38;5;244m────────────────────",
+   "\u001b[39m  \u001b[38;5;220m⏵⏵ auto mode on\u001b[38;5;246m (shift+tab\u001b[39m \u001b[38;5;246mto\u001b[39m \u001b[38;5;246mcycle)\u001b[39m                                                                                    \u001b[38;5;211mNot logged in · run /login\u001b[39m",
+   "                                                                                                                        \u001b[38;5;246mctrl+y to paste deleted text\u001b[39m"
+  ],
+  "at-sign": [
+   "\u001b[38;5;174m▝▜\u001b[48;5;16m█████\u001b[49m█▀\u001b[39m  \u001b[38;5;246mOpus\u001b[39m \u001b[38;5;246m5.5\u001b[39m \u001b[38;5;246m·\u001b[39m \u001b[38;5;246mAPI\u001b[39m \u001b[38;5;246mUsage\u001b[39m \u001b[38;5;246mBilling\u001b[39m",
+   "\u001b[38;5;174m ▝▝\u001b[39m   \u001b[38;5;174m▝▝\u001b[39m   \u001b[38;5;246m~/work\u001b[39m",
+   "\u001b[38;5;244m────────────────────\u001b[39m \u001b[38;5;244mBox\u001b[39m \u001b[38;5;244mRead\u001b[39m \u001b[38;5;244m─",
+   "\u001b[39m❯ @\u001b[7m \u001b[0m",
+   "\u001b[38;5;244m────────────────────",
+   "\u001b[39m  \u001b[38;5;246m  * claude (agent)              Catch-all for any task that doesn't fit a more specific age…\u001b[39m",
+   "  \u001b[38;5;246m  * claude-code-guide (agent)   Use this agent when the user asks questions (\"Can Claude...…\u001b[39m",
+   "  \u001b[38;5;246m \u001b[39m \u001b[38;5;246m*\u001b[39m \u001b[38;5;246mExplore\u001b[39m \u001b[38;5;246m(agent)\u001b[39m             \u001b[38;5;246mFast\u001b[39m \u001b[38;5;246mread-only\u001b[39m \u001b[38;5;246msearch\u001b[39m \u001b[38;5;246magent\u001b[39m \u001b[38;5;246mfor\u001b[39m \u001b[38;5;246mlocating\u001b[39m \u001b[38;5;246mcode.\u001b[39m \u001b[38;5;246mUse\u001b[39m \u001b[38;5;246mit\u001b[39m \u001b[38;5;246mto\u001b[39m \u001b[38;5;246mfi…\u001b[39m",
+   "  \u001b[38;5;246m \u001b[39m \u001b[38;5;246m*\u001b[39m \u001b[38;5;246mgeneral-purpose\u001b[39m \u001b[38;5;246m(agent)\u001b[39m     \u001b[38;5;246mGeneral-purpose\u001b[39m \u001b[38;5;246magent\u001b[39m \u001b[38;5;246mfor\u001b[39m \u001b[38;5;246mresearching\u001b[39m \u001b[38;5;246mcomplex\u001b[39m \u001b[38;5;246mquestions,\u001b[39m \u001b[38;5;246mse…\u001b[39m",
+   "  \u001b[38;5;246m \u001b[39m \u001b[38;5;246m*\u001b[39m \u001b[38;5;246mPlan\u001b[39m \u001b[38;5;246m(agent)\u001b[39m                \u001b[38;5;246mSoftware\u001b[39m \u001b[38;5;246marchitect\u001b[39m \u001b[38;5;246magent\u001b[39m \u001b[38;5;246mfor\u001b[39m \u001b[38;5;246mdesigning\u001b[39m \u001b[38;5;246mimplementation\u001b[39m \u001b[38;5;246mplans…\u001b[39m",
+   "  \u001b[38;5;246m \u001b[39m \u001b[38;5;246m*\u001b[39m \u001b[38;5;246mstatusline-setup\u001b[39m \u001b[38;5;246m(agent)\u001b[39m    \u001b[38;5;246mUse\u001b[39m \u001b[38;5;246mthis\u001b[39m \u001b[38;5;246magent\u001b[39m \u001b[38;5;246mto\u001b[39m \u001b[38;5;246mconfigure\u001b[39m \u001b[38;5;246mthe\u001b[39m \u001b[38;5;246muser's\u001b[39m \u001b[38;5;246mClaude\u001b[39m \u001b[38;5;246mCode\u001b[39m \u001b[38;5;246mstatus\u001b[39m \u001b[38;5;246ml…\u001b[39m"
+  ],
+  "bang-ls": [
+   "\u001b[38;5;174m▝▜\u001b[48;5;16m█████\u001b[49m█▀\u001b[39m  \u001b[38;5;246mOpus\u001b[39m \u001b[38;5;246m5.5\u001b[39m \u001b[38;5;246m·\u001b[39m \u001b[38;5;246mAPI\u001b[39m \u001b[38;5;246mUsage\u001b[39m \u001b[38;5;246mBilling\u001b[39m",
+   "\u001b[38;5;174m ▝▝\u001b[39m   \u001b[38;5;174m▝▝\u001b[39m   \u001b[38;5;246m~/work\u001b[39m",
+   "\u001b[38;5;244m────────────────────\u001b[39m \u001b[38;5;244mBox\u001b[39m \u001b[38;5;244mRead\u001b[39m \u001b[38;5;244m─",
+   "\u001b[38;5;211m! \u001b[39mls\u001b[7m \u001b[0m",
+   "\u001b[38;5;244m────────────────────",
+   "\u001b[39m  \u001b[38;5;211m! for shell mode\u001b[39m                                                                                                        \u001b[38;5;211mNot logged in · run /login\u001b[39m"
+  ],
+  "bang-mode": [
+   "\u001b[38;5;174m▝▜\u001b[48;5;16m█████\u001b[49m█▀\u001b[39m  \u001b[38;5;246mOpus\u001b[39m \u001b[38;5;246m5.5\u001b[39m \u001b[38;5;246m·\u001b[39m \u001b[38;5;246mAPI\u001b[39m \u001b[38;5;246mUsage\u001b[39m \u001b[38;5;246mBilling\u001b[39m",
+   "\u001b[38;5;174m ▝▝\u001b[39m   \u001b[38;5;174m▝▝\u001b[39m   \u001b[38;5;246m~/work\u001b[39m",
+   "\u001b[38;5;244m────────────────────\u001b[39m \u001b[38;5;244mBox\u001b[39m \u001b[38;5;244mRead\u001b[39m \u001b[38;5;244m─",
+   "\u001b[38;5;211m! \u001b[7m\u001b[39m \u001b[0m",
+   "\u001b[38;5;244m────────────────────",
+   "\u001b[39m  \u001b[38;5;211m! for shell mode\u001b[39m                                                                                                        \u001b[38;5;211mNot logged in · run /login\u001b[39m"
+  ],
+  "empty": [
+   "\u001b[38;5;174m▝▜\u001b[48;5;16m█████\u001b[49m█▀\u001b[39m  \u001b[38;5;246mOpus\u001b[39m \u001b[38;5;246m5.5\u001b[39m \u001b[38;5;246m·\u001b[39m \u001b[38;5;246mAPI\u001b[39m \u001b[38;5;246mUsage\u001b[39m \u001b[38;5;246mBilling\u001b[39m",
+   "\u001b[38;5;174m ▝▝\u001b[39m   \u001b[38;5;174m▝▝\u001b[39m   \u001b[38;5;246m~/work\u001b[39m",
+   "\u001b[38;5;244m────────────────────\u001b[39m \u001b[38;5;244mBox\u001b[39m \u001b[38;5;244mRead\u001b[39m \u001b[38;5;244m─",
+   "\u001b[39m❯ \u001b[7m \u001b[0m",
+   "\u001b[38;5;244m────────────────────",
+   "\u001b[39m  \u001b[38;5;220m⏵⏵\u001b[39m \u001b[38;5;220mauto\u001b[39m \u001b[38;5;220mmode\u001b[39m \u001b[38;5;220mon\u001b[38;5;246m (shift+tab to cycle) · ← for agents\u001b[39m                                                                     \u001b[38;5;211mNot\u001b[39m \u001b[38;5;211mlogged\u001b[39m \u001b[38;5;211min\u001b[39m \u001b[38;5;211m·\u001b[39m \u001b[38;5;211mrun\u001b[39m \u001b[38;5;211m/login\u001b[39m",
+   "                                                                                                                                  \u001b[38;5;246m◐\u001b[39m \u001b[38;5;246mmedium\u001b[39m \u001b[38;5;246m·\u001b[39m \u001b[38;5;246m/effort\u001b[39m"
+  ],
+  "history-search": [
+   "\u001b[38;5;174m▝▜\u001b[48;5;16m█████\u001b[49m█▀\u001b[39m  \u001b[38;5;246mOpus\u001b[39m \u001b[38;5;246m5.5\u001b[39m \u001b[38;5;246m·\u001b[39m \u001b[38;5;246mAPI\u001b[39m \u001b[38;5;246mUsage\u001b[39m \u001b[38;5;246mBilling\u001b[39m",
+   "\u001b[38;5;174m ▝▝\u001b[39m   \u001b[38;5;174m▝▝\u001b[39m   \u001b[38;5;246m~/work\u001b[39m",
+   "\u001b[38;5;244m────────────────────\u001b[39m \u001b[38;5;244mBox\u001b[39m \u001b[38;5;244mRead\u001b[39m \u001b[38;5;244m─",
+   "\u001b[39m❯",
+   "\u001b[38;5;244m────────────────────",
+   "\u001b[39m  \u001b[38;5;246msearch prompts:\u001b[39m \u001b[7m\u001b[38;5;246m \u001b[0m \u001b[38;5;220m⏵⏵ auto mode on\u001b[38;5;246m (shift+tab to cycle)\u001b[39m                                                                  \u001b[38;5;211mNot logged in · run /login\u001b[39m"
+  ],
+  "mode-cycled-2": [
+   "\u001b[38;5;246m\u001b[48;5;237m❯ \u001b[38;5;231mhello\u001b[39m",
+   "\u001b[38;5;246m\u001b[49m  ⎿  \u001b[38;5;211mNot logged in · Please run /login\u001b[39m",
+   "\u001b[38;5;244m──────────────────── Box Read ─",
+   "\u001b[39m❯ \u001b[7mO\u001b[0;2mnce fixed, resend your message\u001b[0m",
+   "\u001b[38;5;244m────────────────────",
+   "\u001b[39m  \u001b[38;5;147m⏵⏵ accept edits on\u001b[38;5;246m (shift+tab to cycle)\u001b[39m                                                                                 \u001b[38;5;211mNot logged in · run /login\u001b[39m"
+  ],
+  "mode-cycled": [
+   "\u001b[38;5;246m\u001b[48;5;237m❯ \u001b[38;5;231mhello\u001b[39m",
+   "\u001b[38;5;246m\u001b[49m  ⎿  \u001b[38;5;211mNot logged in · Please run /login\u001b[39m",
+   "\u001b[38;5;244m──────────────────── Box Read ─",
+   "\u001b[39m❯ \u001b[7mO\u001b[0;2mnce fixed, resend your message\u001b[0m",
+   "\u001b[38;5;244m────────────────────",
+   "\u001b[39m  \u001b[38;5;246m⏸ manual mode on · ? for shortcuts\u001b[39m                                                                                      \u001b[38;5;211mNot logged in · run /login\u001b[39m"
+  ],
+  "one-letter-cursor-on-it": [
+   "\u001b[38;5;174m▝▜\u001b[48;5;16m█████\u001b[49m█▀\u001b[39m  \u001b[38;5;246mOpus\u001b[39m \u001b[38;5;246m5.5\u001b[39m \u001b[38;5;246m·\u001b[39m \u001b[38;5;246mAPI\u001b[39m \u001b[38;5;246mUsage\u001b[39m \u001b[38;5;246mBilling\u001b[39m",
+   "\u001b[38;5;174m ▝▝\u001b[39m   \u001b[38;5;174m▝▝\u001b[39m   \u001b[38;5;246m~/work\u001b[39m",
+   "\u001b[38;5;244m────────────────────\u001b[39m \u001b[38;5;244mBox\u001b[39m \u001b[38;5;244mRead\u001b[39m \u001b[38;5;244m─",
+   "\u001b[39m❯ \u001b[7mx\u001b[0m",
+   "\u001b[38;5;244m────────────────────",
+   "\u001b[39m  \u001b[38;5;220m⏵⏵\u001b[39m \u001b[38;5;220mauto\u001b[39m \u001b[38;5;220mmode\u001b[39m \u001b[38;5;220mon\u001b[38;5;246m (shift+tab to cycle)\u001b[39m                                                                                    \u001b[38;5;211mNot\u001b[39m \u001b[38;5;211mlogged\u001b[39m \u001b[38;5;211min\u001b[39m \u001b[38;5;211m·\u001b[39m \u001b[38;5;211mrun\u001b[39m \u001b[38;5;211m/login\u001b[39m",
+   "                                                                                                                                  \u001b[38;5;246m◐\u001b[39m \u001b[38;5;246mmedium\u001b[39m \u001b[38;5;246m·\u001b[39m \u001b[38;5;246m/effort\u001b[39m"
+  ],
+  "one-letter": [
+   "\u001b[38;5;174m▝▜\u001b[48;5;16m█████\u001b[49m█▀\u001b[39m  \u001b[38;5;246mOpus\u001b[39m \u001b[38;5;246m5.5\u001b[39m \u001b[38;5;246m·\u001b[39m \u001b[38;5;246mAPI\u001b[39m \u001b[38;5;246mUsage\u001b[39m \u001b[38;5;246mBilling\u001b[39m",
+   "\u001b[38;5;174m ▝▝\u001b[39m   \u001b[38;5;174m▝▝\u001b[39m   \u001b[38;5;246m~/work\u001b[39m",
+   "\u001b[38;5;244m────────────────────\u001b[39m \u001b[38;5;244mBox\u001b[39m \u001b[38;5;244mRead\u001b[39m \u001b[38;5;244m─",
+   "\u001b[39m❯ x\u001b[7m \u001b[0m",
+   "\u001b[38;5;244m────────────────────",
+   "\u001b[39m  \u001b[38;5;220m⏵⏵\u001b[39m \u001b[38;5;220mauto\u001b[39m \u001b[38;5;220mmode\u001b[39m \u001b[38;5;220mon\u001b[38;5;246m (shift+tab to cycle)\u001b[39m                                                                                    \u001b[38;5;211mNot\u001b[39m \u001b[38;5;211mlogged\u001b[39m \u001b[38;5;211min\u001b[39m \u001b[38;5;211m·\u001b[39m \u001b[38;5;211mrun\u001b[39m \u001b[38;5;211m/login\u001b[39m",
+   "                                                                                                                                  \u001b[38;5;246m◐\u001b[39m \u001b[38;5;246mmedium\u001b[39m \u001b[38;5;246m·\u001b[39m \u001b[38;5;246m/effort\u001b[39m"
+  ],
+  "own-line-over-suggestion": [
+   "\u001b[38;5;246m\u001b[48;5;237m❯ \u001b[38;5;231mhello\u001b[39m",
+   "\u001b[38;5;246m\u001b[49m  ⎿  \u001b[38;5;211mNot logged in · Please run /login\u001b[39m",
+   "\u001b[38;5;244m──────────────────── Box Read ─",
+   "\u001b[39m❯ /restart\u001b[7m \u001b[0m",
+   "\u001b[38;5;244m────────────────────",
+   "\u001b[39m  \u001b[38;5;246m  /deep-research          \u001b[39m \u001b[38;5;246m  \u001b[39m \u001b[38;5;246m[dynamic workflow] Deep research harness — fan-out web searches, fetch sources, adversarially verify claims,\u001b[39m",
+   "                                                   \u001b[38;5;246msynthesize\u001b[39m \u001b[38;5;246ma\u001b[39m \u001b[38;5;246mcited\u001b[39m \u001b[38;5;246mreport.\u001b[39m"
+  ],
+  "pasted-block": [
+   "\u001b[38;5;174m▝▜\u001b[48;5;16m█████\u001b[49m█▀\u001b[39m  \u001b[38;5;246mOpus\u001b[39m \u001b[38;5;246m5.5\u001b[39m \u001b[38;5;246m·\u001b[39m \u001b[38;5;246mAPI\u001b[39m \u001b[38;5;246mUsage\u001b[39m \u001b[38;5;246mBilling\u001b[39m",
+   "\u001b[38;5;174m ▝▝\u001b[39m   \u001b[38;5;174m▝▝\u001b[39m   \u001b[38;5;246m~/work\u001b[39m",
+   "\u001b[38;5;244m────────────────────\u001b[39m \u001b[38;5;244mBox\u001b[39m \u001b[38;5;244mRead\u001b[39m \u001b[38;5;244m─",
+   "\u001b[39m❯ [Pasted text #1 +40 lines]\u001b[7m \u001b[0m",
+   "\u001b[38;5;244m────────────────────",
+   "\u001b[39m  \u001b[38;5;246mpaste again to expand\u001b[39m                                                                                                   \u001b[38;5;211mNot logged in · run /login\u001b[39m"
+  ],
+  "prefix-hel": [
+   "\u001b[38;5;174m▝▜\u001b[48;5;16m█████\u001b[49m█▀\u001b[39m  \u001b[38;5;246mOpus\u001b[39m \u001b[38;5;246m5.5\u001b[39m \u001b[38;5;246m·\u001b[39m \u001b[38;5;246mAPI\u001b[39m \u001b[38;5;246mUsage\u001b[39m \u001b[38;5;246mBilling\u001b[39m",
+   "\u001b[38;5;174m ▝▝\u001b[39m   \u001b[38;5;174m▝▝\u001b[39m   \u001b[38;5;246m~/work\u001b[39m",
+   "\u001b[38;5;244m────────────────────\u001b[39m \u001b[38;5;244mBox\u001b[39m \u001b[38;5;244mRead\u001b[39m \u001b[38;5;244m─",
+   "\u001b[39m❯ hel\u001b[7m \u001b[0m",
+   "\u001b[38;5;244m────────────────────",
+   "\u001b[39m  \u001b[38;5;220m⏵⏵ auto mode on\u001b[38;5;246m (shift+tab to cycle)\u001b[39m                                                                                    \u001b[38;5;211mNot logged in · run /login\u001b[39m"
+  ],
+  "slash-only": [
+   "\u001b[38;5;174m▝▜\u001b[48;5;16m█████\u001b[49m█▀\u001b[39m  \u001b[38;5;246mOpus\u001b[39m \u001b[38;5;246m5.5\u001b[39m \u001b[38;5;246m·\u001b[39m \u001b[38;5;246mAPI\u001b[39m \u001b[38;5;246mUsage\u001b[39m \u001b[38;5;246mBilling\u001b[39m",
+   "\u001b[38;5;174m ▝▝\u001b[39m   \u001b[38;5;174m▝▝\u001b[39m   \u001b[38;5;246m~/work\u001b[39m",
+   "\u001b[38;5;244m────────────────────\u001b[39m \u001b[38;5;244mBox\u001b[39m \u001b[38;5;244mRead\u001b[39m \u001b[38;5;244m─",
+   "\u001b[39m❯ /\u001b[7m \u001b[0m",
+   "\u001b[38;5;244m────────────────────",
+   "\u001b[39m  \u001b[38;5;153m❯ /add-dir                    Add a working directory\u001b[39m",
+   "  \u001b[38;5;246m  /autocompact                Set how full the context gets before auto-summarizing\u001b[39m",
+   "  \u001b[38;5;246m \u001b[39m \u001b[38;5;246m/background\u001b[39m                 \u001b[38;5;246mSend\u001b[39m \u001b[38;5;246mthis\u001b[39m \u001b[38;5;246msession\u001b[39m \u001b[38;5;246mto\u001b[39m \u001b[38;5;246mthe\u001b[39m \u001b[38;5;246mbackground\u001b[39m \u001b[38;5;246mand\u001b[39m \u001b[38;5;246mfree\u001b[39m \u001b[38;5;246mthe\u001b[39m \u001b[38;5;246mterminal\u001b[39m",
+   "  \u001b[38;5;246m \u001b[39m \u001b[38;5;246m/branch\u001b[39m                     \u001b[38;5;246mCreate\u001b[39m \u001b[38;5;246ma\u001b[39m \u001b[38;5;246mbranch\u001b[39m \u001b[38;5;246mof\u001b[39m \u001b[38;5;246mthe\u001b[39m \u001b[38;5;246mcurrent\u001b[39m \u001b[38;5;246mconversation\u001b[39m \u001b[38;5;246mat\u001b[39m \u001b[38;5;246mthis\u001b[39m \u001b[38;5;246mpoint\u001b[39m",
+   "  \u001b[38;5;246m \u001b[39m \u001b[38;5;246m/btw\u001b[39m                        \u001b[38;5;246mAsk\u001b[39m \u001b[38;5;246ma\u001b[39m \u001b[38;5;246mside\u001b[39m \u001b[38;5;246mquestion\u001b[39m \u001b[38;5;246mwithout\u001b[39m \u001b[38;5;246minterrupting\u001b[39m \u001b[38;5;246mClaude\u001b[39m",
+   "  \u001b[38;5;246m \u001b[39m \u001b[38;5;246m/bug\u001b[39m                        \u001b[38;5;246mReport\u001b[39m \u001b[38;5;246ma\u001b[39m \u001b[38;5;246mbug\u001b[39m \u001b[38;5;246mor\u001b[39m \u001b[38;5;246mshare\u001b[39m \u001b[38;5;246myour\u001b[39m \u001b[38;5;246msession\u001b[39m",
+   "  \u001b[38;5;246m \u001b[39m \u001b[38;5;246m/cd\u001b[39m                         \u001b[38;5;246mMove\u001b[39m \u001b[38;5;246mthis\u001b[39m \u001b[38;5;246msession\u001b[39m \u001b[38;5;246mto\u001b[39m \u001b[38;5;246ma\u001b[39m \u001b[38;5;246mnew\u001b[39m \u001b[38;5;246mworking\u001b[39m \u001b[38;5;246mdirectory\u001b[39m"
+  ],
+  "slash-res-cursor-first": [
+   "\u001b[38;5;174m▝▜\u001b[48;5;16m█████\u001b[49m█▀\u001b[39m  \u001b[38;5;246mOpus\u001b[39m \u001b[38;5;246m5.5\u001b[39m \u001b[38;5;246m·\u001b[39m \u001b[38;5;246mAPI\u001b[39m \u001b[38;5;246mUsage\u001b[39m \u001b[38;5;246mBilling\u001b[39m",
+   "\u001b[38;5;174m ▝▝\u001b[39m   \u001b[38;5;174m▝▝\u001b[39m   \u001b[38;5;246m~/work\u001b[39m",
+   "\u001b[38;5;244m────────────────────\u001b[39m \u001b[38;5;244mBox\u001b[39m \u001b[38;5;244mRead\u001b[39m \u001b[38;5;244m─",
+   "\u001b[39m❯ \u001b[7m/\u001b[0mres",
+   "\u001b[38;5;244m────────────────────",
+   "\u001b[39m  \u001b[38;5;153m❯ /\u001b[1mres\u001b[0m\u001b[38;5;153mume                     \u001b[1mRes\u001b[0m\u001b[38;5;153mume a previous session\u001b[39m",
+   "  \u001b[38;5;246m  /clear (\u001b[1m\u001b[39mres\u001b[0m\u001b[38;5;246met)              Start a new session with empty context; loops carry over, and the old one stays in /\u001b[1m\u001b[39mres\u001b[0m\u001b[38;5;246mume\u001b[39m",
+   "  \u001b[38;5;246m \u001b[39m \u001b[38;5;246m/deep-\u001b[1m\u001b[39mres\u001b[0m\u001b[38;5;246mearch\u001b[39m              \u001b[38;5;246m[dynamic\u001b[39m \u001b[38;5;246mworkflow]\u001b[39m \u001b[38;5;246mDeep\u001b[39m \u001b[1mres\u001b[0m\u001b[38;5;246mearch\u001b[39m \u001b[38;5;246mharness\u001b[39m \u001b[38;5;246m—\u001b[39m \u001b[38;5;246mfan-out\u001b[39m \u001b[38;5;246mweb\u001b[39m \u001b[38;5;246msearches,\u001b[39m \u001b[38;5;246mfetch\u001b[39m \u001b[38;5;246msources,\u001b[39m \u001b[38;5;246madversarially\u001b[39m \u001b[38;5;246mverify\u001b[39m \u001b[38;5;246mclaims,\u001b[39m",
+   "                                                   \u001b[38;5;246msynthesize\u001b[39m \u001b[38;5;246ma\u001b[39m \u001b[38;5;246mcited\u001b[39m \u001b[38;5;246mreport.\u001b[39m",
+   "  \u001b[38;5;246m \u001b[39m \u001b[38;5;246m/batch\u001b[39m                      \u001b[38;5;246mPlan\u001b[39m \u001b[38;5;246ma\u001b[39m \u001b[38;5;246mlarge\u001b[39m \u001b[38;5;246mchange;\u001b[39m \u001b[38;5;246mbackground\u001b[39m \u001b[38;5;246magents\u001b[39m \u001b[38;5;246meach\u001b[39m \u001b[38;5;246mopen\u001b[39m \u001b[38;5;246ma\u001b[39m \u001b[38;5;246mPR\u001b[39m",
+   "  \u001b[38;5;246m \u001b[39m \u001b[38;5;246m/workflow-authoring\u001b[39m         \u001b[38;5;246mLoad\u001b[39m \u001b[38;5;246mthe\u001b[39m \u001b[38;5;246mreference\u001b[39m \u001b[38;5;246mfor\u001b[39m \u001b[38;5;246mwriting\u001b[39m \u001b[38;5;246mWorkflow\u001b[39m \u001b[38;5;246mtool\u001b[39m \u001b[38;5;246mscripts\u001b[39m",
+   "  \u001b[38;5;246m \u001b[39m \u001b[38;5;246m/subtask\u001b[39m                    \u001b[38;5;246mSend\u001b[39m \u001b[38;5;246ma\u001b[39m \u001b[38;5;246msubagent\u001b[39m \u001b[38;5;246moff\u001b[39m \u001b[38;5;246mwith\u001b[39m \u001b[38;5;246myour\u001b[39m \u001b[38;5;246mfull\u001b[39m \u001b[38;5;246mcontext;\u001b[39m \u001b[38;5;246mits\u001b[39m \u001b[1mres\u001b[0m\u001b[38;5;246mult\u001b[39m \u001b[38;5;246mcomes\u001b[39m \u001b[38;5;246mback\u001b[39m \u001b[38;5;246mhere\u001b[39m"
+  ],
+  "slash-res": [
+   "\u001b[38;5;174m▝▜\u001b[48;5;16m█████\u001b[49m█▀\u001b[39m  \u001b[38;5;246mOpus\u001b[39m \u001b[38;5;246m5.5\u001b[39m \u001b[38;5;246m·\u001b[39m \u001b[38;5;246mAPI\u001b[39m \u001b[38;5;246mUsage\u001b[39m \u001b[38;5;246mBilling\u001b[39m",
+   "\u001b[38;5;174m ▝▝\u001b[39m   \u001b[38;5;174m▝▝\u001b[39m   \u001b[38;5;246m~/work\u001b[39m",
+   "\u001b[38;5;244m────────────────────\u001b[39m \u001b[38;5;244mBox\u001b[39m \u001b[38;5;244mRead\u001b[39m \u001b[38;5;244m─",
+   "\u001b[39m❯ /res\u001b[7m \u001b[0m",
+   "\u001b[38;5;244m────────────────────",
+   "\u001b[39m  \u001b[38;5;153m❯ /\u001b[1mres\u001b[0m\u001b[38;5;153mume                     \u001b[1mRes\u001b[0m\u001b[38;5;153mume a previous session\u001b[39m",
+   "  \u001b[38;5;246m  /clear (\u001b[1m\u001b[39mres\u001b[0m\u001b[38;5;246met)              Start a new session with empty context; loops carry over, and the old one stays in /\u001b[1m\u001b[39mres\u001b[0m\u001b[38;5;246mume\u001b[39m",
+   "  \u001b[38;5;246m \u001b[39m \u001b[38;5;246m/deep-\u001b[1m\u001b[39mres\u001b[0m\u001b[38;5;246mearch\u001b[39m              \u001b[38;5;246m[dynamic\u001b[39m \u001b[38;5;246mworkflow]\u001b[39m \u001b[38;5;246mDeep\u001b[39m \u001b[1mres\u001b[0m\u001b[38;5;246mearch\u001b[39m \u001b[38;5;246mharness\u001b[39m \u001b[38;5;246m—\u001b[39m \u001b[38;5;246mfan-out\u001b[39m \u001b[38;5;246mweb\u001b[39m \u001b[38;5;246msearches,\u001b[39m \u001b[38;5;246mfetch\u001b[39m \u001b[38;5;246msources,\u001b[39m \u001b[38;5;246madversarially\u001b[39m \u001b[38;5;246mverify\u001b[39m \u001b[38;5;246mclaims,\u001b[39m",
+   "                                                   \u001b[38;5;246msynthesize\u001b[39m \u001b[38;5;246ma\u001b[39m \u001b[38;5;246mcited\u001b[39m \u001b[38;5;246mreport.\u001b[39m",
+   "  \u001b[38;5;246m \u001b[39m \u001b[38;5;246m/batch\u001b[39m                      \u001b[38;5;246mPlan\u001b[39m \u001b[38;5;246ma\u001b[39m \u001b[38;5;246mlarge\u001b[39m \u001b[38;5;246mchange;\u001b[39m \u001b[38;5;246mbackground\u001b[39m \u001b[38;5;246magents\u001b[39m \u001b[38;5;246meach\u001b[39m \u001b[38;5;246mopen\u001b[39m \u001b[38;5;246ma\u001b[39m \u001b[38;5;246mPR\u001b[39m",
+   "  \u001b[38;5;246m \u001b[39m \u001b[38;5;246m/workflow-authoring\u001b[39m         \u001b[38;5;246mLoad\u001b[39m \u001b[38;5;246mthe\u001b[39m \u001b[38;5;246mreference\u001b[39m \u001b[38;5;246mfor\u001b[39m \u001b[38;5;246mwriting\u001b[39m \u001b[38;5;246mWorkflow\u001b[39m \u001b[38;5;246mtool\u001b[39m \u001b[38;5;246mscripts\u001b[39m",
+   "  \u001b[38;5;246m \u001b[39m \u001b[38;5;246m/subtask\u001b[39m                    \u001b[38;5;246mSend\u001b[39m \u001b[38;5;246ma\u001b[39m \u001b[38;5;246msubagent\u001b[39m \u001b[38;5;246moff\u001b[39m \u001b[38;5;246mwith\u001b[39m \u001b[38;5;246myour\u001b[39m \u001b[38;5;246mfull\u001b[39m \u001b[38;5;246mcontext;\u001b[39m \u001b[38;5;246mits\u001b[39m \u001b[1mres\u001b[0m\u001b[38;5;246mult\u001b[39m \u001b[38;5;246mcomes\u001b[39m \u001b[38;5;246mback\u001b[39m \u001b[38;5;246mhere\u001b[39m"
+  ],
+  "suggestion-one-letter": [
+   "\u001b[38;5;246m\u001b[48;5;237m❯ \u001b[38;5;231mhello\u001b[39m",
+   "\u001b[38;5;246m\u001b[49m  ⎿  \u001b[38;5;211mNot logged in · Please run /login\u001b[39m",
+   "\u001b[38;5;244m──────────────────── Box Read ─",
+   "\u001b[39m❯ h\u001b[7m \u001b[0m",
+   "\u001b[38;5;244m────────────────────",
+   "\u001b[39m  \u001b[38;5;220m⏵⏵ auto mode on\u001b[38;5;246m (shift+tab\u001b[39m \u001b[38;5;246mto\u001b[39m \u001b[38;5;246mcycle)\u001b[39m                                                                                    \u001b[38;5;211mNot logged in · run /login\u001b[39m",
+   "                                                                                                                        \u001b[38;5;246mctrl+y to paste deleted text\u001b[39m"
+  ],
+  "suggestion": [
+   "\u001b[38;5;246m\u001b[48;5;237m❯ \u001b[38;5;231mhello\u001b[39m",
+   "\u001b[38;5;246m\u001b[49m  ⎿  \u001b[38;5;211mNot logged in · Please run /login\u001b[39m",
+   "\u001b[38;5;244m──────────────────── Box Read ─",
+   "\u001b[39m❯ \u001b[7mO\u001b[0;2mnce fixed, resend your message\u001b[0m",
+   "\u001b[38;5;244m────────────────────",
+   "\u001b[39m  \u001b[38;5;220m⏵⏵\u001b[39m \u001b[38;5;220mauto\u001b[39m \u001b[38;5;220mmode\u001b[39m \u001b[38;5;220mon\u001b[38;5;246m (shift+tab\u001b[39m \u001b[38;5;246mto\u001b[39m \u001b[38;5;246mcycle)\u001b[39m                                                                                    \u001b[38;5;211mNot\u001b[39m \u001b[38;5;211mlogged\u001b[39m \u001b[38;5;211min\u001b[39m \u001b[38;5;211m·\u001b[39m \u001b[38;5;211mrun\u001b[39m \u001b[38;5;211m/login\u001b[39m"
+  ],
+  "text-cursor-first": [
+   "\u001b[38;5;174m▝▜\u001b[48;5;16m█████\u001b[49m█▀\u001b[39m  \u001b[38;5;246mOpus\u001b[39m \u001b[38;5;246m5.5\u001b[39m \u001b[38;5;246m·\u001b[39m \u001b[38;5;246mAPI\u001b[39m \u001b[38;5;246mUsage\u001b[39m \u001b[38;5;246mBilling\u001b[39m",
+   "\u001b[38;5;174m ▝▝\u001b[39m   \u001b[38;5;174m▝▝\u001b[39m   \u001b[38;5;246m~/work\u001b[39m",
+   "\u001b[38;5;244m────────────────────\u001b[39m \u001b[38;5;244mBox\u001b[39m \u001b[38;5;244mRead\u001b[39m \u001b[38;5;244m─",
+   "\u001b[39m❯ \u001b[7mh\u001b[0mello there",
+   "\u001b[38;5;244m────────────────────",
+   "\u001b[39m  \u001b[38;5;220m⏵⏵\u001b[39m \u001b[38;5;220mauto\u001b[39m \u001b[38;5;220mmode\u001b[39m \u001b[38;5;220mon\u001b[38;5;246m (shift+tab to cycle)\u001b[39m                                                                                    \u001b[38;5;211mNot\u001b[39m \u001b[38;5;211mlogged\u001b[39m \u001b[38;5;211min\u001b[39m \u001b[38;5;211m·\u001b[39m \u001b[38;5;211mrun\u001b[39m \u001b[38;5;211m/login\u001b[39m",
+   "                                                \u001b[38;5;246mtmux focus-events off · add 'set -g focus-events on' to ~/.tmux.conf and reattach for focus tracking\u001b[39m"
+  ],
+  "text": [
+   "\u001b[38;5;174m▝▜\u001b[48;5;16m█████\u001b[49m█▀\u001b[39m  \u001b[38;5;246mOpus\u001b[39m \u001b[38;5;246m5.5\u001b[39m \u001b[38;5;246m·\u001b[39m \u001b[38;5;246mAPI\u001b[39m \u001b[38;5;246mUsage\u001b[39m \u001b[38;5;246mBilling\u001b[39m",
+   "\u001b[38;5;174m ▝▝\u001b[39m   \u001b[38;5;174m▝▝\u001b[39m   \u001b[38;5;246m~/work\u001b[39m",
+   "\u001b[38;5;244m────────────────────\u001b[39m \u001b[38;5;244mBox\u001b[39m \u001b[38;5;244mRead\u001b[39m \u001b[38;5;244m─",
+   "\u001b[39m❯ hello there\u001b[7m \u001b[0m",
+   "\u001b[38;5;244m────────────────────",
+   "\u001b[39m  \u001b[38;5;220m⏵⏵\u001b[39m \u001b[38;5;220mauto\u001b[39m \u001b[38;5;220mmode\u001b[39m \u001b[38;5;220mon\u001b[38;5;246m (shift+tab to cycle)\u001b[39m                                                                                    \u001b[38;5;211mNot\u001b[39m \u001b[38;5;211mlogged\u001b[39m \u001b[38;5;211min\u001b[39m \u001b[38;5;211m·\u001b[39m \u001b[38;5;211mrun\u001b[39m \u001b[38;5;211m/login\u001b[39m",
+   "                                                                                                                                  \u001b[38;5;246m◐\u001b[39m \u001b[38;5;246mmedium\u001b[39m \u001b[38;5;246m·\u001b[39m \u001b[38;5;246m/effort\u001b[39m"
+  ]
+ }
+}

@@ -16,12 +16,16 @@ as a list:
     on screen for 2 hours or more. Only you can answer it.
   - CANNOT BE UPDATED: a session that has been behind the newest Claude Code
     for a day or more, and the reason (not on the list the helper may touch;
-    background jobs that never stop; never quiet long enough).
+    background jobs that never stop; no break the helper could use).
+  - LEFT OUT BY A LIST WRITTEN BY HAND: allow_names in restart.json holds names,
+    and a running session the helper can reach has not been on it for a day.
   - NOT LOADED: sessions that started before the plugin was installed or last
     updated, so they run old hooks or none.
   - THIS MACHINE'S CLAUDE CODE: behind the newest release for a day or more,
     however it was installed (native, npm, Homebrew, WinGet, apt/dnf/apk, mise,
     asdf, nix), with what holds it and the one command that moves it.
+  - THE HELPER'S LAST RUN: the timer or launch agent setup wrote failed at its
+    last run, or how that run ended could not be read.
   - WRITABLE BY ANOTHER ACCOUNT: what Pit Stop wrote, or a folder on the way
     to what it runs, that another account can reach and write by the
     permission bits (an earlier setup under a wide-open umask; access lists
@@ -29,8 +33,10 @@ as a list:
 Names, versions and durations only: nothing a session says or shows is read
 out. Standard library only.
 """
-import os
 import sys
+if sys.version_info < (3, 9):   # row P66: the floor, read before anything else; the file parses on 3.6
+    sys.exit("Pit Stop: this Python is %d.%d.%d, and Pit Stop needs 3.9 or newer; it did nothing." % sys.version_info[:3])
+import os
 sys.dont_write_bytecode = True   # rule 23: no __pycache__ beside the plugin's code (G12.9)
 os.umask(os.umask(0) | 0o022)   # rule 28: nothing we make has group or other write (G12.12)
 import time
@@ -39,18 +45,61 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import pitstop_common as pc  # noqa: E402
 
 OUT = os.path.join(pc.STATE_DIR, "needs-you.md")
+NO_RESTART = "asked to restart and did not"      # G4.64
+TRUST_CODES = {"untrusted": "its folder is not marked trusted", "unread": "its folder's trust could not be read"}   # G4.53
+NO_BREAK = ("the helper found no break it could use when it last looked; its log says why "
+            "(~/.claude/pit-stop/restart/restart.log)")
+NOT_LOOKED = ("the helper has not looked at this session since it fell behind; /pit-stop checkup says whether the "
+              "helper runs on this machine")
+LOOK_UNREAD = ("whether the helper has looked at this session could not be read (~/.claude/pit-stop/restart/state); "
+               "/pit-stop checkup says whether the helper runs on this machine")
 NOT_LISTED = "not on the list the helper may touch"
 WAITING_AFTER = 2 * 3600
 STUCK_AFTER = 24 * 3600
 EVERY = 3600
 OFF_LIST_AFTER = 7 * 86400
 MACHINE_NAME = "(this machine's Claude Code)"
+ALLOW_NAME = "(sessions not on allow_names)"
 OPEN_NAME = "(writable by another account)"
+RUN_NAME = "(the restart helper's last run)"
 
 
 def _rab():
     import restart_at_break as rab   # reads its own options from sys.argv; imported late on purpose
     return rab
+
+
+def off_allow_list(sessions, cfg, reached, now=None):
+    """G8.10 (row P96): names of the running sessions a hand-written allow_names leaves out: the helper can reach them
+    (REACHED(s): in its tmux server or a Herdr pane), they are not on the list and no deny rule names them. With NOW:
+    only those that have run for a day. [] when allow_names is empty (every session) or not a list."""
+    import fnmatch
+    lst = cfg.get("allow_names")
+    if not lst or not isinstance(lst, list):
+        return []
+    out = set()
+    for s in sessions:
+        name, cwd, t = s.get("name"), s.get("cwd") or "", s.get("startedAt")
+        if not name or name in lst or name in (cfg.get("deny_names") or []) \
+                or any(fnmatch.fnmatchcase(name, g) for g in cfg.get("deny_name_globs") or []) \
+                or pc.held_path(cwd, cfg.get("deny_paths") or []) or not reached(s):
+            continue
+        if now is None or (isinstance(t, (int, float)) and now - t / 1000 >= STUCK_AFTER):
+            out.add(name)
+    return sorted(out)
+
+
+def allow_list_lines(names, home_shown="restart.json"):
+    """What both the needs-you list and setup --fleet say about them. Pit Stop never edits the list."""
+    if not names:
+        return []
+    return [f"{len(names)} running session(s) are not on allow_names in {home_shown}: {', '.join(names[:12])}"
+            f"{', ...' if len(names) > 12 else ''}. A list never grows by itself: a session started after it was written "
+            f"is not on it. An empty allow_names ([]) covers every session, and deny_names leaves one out."]
+
+
+def rab_trust_said():
+    return _rab().TRUST_SAID
 
 
 def hours(sec):
@@ -72,15 +121,83 @@ def off_reasons(cfg):
 
 def open_now():
     """Rule 28 (G12.14): what another account can reach and write, as numbered lines; [] when nothing."""
+    if sys.platform == "win32":                             # W1: no Unix permission bits there; setup says so
+        return []
     try:
         import setup as su
         scan = su.open_scan()
-    except Exception as e:                                  # rule 6: said, not skipped
-        return [f"1. could not be checked: {e}"]
+    except Exception as e:                                  # rule 6: said, not skipped; W5: in words, not Python's
+        return [f"1. could not be checked (Pit Stop met an error of kind {type(e).__name__} reading it; "
+                "please report it)"]
     mine = [(p, m) for p, m in scan["mine"] if su.writable_by_others(p, m)]
     first = [f"{len(mine)} of Pit Stop's own files or folders (such as {mine[0][0].replace(pc.HOME, '~', 1)}, "
              f"{oct(mine[0][1])[2:]}): run Pit Stop's setup with --apply once (/pit-stop setup); it closes them."] if mine else []
     return su.open_lines(scan, first)
+
+
+def last_run_now(tries=5):
+    """G4.48 (row P87): (how the helper's last run ended, the command that shows it), from setup.last_run(); (None,
+    None) when setup wrote no timer. A run in flight is read again for up to TRIES seconds: most end in that time."""
+    try:
+        import setup as su
+        got = su.last_run()
+        while got == "in-run" and tries > 0:
+            time.sleep(1)
+            tries -= 1
+            got = su.last_run()
+        return got, (su.last_run_look() if got else None)
+    except Exception:
+        return "unread", None
+
+
+def last_run_lines(d):
+    """What status says of it: nothing for a run that ended well, or where there is none to read."""
+    got, look = d.get("last_run") or (None, None)
+    see = f": {look}"
+    if got == "failed":
+        return ["The restart helper's last run failed:", f"- To see why{see}" if look else "- Its service manager shows why."]
+    if got == "in-run":
+        return ["The restart helper is in a run now:", "- How its last run ended cannot be read while one runs. Ask for "
+                "this list again in a few minutes."]
+    if got == "unread":
+        return ["How the restart helper's last run ended could not be read:", f"- To read it yourself{see}" if look else
+                "- Its service manager shows it."]
+    return []
+
+
+def tries_made(rab, kind, rec):
+    """What was tried, without when it is typed again: for a session the helper will not type into (G4.68)."""
+    said = rab.tries_said(kind, rec)
+    return said if kind == "unread" else said.rsplit("; it is ", 1)[0]
+
+
+NO_PYTHON = ("Pit Stop's hooks run nothing on this computer: neither python3 nor python runs Python here, as the hooks "
+             f"look for it (on Windows both can be the Microsoft Store's app alias, which {pc.ALIAS_EXIT_SAID}). No "
+             "session waits for a break until Python 3.9 or newer is installed from python.org.")
+_HOOK_PY = {}   # PATH -> the answer: asked once per run, again only where PATH differs
+
+
+def hook_python_answers(run=None):
+    """G1.21: True when python3 or python runs Python here, by the hooks' own probe (-I -c pass, nothing read or
+    written). Asked on Windows only, and only where a session shows no hook: there both names can be the Microsoft
+    Store's app alias, and then every hook exits 0 and says nothing."""
+    path = os.environ.get("PATH", "")
+    if run is None and path in _HOOK_PY:
+        return _HOOK_PY[path]
+    import subprocess
+    go = run or subprocess.run
+    ok = False
+    for name in ("python3", "python"):
+        try:
+            if go([name, "-I", "-c", "pass"], stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
+                  stderr=subprocess.DEVNULL, timeout=20).returncode == 0:
+                ok = True
+                break
+        except (OSError, subprocess.SubprocessError):
+            continue
+    if run is None:
+        _HOOK_PY[path] = ok
+    return ok
 
 
 def collect(sessions, newest, now, panes=None, machine=None, machine_behind_s=None, herdr=None, open_=None):
@@ -96,7 +213,11 @@ def collect(sessions, newest, now, panes=None, machine=None, machine_behind_s=No
         info = rab.plugin_info()
     except Exception:
         info = {"root": None, "gen": None, "versions": []}
-    waiting, stuck, behind_new, unloaded, nohook = [], [], [], [], []
+    waiting, stuck, behind_new, unloaded, nohook, by_hand, untrusted, norestart = [], [], [], [], [], [], [], []
+    reasons = {}
+
+    def count(code):
+        reasons[code] = reasons.get(code, 0) + 1
     for s in sorted(sessions, key=lambda x: x.get("name") or ""):
         name, ver, st = s.get("name") or "(no name)", s.get("version"), s.get("status")
         sid = pc.safe_id(s.get("sessionId"))
@@ -104,30 +225,66 @@ def collect(sessions, newest, now, panes=None, machine=None, machine_behind_s=No
         st_age = now - s["statusUpdatedAt"] / 1000 if s.get("statusUpdatedAt") else None
         if st == "waiting" and st_age is not None and st_age >= WAITING_AFTER:
             waiting.append((name, st_age))
-        if newest and ver and pc.vkey(ver) < pc.vkey(newest):
-            since = behind_since(ver)
+        kind, what = (pc.running_build(s.get("pid")) if newest and ver and pc.vkey(ver) < pc.vkey(newest)
+                      else ("native", None))
+        if kind != "native":       # G2.37 (row P104): the helper types nothing into it; only a person moves it
+            tried, rec = rab.restart_tries(sid, s.get("pid"))
+            by_hand.append((name, ver, pc.build_said(kind, what) + (f"; {tries_made(rab, tried, rec)}" if tried != "none" else "")))
+            count("its program is not the native install")
+        elif newest and ver and pc.vkey(ver) < pc.vkey(newest):
+            since, jobs = behind_since(ver), jobs_wait(sid, st, ver, newest, st_age)
+            trust, t_why = pc.folder_trust(s.get("cwd") or "")
+            tried, rec = rab.restart_tries(sid, s.get("pid"))
+            stop = None      # why the helper will not type here whatever else holds (G4.68: said beside the tries made)
             if rab.CFG_STOP:        # G4.46: its lists are not known, never the defaults
-                why = "the restart helper does nothing while restart.json cannot be read (said above)"
+                stop = ("the restart helper does nothing while restart.json cannot be read (said above)", "restart.json unread")
             elif not rab.allowed(name, s.get("cwd") or "", cfg):
-                why = NOT_LISTED
+                stop = NOT_LISTED, "not on the helper's list"
             elif machine and not machine.get("restart_ok"):
-                why = (f"Claude Code's /restart works only with Anthropic's native installer on macOS or Linux, and this "
-                       f"machine uses {machine.get('method') or 'another install'}: end the session and start it again "
-                       f"with claude --resume")
+                stop = ((f"Claude Code's /restart works only with Anthropic's native installer on macOS or Linux, and this "
+                         f"machine uses {machine.get('method') or 'another install'}: end the session and start it again "
+                         f"with claude --resume"), "this machine cannot /restart")
             elif panes and not panes.get(rab.pid_tty(s.get("pid")) or "") and not (herdr or {}).get(s.get("sessionId") or ""):
-                why = "it is not in a tmux pane or a Herdr pane the helper can type into"
+                stop = "it is not in a tmux pane or a Herdr pane the helper can type into", "no pane the helper reaches"
+            in_flight = tried == "held" and rec["answer"] == "pending" and now - max(rec["tries"] + rec["refused"]) < rab.TRY_WAIT
+            if stop and (tried == "none" or in_flight):
+                why, code = stop
+            elif stop:               # a restart was typed and not confirmed: said whatever else holds the session
+                why, code = f"{tries_made(rab, tried, rec)}; {stop[0]}", NO_RESTART
+            elif in_flight:
+                why, code = "the helper is restarting it right now", "a restart is being tried"
+            elif tried != "none":        # G4.64 (said at once, in its own list)
+                why, code = rab.tries_said(tried, rec), NO_RESTART
+            elif trust != "trusted":     # G4.53 (said at once, in its own list, not after a day)
+                why = pc.trust_said(trust, t_why, s.get("cwd")) + (
+                    "; restart that session yourself once and answer the question; after that Pit Stop restarts it"
+                    if trust == "untrusted" and not pc.is_home(s.get("cwd")) else "")
+                code = TRUST_CODES[trust]
+            elif jobs:
+                why, code = jobs, "background jobs: question waits for a turn"
             elif st == "waiting":
-                why = "it is waiting on a question or permission prompt"
+                why, code = "it is waiting on a question or permission prompt", "a question on screen"
             elif st == "shell":
                 ask = pc.read_json(os.path.join(pc.ASKS, sid + ".json"), None)
                 why = "its background jobs never stop, and Claude Code will not restart a session while they run"
-                if isinstance(ask, dict) and ask.get("at"):
-                    why += f" (asked to list and stop them {hours(max(0, now - float(ask['at'])))} ago)"
+                code = "background jobs"
+                typed = rab.age_of(os.path.join(rab.BASE, "state", key + ".asked"), now)
+                asked = ask_seconds(ask, None if typed is None else now - typed)
+                if asked is not None:      # only a question that reached it (G4.50), never one still waiting
+                    why += f" (asked to list and stop them {hours(max(0, now - asked))} ago)"
             elif st == "busy":
-                why = "it is in the middle of a turn right now; the helper looks again every few minutes"
-            else:
-                why = "it is never quiet long enough with a small enough context (it waits for a compaction or an idle hour)"
-            if since is not None and now - since >= STUCK_AFTER:
+                why, code = "it is in the middle of a turn right now; the helper looks again every few minutes", "working"
+            else:     # G8.13: NO_BREAK is true for every skip that comes here, once the helper has judged the session
+                why, code = {"yes": (NO_BREAK, "no break it could use yet"),
+                             "no": (NOT_LOOKED, "the helper has not looked at it yet"),
+                             "unread": (LOOK_UNREAD, "whether the helper looked could not be read")}[
+                    pc.looked(rab.BASE, key, since)]
+            count(code)
+            if code == NO_RESTART:
+                norestart.append((name, ver, why))
+            elif code in TRUST_CODES.values():
+                untrusted.append((name, ver, why))
+            elif since is not None and now - since >= STUCK_AFTER:
                 stuck.append((name, ver, now - since, why))
             else:
                 behind_new.append(name)
@@ -143,23 +300,86 @@ def collect(sessions, newest, now, panes=None, machine=None, machine_behind_s=No
                     nohook.append(name)
     on_newest = sum(1 for s in sessions if newest and s.get("version") and pc.vkey(s["version"]) >= pc.vkey(newest))
     return {"newest": newest, "total": len(sessions), "on_newest": on_newest, "waiting": waiting, "stuck": stuck,
-            "behind_new": behind_new, "unloaded": unloaded, "nohook": nohook, "off_reasons": off_reasons(cfg), "reload_on": bool(cfg.get("reload_plugins")),
+            "behind_new": behind_new, "by_hand": by_hand, "untrusted": untrusted, "norestart": norestart, "unloaded": unloaded, "nohook": nohook, "off_reasons": off_reasons(cfg), "reload_on": bool(cfg.get("reload_plugins")),
             "machine": machine if machine_behind_s is not None and machine_behind_s >= STUCK_AFTER else None,
-            "machine_behind_s": machine_behind_s, "open": open_ or [], "helper_stop": rab.CFG_STOP}
+            "reasons": reasons, "machine_said": machine_said(machine), "machine_two": len((machine or {}).get("running") or []) > 1,
+            "machine_behind_s": machine_behind_s, "open": open_ or [], "helper_stop": rab.CFG_STOP,
+            "no_python": bool(nohook) and sys.platform == "win32" and not hook_python_answers(),
+            "off_allow": [] if rab.CFG_STOP or not (panes or herdr) else off_allow_list(
+                sessions, cfg, lambda s: (panes or {}).get(rab.pid_tty(s.get("pid")) or "")
+                or (herdr or {}).get(s.get("sessionId") or ""), now),
+            "tunes": rab.tunes_unfinished(now), "tunes_still": rab.tunes_stand_still(sessions, now),
+            "trust": [(n, c, max(0, now - t)) for n, c, t in rab.trust_waits()]}
+
+
+def jobs_wait(sid, st, ver, newest, idle_for):
+    """G4.50 (row P95): the reason for an idle session whose question about its background jobs still waits for a turn
+    to end: how long it has been idle, and the one step a person can take. None for any other session: one whose status
+    is "idle" has no background jobs now, so an old question on record is not what keeps it."""
+    if st != "shell" or not os.path.exists(os.path.join(pc.SEEN, sid)):
+        return None
+    a = pc.read_json(os.path.join(pc.ASKS, sid + ".json"), None)
+    if not isinstance(a, dict) or a.get("delivered") or a.get("ver") != ver or a.get("newest") != newest:
+        return None
+    idle = f"it has been idle {hours(idle_for)}" if idle_for is not None and idle_for >= 3600 else "it is idle"
+    return (f"{idle}, and the question about its background jobs waits for its next turn to end: send it any message "
+            f"(Claude Code will not restart a session while they run)")
+
+
+def ask_seconds(ask, typed):
+    """When the question about its background jobs REACHED a session (handed over, or TYPED by the helper), or None."""
+    times = [ask["delivered"]] if isinstance(ask, dict) and isinstance(ask.get("delivered"), (int, float)) \
+        and not isinstance(ask.get("delivered"), bool) else []
+    times += [typed] if typed is not None else []
+    return max(times) if times else None
 
 
 def render(d, now):
     out = [f"# Pit Stop: what needs you ({time.strftime('%a %Y-%m-%d %H:%M %Z', time.localtime(now))})", ""]
-    out.append(f"{d['on_newest']} of {d['total']} sessions are on the newest Claude Code ({d['newest'] or 'not found'}).")
+    out.append(f"{d['on_newest']} of {d['total']} sessions are on the newest Claude Code ({d['newest'] or 'not found'})."
+               + pc.unread_said(d.get("unread", 0)))
+    if d.get("tunes_still") is not None:
+        out.append(f"The fleet tune has not finished one folder for {hours(d['tunes_still'])}.")
+    if d.get("no_python"):   # G1.21: no hook runs at all; it explains every line below
+        out += ["", NO_PYTHON]
+    if d.get("trust"):   # G4.51 (row P101): first, before everything else
+        out += ["", f"{rab_trust_said()[0].upper()}{rab_trust_said()[1:]} (the helper sends no key there; open each "
+                    f"session and answer the question yourself):"]
+        out += [f"- {n}" + (f" ({c})" if c else "") + f": {hours(a)}" for n, c, a in d["trust"]]
+    if d.get("off_allow"):
+        out += ["", "Left out by a list written by hand:"] + [f"- {x}" for x in allow_list_lines(d["off_allow"])]
+    if d.get("tunes"):
+        out += ["", "A tune the helper started did not finish (it left no line and no stamp; it is not started again for "
+                    "a day. Folders are still tuned when a session there starts or ends a turn):"]
+        out += [f"- {f.replace(pc.HOME, '~')}: started {hours(a)} ago" for f, a in d["tunes"]]
     if d.get("helper_stop"):
         out += ["", "The restart helper is stopped:", f"- {d['helper_stop']}"]
+    run_said = last_run_lines(d)      # G4.48
+    if run_said:
+        out += ["", *run_said]
     if d.get("machine"):
         import install_method as im
         out += ["", f"This machine's Claude Code is behind the newest release (for {hours(d['machine_behind_s'])}):"]
         out += [f"- {x}" for x in im.describe(d["machine"], now)]
+    elif d.get("machine_said"):
+        out += ["", "This machine's Claude Code:"]
+        out += [f"- {x}" for x in d["machine_said"]]
     if d["waiting"]:
         out += ["", "Waiting for you (a question or permission prompt on screen):"]
         out += [f"- {n}: {hours(a)}" for n, a in sorted(d["waiting"], key=lambda x: -x[1])]
+    if d.get("by_hand"):
+        out += ["", f"Restart by hand ({pc.WIN_BY_HAND}):" if sys.platform == "win32" else
+                    "Restart by hand once onto the native install (the helper types nothing into these: /restart is "
+                    "a command only in Anthropic's native build, and these do not run it, or it could not be shown that "
+                    "they do):"]
+        out += [f"- {n} (on {v}): {why}" for n, v, why in d["by_hand"]]
+    if d.get("norestart"):
+        out += ["", f"Asked to restart and did not ({_rab().NO_RESTART_STEP}):"]
+        out += [f"- {n} (on {v}): {why}" for n, v, why in d["norestart"]]
+    if d.get("untrusted"):
+        out += ["", "Not restarted, because Claude Code could ask whether the folder is trusted and the session would wait at "
+                    "that question (the helper types no restart into these and never answers it or marks a folder trusted):"]
+        out += [f"- {n} (on {v}): {why}" for n, v, why in d["untrusted"]]
     if d["stuck"]:
         out += ["", "Cannot be updated by Pit Stop (behind for a day or more):"]
         out += [f"- {n} (on {v}, {hours(a)}): {why}" for n, v, a, why in sorted(d["stuck"], key=lambda x: -x[2])
@@ -173,7 +393,7 @@ def render(d, now):
     if d["behind_new"]:
         out += ["", f"Behind for less than a day, nothing to do yet: {len(d['behind_new'])} "
                     f"({', '.join(d['behind_new'][:6])}{', ...' if len(d['behind_new']) > 6 else ''})."]
-    if d["unloaded"]:
+    if d["unloaded"] and not d.get("no_python"):   # G1.21: no hook runs at all; a reload brings none back
         none = [n for n in d["unloaded"] if n in d.get("nohook", [])]
         old = [n for n in d["unloaded"] if n not in none]
         parts = []
@@ -189,22 +409,38 @@ def render(d, now):
     if d.get("open"):
         out += ["", "Can be written by another account, by the permission bits (access lists are not read; until it is closed, "
                     "this is said here each time):"] + d["open"]
-    if not (d["waiting"] or d["stuck"] or d.get("machine") or d.get("open") or d.get("helper_stop")):
-        out += ["", "Nothing needs you."]
+    if not (d["waiting"] or d["stuck"] or d.get("machine") or d.get("open") or d.get("helper_stop") or d.get("by_hand")
+            or d.get("no_python")
+            or d.get("trust") or d.get("untrusted") or d.get("norestart") or d.get("machine_two") or d.get("tunes")
+            or d.get("off_allow") or (d.get("last_run") or (None,))[0] == "failed"):
+        out += ["", "Nothing else here needs you." if run_said else "Nothing needs you."]
     return "\n".join(out) + "\n"
 
 
 def headline(d):
     """One line for notify_command, or '' when nothing needs a person."""
     parts = []
+    if d.get("no_python"):   # G1.21: before the rest, which it explains
+        parts.append("Pit Stop's hooks run nothing here: no python3 or python runs Python")
+    if d.get("trust"):   # G4.51: leads
+        parts.append(f"{len(d['trust'])} session(s) {rab_trust_said()} ({d['trust'][0][0]})")
+    if d.get("off_allow"):
+        parts.append(f"{len(d['off_allow'])} session(s) not on restart.json's allow_names")
     if d.get("machine"):
         m = d["machine"]
         held = m.get("pin") and m["pin"][0] and m["pin"][1] and im_ver(m["pin"][1])
         parts.append(f"this machine's Claude Code is {m.get('installed')}, newest {m.get('released')}"
-                     + (f" (held by {m['method']})" if held else "") + (f"; to move it: {m['update']}" if m.get("update") else ""))
+                     + (f" (held by {m['method']})" if held else "") + (f"; to move it: {im_mover(m)}" if m.get("update") else ""))
     if d["waiting"]:
         n, a = max(d["waiting"], key=lambda x: x[1])
         parts.append(f"{len(d['waiting'])} session(s) waiting for you ({n}, {hours(a)})")
+    if d.get("by_hand"):
+        parts.append(f"{len(d['by_hand'])} to restart by hand " + (f"({pc.WIN_BY_HAND})" if sys.platform == "win32"
+                                                                 else "once onto the native install"))
+    if d.get("norestart"):
+        parts.append(f"{len(d['norestart'])} did not restart when asked")
+    if d.get("untrusted"):
+        parts.append(f"{len(d['untrusted'])} not restarted: the folder-trust question could come up")
     stuck = [x for x in d["stuck"] if x[3] != NOT_LISTED]
     if stuck:
         parts.append(f"{len(stuck)} cannot be updated")
@@ -212,7 +448,44 @@ def headline(d):
         parts.append(f"{len(d['open'])} thing(s) another account can write")
     if d.get("helper_stop"):
         parts.append("the restart helper is stopped: restart.json could not be read")
+    if (d.get("last_run") or (None,))[0] == "failed":
+        parts.append("the restart helper's last run failed")
     return ("pit-stop: " + "; ".join(parts) + f"; see {OUT}") if parts else ""
+
+
+def machine_said(m):
+    """G6.19, G6.21: what to say about which Claude Code sessions run: two installs running, another one here, or not
+    told; and whether a failed update attempt on record is stale or real."""
+    import install_method as im
+    if not m:
+        return []
+    return (im.describe(m)[:1] if m.get("told") is False else []) + im.disagreement(m) + im.mark_lines(m)
+
+
+STATUS = os.path.join(pc.STATE_DIR, "status.json")
+
+
+def plugin_version():
+    """The version of the Pit Stop whose code this is, or None."""
+    d = pc.read_json(os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), ".claude-plugin",
+                                  "plugin.json"), {})
+    v = d.get("version") if isinstance(d, dict) else None
+    return v if isinstance(v, str) else None
+
+
+def write_status(sessions, newest, now, panes=None, herdr=None, stopped=None):
+    """G8.11 (row P100): one small file per machine, written by each live run of the helper: Pit Stop's version, the
+    run's time, how many sessions there are, how many on the newest Claude Code, and the behind ones counted by reason
+    (fixed words). No session's name or folder, no path, no host name. STOPPED: why this run did nothing, in fixed
+    words. A machine whose file is missing or old is itself the finding. Readable by the account only."""
+    d = collect(sessions, newest, now, panes, None, None, herdr=herdr) if sessions and not stopped else None
+    out = {"pit_stop": plugin_version(), "at": int(now), "at_utc": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(now)),
+           "newest_claude_code": newest, "stopped": stopped, "sessions": d["total"] if d else 0 if not stopped else None,
+           "on_newest": d["on_newest"] if d else 0 if not stopped else None,
+           "behind": sum(d["reasons"].values()) if d else 0 if not stopped else None,
+           "behind_by_reason": dict(sorted(d["reasons"].items())) if d else {}}
+    pc.write_json_atomic(STATUS, out, 0o600)
+    return out
 
 
 def machine_now(now, write):
@@ -223,6 +496,11 @@ def machine_now(now, write):
         return m, im.behind_for(m, now, write=write)
     except Exception:
         return None, None
+
+
+def im_mover(m):
+    import install_method as im
+    return im.mover(m)
 
 
 def im_ver(v):
@@ -244,6 +522,10 @@ def refresh(sessions, newest, now, force=False, panes=None, herdr=None):
     rab = _rab()
     m, mb = machine_now(now, write=rab.LIVE)
     d = collect(sessions, newest, now, panes, m, mb, herdr=herdr, open_=open_now())
+    d["unread"] = pc.UNREAD_PIDS   # W2
+    d["last_run"] = last_run_now(0 if rab.LIVE else 5)
+    if rab.LIVE and d["last_run"][0] == "in-run":
+        d["last_run"] = (None, None)      # the run in flight is this one: the list it writes is of now
     os.makedirs(os.path.dirname(OUT), exist_ok=True)
     tmp = OUT + ".tmp-pitstop"
     with open(tmp, "w") as f:
@@ -252,7 +534,9 @@ def refresh(sessions, newest, now, force=False, panes=None, herdr=None):
     if not rab.LIVE:
         return d
     names = sorted({n for n, _ in d["waiting"]} | {n for n, _, _, why in d["stuck"] if why != NOT_LISTED}
-                   | ({MACHINE_NAME} if d.get("machine") else set()) | ({OPEN_NAME} if d.get("open") else set()))
+                   | {n for n, _, _ in d.get("trust") or []} | {n for n, _, _ in d.get("untrusted") or []} | ({ALLOW_NAME} if d.get("off_allow") else set())
+                   | ({MACHINE_NAME} if d.get("machine") else set()) | ({OPEN_NAME} if d.get("open") else set())
+                   | ({RUN_NAME} if d["last_run"][0] == "failed" else set()))
     lastf = os.path.join(rab.BASE, "state", "needs-you.last")
     try:
         with open(lastf) as f:
@@ -305,6 +589,8 @@ def main():
     else:
         m, mb = machine_now(now, write=False)
         d = collect(sessions, newest, now, panes, m, mb, herdr=herdr, open_=open_now())
+        d["unread"] = pc.UNREAD_PIDS   # W2
+        d["last_run"] = last_run_now()
     sys.stdout.write(render(d, now))
     return 0
 

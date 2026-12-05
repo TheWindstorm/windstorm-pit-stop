@@ -9,10 +9,12 @@ point and the window in force (a lane's own profile first, then its folder's),
 memory index lines (200 = load limit), date of the last tune, folder.
 Changes nothing.
 """
+import sys
+if sys.version_info < (3, 9):   # row P66: the floor, read before anything else; the file parses on 3.6
+    sys.exit("Pit Stop: this Python is %d.%d.%d, and Pit Stop needs 3.9 or newer; it did nothing." % sys.version_info[:3])
 import argparse
 import json
 import os
-import sys
 sys.dont_write_bytecode = True   # rule 23: no __pycache__ beside the plugin's code (G12.9)
 os.umask(os.umask(0) | 0o022)   # rule 28: nothing we make has group or other write (G12.12)
 
@@ -22,7 +24,10 @@ import pitstop_common as pc  # noqa: E402
 
 def memory_lines(folder):
     p = pc.memory_index(folder)
-    return open(p).read().count("\n") if os.path.exists(p) else 0
+    if not os.path.exists(p):
+        return 0
+    with open(p, "rb") as f:   # newline bytes: any MEMORY.md counts, in any code page (G12.69)
+        return f.read().count(b"\n")
 
 
 def main():
@@ -37,7 +42,8 @@ def main():
     else:
         sessions, _ = pc.live_sessions()
         if not sessions:
-            print("No running sessions found; use --project DIR.")
+            print(("No running sessions found; use --project DIR." if not pc.UNREAD_PIDS else
+                   f"No session could be read as running.{pc.unread_said(pc.UNREAD_PIDS)} Use --project DIR."))
             return 1
     for s in sorted(sessions, key=lambda x: (x.get("name") or "", x.get("cwd") or "")):
         folder = s.get("cwd") or ""
