@@ -481,6 +481,8 @@ Pit Stop tells which way Claude Code was installed on a machine, which version a
 
 **G6.32 On Windows --claude-updates with --fleet names the real cause.** `scripts/setup.py` on Windows, given --fleet with --claude-updates, says that fleet mode, and with it Pit Stop's updates of Claude Code, is not on Windows yet, so nothing was switched on; it never says --fleet is missing when it was given. Row P145. Proof: `test_G6_32_on_windows_claude_updates_with_fleet_names_the_real_cause`.
 
+**G6.33 On Windows the native install is named as native (open).** The install reading in `scripts/install_method.py` names a native install of Claude Code on Windows, where the native installer keeps each version as a file and `~\.local\bin\claude.exe` is a copy of it, not a link, as Anthropic's native installer, with its version. Row P147. Proof: `test_G6_33_on_windows_the_native_install_is_named_as_native`.
+
 ### G7 Pit Stop keeps itself current
 
 Pit Stop switches on Claude Code's own updates for the marketplace it came from, brings plugins up to date with Claude Code's plugin commands before the helper restarts anyone, and tells a session once per version that a newer Claude Code is installed.
