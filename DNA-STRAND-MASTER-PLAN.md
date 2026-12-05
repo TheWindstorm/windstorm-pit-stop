@@ -127,8 +127,6 @@ An automatic compaction is held by a PreCompact hook until the session reaches a
 
 **G1.22 Where no Python answers, the first hook says so once (open).** On a machine where no Python answers a hook (on Windows, the Microsoft Store's app alias alone), the first hook prints one line, written by the shell alone, with the one step that makes Pit Stop work there, and never again; every other hook still exits 0 and makes nothing. Row P153. Proof: `test_G1_22_where_no_python_answers_the_first_hook_says_so_once`.
 
-**G1.23 Status asks the hooks' Python question as a hook does (open).** On Windows, status runs the hooks' own probe in the shell Claude Code uses for hooks, with that shell's PATH, and says Python answers only when that probe answers; a Python beside the one running status does not count. Row P162. Proof: `test_G1_23_on_windows_status_asks_the_hooks_python_question_as_a_hook_does`.
-
 ### G2 Refresh point tuned per folder
 `/pit-stop optimize` and a daily background tune read a folder's own session history and set its idle point, window and hook ceiling, moving one step at a time and checking each move before the next.
 

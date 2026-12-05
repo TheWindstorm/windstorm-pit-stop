@@ -2204,7 +2204,8 @@
    "test": "test_G19_17_the_windows_job_is_green_only_when_every_named_test_passed",
    "proven": "",
    "moved_why": "",
-   "moved_by_person": ""
+   "moved_by_person": "",
+   "filed": "By the maintainer's word, 2026-12-05: waits for a real report. A stricter form of a check that holds: no Windows run has shown a named test skipped."
   },
   {
    "id": "P164",
