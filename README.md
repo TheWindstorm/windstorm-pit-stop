@@ -145,7 +145,7 @@ claude plugin marketplace add TheWindstorm/windstorm-pit-stop
 claude plugin install windstorm-pit-stop@thewindstorm
 ```
 
-Requirements: Claude Code, plus Python 3.9+ (standard library only) as `python3`, or as `python` where `python3` is not a real interpreter (Windows, where `python3` can be the Microsoft Store's app alias, which prints "Python was not found" and exits 9009 even with Python installed: the hooks then run `python`, and so do the commands you type there, or `py -3` where the Python launcher is). The hook commands need a POSIX shell, which Claude Code uses on macOS, Linux and Windows with Git Bash. Fleet mode needs tmux on Linux or macOS, and Claude Code's `/restart`, which needs the native macOS or Linux install (not WSL or Windows) and a paid Claude plan.
+Requirements: Claude Code, plus Python 3.9+ (standard library only) as `python3`, or as `python` where `python3` is not a real interpreter (Windows, where `python3` can be the Microsoft Store's app alias, which prints "Python was not found" even with Python installed, and exits 9009 where it is typed in PowerShell or cmd; seen to exit 49 in Git Bash, the shell the hooks run in: the hooks then run `python`, and so do the commands you type there, or `py -3` where the Python launcher is). The hook commands need a POSIX shell, which Claude Code uses on macOS, Linux and Windows with Git Bash. Fleet mode needs tmux on Linux or macOS, and Claude Code's `/restart`, which needs the native macOS or Linux install (not WSL or Windows) and a paid Claude plan.
 
 ## Two points, not one
 
