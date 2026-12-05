@@ -9401,6 +9401,28 @@ def _to_a_reader_that_stopped(argv, payload, env, between=None):
     return (p.returncode, p.stderr.decode("utf-8", "replace")), (o.returncode, o.stdout.decode("utf-8", "replace"))
 
 
+def test_G3_14_the_four_copies_of_the_closed_reader_guard_are_one():
+    """The guard lives in four files that start before anything shared can load (pitstop_common, the launcher, the
+    PreCompact hook, release_check). Each holds exactly one copy of the class and of the loop that puts it on stdout
+    and stderr, the same by their syntax trees: a later fix cannot reach only one of them. Every other program and
+    hook gets the guard by importing pitstop_common."""
+    import ast
+    holders = ["scripts/pitstop_common.py", "scripts/launcher.py", "hooks/precompact_wait_for_break.py",
+               "scripts/release_check.py"]
+    seen = {}
+    for rel in holders:
+        tree = ast.parse(open(os.path.join(ROOT, rel), encoding="utf-8").read())
+        cls = [n for n in tree.body if isinstance(n, ast.ClassDef) and n.name == "_ToAReaderThatMayStop"]
+        put = [n for n in tree.body if isinstance(n, ast.For) and "_ToAReaderThatMayStop" in ast.dump(n)]
+        assert len(cls) == 1 and len(put) == 1, (rel, len(cls), len(put))
+        seen[rel] = ast.dump(cls[0]) + ast.dump(put[0])
+    assert len(set(seen.values())) == 1, [r for r in holders if seen[r] != seen[holders[0]]]
+    for rel in glob.glob(os.path.join(ROOT, "scripts", "*.py")) + glob.glob(os.path.join(ROOT, "hooks", "*.py")):
+        text = open(rel, encoding="utf-8").read()
+        if "__main__" in text and os.path.relpath(rel, ROOT).replace(os.sep, "/") not in holders:
+            assert re.search(r"^import pitstop_common|^\s+import pitstop_common|^import pitstop_common as", text, re.M), rel
+
+
 def test_G3_14_a_line_into_a_reader_that_stopped_ends_with_its_own_code(tmp_path):
     """Seen 2026-12-05: piped into `| head -c 0`, every program line and the after-compaction note ended with exit
     120 and Python's "Exception ignored ... BrokenPipeError" on stderr, where a refusal promises 2 and a hook 0
