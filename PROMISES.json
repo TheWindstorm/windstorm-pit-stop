@@ -1712,6 +1712,20 @@
    "proven": "",
    "moved_why": "",
    "moved_by_person": ""
+  },
+  {
+   "id": "P145",
+   "codon": "G6.32",
+   "issue": 221,
+   "owner": "maintainer",
+   "first_ship_in": "0.6.5",
+   "ship_in": "0.6.4",
+   "seen": "2026-12-05 on a Windows 11 test account (0.6.4's head before this fix): setup --fleet --claude-updates auto --apply printed \"--claude-updates needs --fleet (the fleet helper runs the update): nothing switched on\" to a person who gave --fleet. Read in the code first on 2026-12-04.",
+   "promise": "On Windows, setup given --fleet with --claude-updates says in one sentence the real cause: fleet mode, and with it Pit Stop's updates of Claude Code, is not on Windows yet, so nothing was switched on. It never says --fleet is missing when the person gave it.",
+   "test": "test_G6_32_on_windows_claude_updates_with_fleet_names_the_real_cause",
+   "proven": "",
+   "moved_why": "Moved earlier, into 0.6.4, on the maintainer's ruling of 2026-12-04: its fix is one sentence and its test, in 0.6.4's head.",
+   "moved_by_person": "maintainer"
   }
  ],
  "declined": []
