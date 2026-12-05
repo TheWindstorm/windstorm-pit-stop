@@ -9638,3 +9638,18 @@ def test_G12_69_a_file_that_is_not_utf8_gets_its_third_answer(tmp_path, monkeypa
     bad = tmp_path / "bad.json"
     bad.write_bytes(b"{not json")
     assert pc.read_json(str(js), "DEFAULT") == "DEFAULT" == pc.read_json(str(bad), "DEFAULT")   # as bad JSON: no traceback
+
+
+def test_G1_19_the_store_aliass_exit_is_said_the_same_everywhere():
+    """Seen on a Windows 11 test account: the Microsoft Store's python3 alias exits 9009 where it is typed in PowerShell
+    or cmd, and 49 in Git Bash, the shell the hooks run in. Those words live in one place (pc.ALIAS_EXIT_SAID); the
+    needs-you line uses it, and the README and the skill say it word for word. None says the alias always exits 9009."""
+    import needs_you as ny
+    import pitstop_common as pc
+    said = pc.ALIAS_EXIT_SAID
+    assert "9009" in said and "49 in Git Bash" in said and said in ny.NO_PYTHON
+    for f in ("README.md", os.path.join("skills", "pit-stop", "SKILL.md")):
+        text = open(os.path.join(ROOT, f), encoding="utf-8").read()
+        assert text.count(said) == 1, f
+        assert "exits 9009 without" not in text and "which exits 9009)" not in text, f
+    assert "which exits 9009)" not in ny.NO_PYTHON
