@@ -45,7 +45,6 @@ jobs:
       - run: python -m pytest -v -o console_output_style=classic tests/
         env:
           COLUMNS: "4096"
-          PYTHONUTF8: "1"
   release-check:
     # G7.10: only on the release pull request (head branch release-*), and by hand before a tag; not on every push.
     if: github.event_name == 'pull_request' && startsWith(github.head_ref, 'release-')
