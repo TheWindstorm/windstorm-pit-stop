@@ -9655,3 +9655,19 @@ def test_G1_19_the_store_aliass_exit_is_said_the_same_everywhere():
         assert text.count(said) == 1, f
         assert "exits 9009 without" not in text and "which exits 9009)" not in text, f
     assert "which exits 9009)" not in ny.NO_PYTHON
+
+
+def test_G12_69_the_memory_line_count_reads_bytes(tmp_path, monkeypatch):
+    """The checkup and the report count MEMORY.md's lines. Read as text in Windows' code page, a curly quote (UTF-8
+    E2 80 9D) has a byte cp1252 cannot decode, and the checkup caught only OSError: a Python traceback. They count
+    newline bytes instead, so any MEMORY.md counts, on every system. Planted: bytes that are no text at all (0x97, 0x9d)."""
+    import checkup
+    import report
+    import optimize as op
+    import pitstop_common as pc
+    mi = tmp_path / "MEMORY.md"
+    mi.write_bytes(b"# Top\n- [A](a.md) \xe2\x80\x9d \x97\n- [B](b.md) \x9d\n")
+    monkeypatch.setattr(pc, "memory_index", lambda folder: str(mi))
+    assert report.memory_lines(str(tmp_path)) == 3
+    monkeypatch.setattr(op, "analyze", lambda folder, days: {"compactions": 0})
+    assert checkup.folder_stats(str(tmp_path), 0, 14)["memory_lines"] == 3

@@ -91,7 +91,9 @@ def folder_stats(folder, since, days, budget=None):
            "memory_lines": 0}
     try:
         p = pc.memory_index(folder)
-        out["memory_lines"] = open(p).read().count("\n") if os.path.exists(p) else 0
+        if os.path.exists(p):
+            with open(p, "rb") as f:   # newline bytes: any MEMORY.md counts, in any code page (G12.69)
+                out["memory_lines"] = f.read().count(b"\n")
     except OSError:
         pass
     if m["compactions"] >= 2:
