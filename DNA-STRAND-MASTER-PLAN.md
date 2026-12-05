@@ -235,7 +235,7 @@ One shared module, `scripts/pitstop_common.py`, plus the hook generation file, r
 
 **G3.13 On Windows a process is read, never signalled.** On Windows no path of `scripts/pitstop_common.py` calls `os.kill` or any signal call: whether a process runs is read with `OpenProcess` and `GetExitCodeProcess`, with three answers (runs, gone, could not be read), and one that could not be read is never counted as running or as not running. Row P126. Proof: `test_G3_13_on_windows_liveness_never_calls_os_kill`.
 
-**G3.14 A line into a reader that stopped ends with its own code.** Every program and hook wraps stdout and stderr so a write or flush that finds its reader gone (BrokenPipeError; OSError EINVAL on Windows) points that stream at the null device and the run goes on: the same exit code as with the reader there, no traceback, at most one line on stderr. Row P155. Proof: `test_G3_14_a_line_into_a_reader_that_stopped_ends_with_its_own_code`.
+**G3.14 A line into a reader that stopped ends with its own code.** Every program and hook wraps stdout and stderr so a write or flush that finds its reader gone (BrokenPipeError; OSError EINVAL on Windows) points that stream at the null device, and a stream closed before the run starts on the null device; the run goes on: the same exit code as with the reader there, no traceback, at most one line on stderr. Row P155. Proof: `test_G3_14_a_line_into_a_reader_that_stopped_ends_with_its_own_code`.
 
 ### G4 Restart helper at a break
 

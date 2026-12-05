@@ -9401,6 +9401,32 @@ def _to_a_reader_that_stopped(argv, payload, env, between=None):
     return (p.returncode, p.stderr.decode("utf-8", "replace")), (o.returncode, o.stdout.decode("utf-8", "replace"))
 
 
+def _with_streams_closed_before_the_run(argv, payload, env, both, real=os.name == "posix"):
+    """(exit code, stderr) of ARGV started with its stdout closed before the run (`>&-`), or with stdout and stderr
+    closed (`>&- 2>&-`; stderr is then not read). Python then starts with sys.stdout (and sys.stderr) None. Where a
+    closed descriptor can be made (POSIX) the child starts with fd 1 (and 2) really closed; on Windows, where this test
+    cannot start a child with a closed handle, a stand-in sets them None before the program runs, as Python would."""
+    if real:
+        def close():
+            os.close(1)
+            if both:
+                os.close(2)
+        p = subprocess.run(argv, input=payload.encode("utf-8"), stderr=None if both else subprocess.PIPE, env=env,
+                           timeout=120, preexec_fn=close)
+        return p.returncode, (p.stderr or b"").decode("utf-8", "replace")
+    none = "import sys; sys.stdout = sys.__stdout__ = None; " + ("sys.stderr = sys.__stderr__ = None; " if both else "")
+    if "-c" in argv:                                     # a program given as code: the stand-in goes first in it
+        c = argv.index("-c")
+        argv = argv[:c + 1] + [none + argv[c + 1]] + argv[c + 2:]
+    else:
+        i = next(n for n, x in enumerate(argv) if x.endswith(".py"))
+        argv = argv[:i] + ["-c", none + "import runpy; sys.argv = sys.argv[1:]; runpy.run_path(sys.argv[0], "
+                                        "run_name='__main__')"] + argv[i:]
+    p = subprocess.run(argv, input=payload.encode("utf-8"), stdout=subprocess.DEVNULL,
+                       stderr=subprocess.DEVNULL if both else subprocess.PIPE, env=env, timeout=120)
+    return p.returncode, (p.stderr or b"").decode("utf-8", "replace")
+
+
 def test_G3_14_a_full_disk_is_not_a_stopped_reader():
     """The guard takes only a reader that stopped: BrokenPipeError, or errno EPIPE or EINVAL. Any other OSError is
     raised as before: stdout sent to a file on a full disk (ENOSPC) must not go silent and still end 0. The four
@@ -9499,6 +9525,14 @@ def test_G3_14_a_line_into_a_reader_that_stopped_ends_with_its_own_code(tmp_path
         assert closed_code == open_code and (promised is None or closed_code == promised), (kind, closed_code, open_code, err)
         assert "Traceback" not in err and "BrokenPipe" not in err and "Errno" not in err, (kind, err)
         assert len(err.strip().splitlines()) <= (1 if kind == "the floor" else 0), (kind, err)
+        for both in (False, True):                       # a stream closed before the run is a reader already gone
+            if again:
+                again()
+            code, err = _with_streams_closed_before_the_run(argv, payload, env, both)
+            assert code == open_code, (kind, "stdout and stderr closed" if both else "stdout closed", code, open_code, err)
+            if not both:
+                assert "Traceback" not in err and "Error" not in err, (kind, err)
+                assert len(err.strip().splitlines()) <= (1 if kind == "the floor" else 0), (kind, err)
 
 
 def test_G6_30_newest_installed_is_what_a_new_session_starts(monkeypatch):

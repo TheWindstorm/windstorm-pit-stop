@@ -58,7 +58,12 @@ class _ToAReaderThatMayStop:
 
 
 for _name in ("stdout", "stderr"):
-    if getattr(sys, _name, None) is not None and not hasattr(getattr(sys, _name), "_stream"):
+    if getattr(sys, _name, None) is None:                  # closed before the run: a reader already gone
+        try:
+            setattr(sys, _name, open(os.devnull, "w", encoding="utf-8"))
+        except OSError:
+            continue
+    if not hasattr(getattr(sys, _name), "_stream"):
         setattr(sys, _name, _ToAReaderThatMayStop(getattr(sys, _name)))
 import json
 import os
