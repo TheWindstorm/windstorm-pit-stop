@@ -485,6 +485,10 @@ Pit Stop tells which way Claude Code was installed on a machine, which version a
 
 **G6.33 On Windows the native install is named as native (open).** The install reading in `scripts/install_method.py` names a native install of Claude Code on Windows, where the native installer keeps each version as a file and `~\.local\bin\claude.exe` is a copy of it, not a link, as Anthropic's native installer, with its version. Row P147. Proof: `test_G6_33_on_windows_the_native_install_is_named_as_native`.
 
+**G6.34 The helper's mise update keeps the version sessions run (open).** Where `install_method.update_plan` gives `mise upgrade claude`, it passes `--no-prune`, so no later mise command removes the version a session the helper did not restart still runs; a fake mise records the flags it was given. Row P158. Proof: `test_G6_34_the_helpers_mise_update_keeps_the_version_sessions_run`.
+
+**G6.35 A read runs no tool that writes (open).** Status, the checkup, the needs-you list and the report run no mise subcommand; a fake mise first on PATH, the shim and the program alike, records every call and fails on each, and each read still gives its own answer with the version said not known. Row P159. Proof: `test_G6_35_a_read_runs_no_tool_that_writes`.
+
 ### G7 Pit Stop keeps itself current
 
 Pit Stop switches on Claude Code's own updates for the marketplace it came from, brings plugins up to date with Claude Code's plugin commands before the helper restarts anyone, and tells a session once per version that a newer Claude Code is installed.
@@ -555,6 +559,8 @@ Pit Stop keeps a short list, `~/.claude/pit-stop/needs-you.md`, of what only a p
 
 **G8.16 Status never shows a Python error as the person's line.** `scripts/needs_you.py` says on Windows that the write-access check is not checked there (it reads Unix permission bits); elsewhere a failed check is named by its kind, with a line to report it, never by Python's own text. Row P140. Proof: `test_G8_16_status_never_shows_a_python_error_as_the_persons_line`.
 
+**G8.17 On Windows each session to restart by hand has its own two lines (open).** `scripts/needs_you.py` on Windows gives each session it lists to restart by hand the PowerShell lines `Set-Location '<folder>'` and `claude --resume <session id>`, from that session's own record, the folder's single quotes doubled; never `--continue`, which takes the folder's newest conversation. Row P157. Proof: `test_G8_17_on_windows_each_session_to_restart_by_hand_has_its_own_two_lines`.
+
 ### G9 Checkup
 
 `/pit-stop checkup` reports every session on the computer (waiting, behind, without hooks), where each project's automatic compactions landed, a modelled saving only where it can be judged, and a before-and-after a week after the first run.
@@ -588,6 +594,8 @@ Pit Stop keeps a short list, `~/.claude/pit-stop/needs-you.md`, of what only a p
 **G9.14 A wait of two hours is counted, a shorter one is not (open).** `session_rows()` counts a `waiting` session as waiting on the person from two hours on: 2 h is counted and 1 h 59 m is not. Needs: G9.2. Proof: `test_G9_14_a_wait_counts_from_two_hours`.
 
 **G9.15 The older-install line runs as printed, whatever the folder is named (open).** The `cd <folder> && <command>` line `/pit-stop checkup` prints on Linux and macOS for an older install that wins gives the folder's path as one shell word (shlex.quote); seen 2026-12-06: unquoted since 0.6.2, a folder named with & ran part of its name when the line was pasted. On Windows the folder is said in words. Row P164 (RUNS, due 0.6.4). Proof: `test_G9_15_the_older_install_line_runs_as_printed_whatever_the_folder_is_named`.
+
+**G9.16 The report carries what a person can paste (open).** `scripts/report.py` prints, with the home shown as `~` and no key or private name: the system and shell, the claude program's real path and install method, each session's running version against the newest installed, whether Pit Stop is enabled, its helpers alive and those whose parent is gone, free memory and disk, and Pit Stop's last errors: what an issue needs, with no ssh. Proof: `test_G9_15_the_report_carries_what_a_person_can_paste`.
 
 ### G10 Reading check
 
@@ -872,6 +880,8 @@ A codon or a PROMISES row counts as proven only by a test the runner collected a
 **G19.14 The repository refuses a merge into main while a required check fails (open).** GitHub itself refuses to merge a pull request into main while a required check fails or has not run; the maintainer's way back, a pull request that puts a catalog pin back (red by design), is merged by the maintainer's hand and is said in the same words. Proof: `test_G19_14_main_refuses_a_merge_while_a_required_check_fails`.
 
 **G19.15 A row with a stand-in is proven before its tag (open).** Every row in `PROMISES.json` says in `stand_in` what its test stands in for when its verdict leans on how Claude Code, tmux, the service manager, git or GitHub answers, or `none`. `tests/test_promises.py` refuses a version while a row due in it has a stand-in and an empty `proven` line, so such a row is seen on a real machine before its version is tagged. Row P146. Proof: `test_G19_15_a_row_with_a_stand_in_is_proven_before_its_tag`.
+
+**G19.16 The gate stops at its own limit (open).** On every system where the suite's gate runs, its own time limit stops the run and every child the run started there (on Windows a Job Object), and the gate names the test that was running. Row P160. Proof: `test_G19_16_the_gate_stops_at_its_own_limit`.
 
 ## Part 5. Milestones
 
