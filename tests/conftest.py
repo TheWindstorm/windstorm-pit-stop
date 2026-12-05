@@ -20,7 +20,9 @@ except (ImportError, KeyError):
     REAL_HOME = os.path.realpath(os.path.expanduser("~"))
 os.environ.setdefault("PYTHONUSERBASE", site.getuserbase())   # the runner's own pytest stays importable in a child
 _UID = os.getuid() if hasattr(os, "getuid") else "windows"   # Windows has no uid and no tmux: the name is only a path
-REAL_TMUX = sorted({os.path.join(d, f"tmux-{_UID}") for d in ("/tmp", os.environ.get("TMUX_TMPDIR") or "/tmp")})
+# Real paths throughout: on macOS /tmp and /var are links into /private, and every path the guard checks is real.
+REAL_TMUX = sorted({os.path.realpath(os.path.join(d, f"tmux-{_UID}"))
+                    for d in ("/tmp", os.environ.get("TMUX_TMPDIR") or "/tmp")})
 
 
 def _run_root():
@@ -129,7 +131,7 @@ def _audit(event, args):
         if not tdir or any(os.path.join(os.path.realpath(tdir), f"tmux-{_UID}") == r for r in REAL_TMUX):
             _seen["hits"].append(f"a child that would look in the real tmux folder (TMUX_TMPDIR "
                                  f"{'not set' if not tdir else tdir}): {' '.join(argv)[:100]}")
-        temp = [os.path.realpath(tempfile.gettempdir()), "/tmp", _SESSION_TMP]
+        temp = [os.path.realpath(x) for x in (tempfile.gettempdir(), "/tmp", _SESSION_TMP)]
         if argv and os.path.basename(argv[0]) in _SYSTEM:
             found = shutil.which(argv[0], path=env.get("PATH"))
             if found and not _under(found, temp):

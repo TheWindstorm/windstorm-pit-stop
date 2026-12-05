@@ -7,6 +7,9 @@ import shutil
 import signal
 import subprocess
 import sys
+import tempfile
+
+import pytest
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(HERE)
@@ -108,11 +111,11 @@ def _world(tmp_path, tests_text, proofs, rows=()):
     return root
 
 
-def _pytest(root, *args, seconds=120, ci=False):
+def _pytest(root, *args, seconds=120, ci=False, env_extra=None):
     """Run pytest on a planted world, in its own process group, stopped by its own group id at the limit.
     The planted run is in CI only when asked (`ci`), whatever this run is."""
     env = {k: v for k, v in os.environ.items() if k != "CI"}
-    env.update(COLUMNS="4096", **({"CI": "true"} if ci else {}))
+    env.update(COLUMNS="4096", **({"CI": "true"} if ci else {}), **(env_extra or {}))
     p = subprocess.Popen([sys.executable, "-m", "pytest", "-p", "no:cacheprovider", "-o", "console_output_style=classic",
                           *args, str(root / "tests")], cwd=str(root), stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
                          stderr=subprocess.STDOUT, start_new_session=True, env=env)
@@ -267,14 +270,9 @@ def test_stays_in_its_own_home(tmp_path):
 '''
 
 
-def test_G19_5_the_suite_never_uses_the_home_of_the_account_running_it(tmp_path):
-    """Rule 17: conftest gives the run its own home, Claude Code folder and tmux folder, puts failing stubs for
-    tmux, claude, crontab, systemctl, loginctl and launchctl first on PATH, and its guard fails a test that
-    reaches the real home (its .claude, its .local, a rename into it), starts a child with no HOME or one whose PATH
-    reaches this machine's own programs, or runs this machine's own systemctl or launchctl, and leaves out Python's own libraries and the checkout. Control: the same planted tests with the guard taken out all pass."""
-    root = _world(tmp_path, GUARDED, {"1": "good"})
-    code, out = _pytest(root, "-v")
-    print(re.sub(r"[=_]{20,}", "==", out)[:8000])     # shown whole under "Captured stdout" when this test fails
+def _guard_caught_what_it_should(out):
+    """The planted GUARDED file's verdict: each reach of the real home or this machine's programs fails, and the
+    run's own stubs, Python's libraries and the checkout do not."""
     verdict = {n: ("PASSED" if f"::{n} PASSED" in out else "FAILED" if f"::{n} " in out and "PASSED" not in
                    [ln for ln in out.splitlines() if f"::{n} " in ln][0] else "?")
                for n in ("test_reads_the_real_claude_folder", "test_reads_elsewhere_in_the_home",
@@ -289,10 +287,40 @@ def test_G19_5_the_suite_never_uses_the_home_of_the_account_running_it(tmp_path)
                        "test_runs_this_machines_own_program": "FAILED", "test_the_stub_answers_first": "PASSED",
                        "test_stays_in_its_own_home": "PASSED"}, out[-4000:]
     assert "6 failed, 3 passed" in out and "rule 17: this test reached the home or the tools" in out, out[-4000:]
+
+
+def test_G19_5_the_suite_never_uses_the_home_of_the_account_running_it(tmp_path):
+    """Rule 17: conftest gives the run its own home, Claude Code folder and tmux folder, puts failing stubs for
+    tmux, claude, crontab, systemctl, loginctl and launchctl first on PATH, and its guard fails a test that
+    reaches the real home (its .claude, its .local, a rename into it), starts a child with no HOME or one whose PATH
+    reaches this machine's own programs, or runs this machine's own systemctl or launchctl, and leaves out Python's own libraries and the checkout. Control: the same planted tests with the guard taken out all pass."""
+    root = _world(tmp_path, GUARDED, {"1": "good"})
+    code, out = _pytest(root, "-v")
+    print(re.sub(r"[=_]{20,}", "==", out)[:8000])     # shown whole under "Captured stdout" when this test fails
+    _guard_caught_what_it_should(out)
     conf = root / "tests" / "conftest.py"                                # the control: no guard, nothing caught
     conf.write_text(conf.read_text().replace("sys.addaudithook(_audit)", "pass"))
     code, out = _pytest(root, "-v")
     assert "rule 17:" not in out and "test_reads_the_real_claude_folder PASSED" in out, out[-4000:]
+
+
+def test_G19_5_the_guard_compares_real_paths_where_the_temporary_folder_is_reached_by_a_link(tmp_path):
+    """macOS reaches its temporary folder through a link (/var is /private/var): the guard compares real paths on
+    both sides, so the run's own stubs never count as this machine's programs, and a reach of the real home is still
+    caught. Played here with a link outside /tmp (the guard leaves /tmp out by name). Seen 2026-12-05 on a Mac."""
+    if os.name == "nt":
+        pytest.skip("no /var/tmp and no links without a privilege on Windows")
+    base = tempfile.mkdtemp(prefix="pitstop-g19-16-", dir="/var/tmp")
+    try:
+        os.mkdir(os.path.join(base, "real"))
+        os.symlink(os.path.join(base, "real"), os.path.join(base, "link"))
+        root = _world(tmp_path, GUARDED, {"1": "good"})
+        code, out = _pytest(root, "-v", env_extra={"TMPDIR": os.path.join(base, "link")})
+        print(re.sub(r"[=_]{20,}", "==", out)[:8000])
+        assert "pitstop-tests-" in "".join(os.listdir(os.path.join(base, "real"))) or "pitstop-tests-" in out, out[-2000:]
+        _guard_caught_what_it_should(out)
+    finally:
+        shutil.rmtree(base, ignore_errors=True)
 
 
 def test_G19_6_undo_in_the_suite_reaches_only_its_made_home(tmp_path, monkeypatch):
