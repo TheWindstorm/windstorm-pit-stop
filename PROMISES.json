@@ -2081,6 +2081,20 @@
    "moved_by_person": ""
   },
   {
+   "id": "P156",
+   "codon": "G12.72",
+   "issue": 229,
+   "owner": "maintainer",
+   "first_ship_in": "0.6.5",
+   "ship_in": "0.6.5",
+   "seen": "2026-12-05, on a Mac test account and read in the code: open_scan walks every file of each Pit Stop copy and, for each file, calls pwd.getpwall() once per group on its folder chain, keeping nothing between files. Counted on Linux: about 2,600 calls for a tree of 1,300 files. On the Mac one call took 0.018 to 0.028 s, so one scan took about a minute (Linux: about 0.001 s a call). The restart helper's refresh and the needs-you list run it; no hook does. Not seen by us: on a Mac whose account list comes from a directory server, each call can be far slower than 0.02 s.",
+   "promise": "One scan reads the account list once, and each group's members once, however many files it walks.",
+   "test": "test_G12_72_one_scan_reads_the_account_list_once",
+   "proven": "",
+   "moved_why": "",
+   "moved_by_person": ""
+  },
+  {
    "id": "P155",
    "codon": "G3.14",
    "issue": 228,

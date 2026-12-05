@@ -765,6 +765,8 @@ The `/pit-stop` skill's frontmatter avoids what strict YAML parsers reject (G12.
 
 **G12.71 A memory index an older Pit Stop wrote in the code page is written as UTF-8.** `reading_check.py` names the single bytes 0.6.3's trim wrote in Windows' code page (0x97, 0xB7, 0x85) and the one step; `--trim --write` writes only those as UTF-8, after a backup, mode kept; any other byte that is not UTF-8 is refused with its one step. Row P150. Proof: `test_G12_71_a_memory_index_an_older_pit_stop_wrote_in_the_code_page_is_written_as_utf8`.
 
+**G12.72 One scan reads the account list once (open).** The scan of what another account can write (`open_scan` in `scripts/setup.py`) reads the account list (`pwd.getpwall()`) once per scan and each group's members once, however many files it walks; on a Mac one read took about 0.02 s and a scan of 1,300 files about a minute. Row P156. Proof: `test_G12_72_one_scan_reads_the_account_list_once`.
+
 ### G13 Self-update for everyone (open)
 
 Every install, not only fleet mode, moves to a new Pit Stop release by itself and tells the person once.
