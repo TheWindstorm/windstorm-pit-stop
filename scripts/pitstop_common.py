@@ -880,12 +880,13 @@ def prune_backups(path, keep=3):
 
 
 WIN_BUILD_UNREAD = "on Windows this Pit Stop does not read a session's program yet"
+ALIAS_EXIT_SAID = "exits 9009 where it is typed in PowerShell or cmd; seen to exit 49 in Git Bash, the shell the hooks run in"   # the Store alias's exit, in one place
 # G1.21: the Python a person types. On Windows "python3" is often the Microsoft Store's app alias (exit 9009).
 PY_SHOWN = "python" if sys.platform == "win32" else "python3"
 WIN_BY_HAND = "on Windows, end each at a break and start it again with claude --resume"
 # W4 (FALSE ruled 12-04): no version is promised; Claude Code's own /restart gate (macOS and Linux only) was read, not seen
 FLEET_WIN_SAID = ("fleet mode is not on Windows: it restarts a session by typing /restart into it, and Claude Code "
-                  "(2.1.336, the newest we read) does not offer /restart on Windows. Until it does, end each session "
+                  "(2.1.337, the newest we read) does not offer /restart on Windows. Until it does, end each session "
                   "at a break and start it again with claude --resume; holding refreshes for a break, tuning, the "
                   "checkup and the status list work here now.")
 

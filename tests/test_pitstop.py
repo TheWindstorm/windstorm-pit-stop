@@ -25,6 +25,8 @@ def _child_env(env):
     env = dict(env)
     if os.name == "nt":
         env.setdefault("SYSTEMROOT", os.environ.get("SYSTEMROOT", r"C:\Windows"))
+    if os.environ.get("PYTHONPYCACHEPREFIX"):     # the run's own bytecode folder (conftest), never the real home's
+        env.setdefault("PYTHONPYCACHEPREFIX", os.environ["PYTHONPYCACHEPREFIX"])
     return env
 
 
@@ -300,7 +302,7 @@ def test_G1_3_hook_default_flex_ceiling(tmp_path):
     q2 = transcript(tmp_path, "g2", [a("tool_use", 170000)])
     assert run_hook({"trigger": "auto", "transcript_path": q2, "session_id": "flex2"}, tmp_path,
                     {"PIT_STOP_DEFAULT_FLEX": "0.5"})[0] == 2
-    assert "PIT_STOP_DEFAULT_FLEX" not in open(os.path.join(ROOT, "hooks", "precompact_wait_for_break.py")).read()
+    assert "PIT_STOP_DEFAULT_FLEX" not in open(os.path.join(ROOT, "hooks", "precompact_wait_for_break.py"), encoding="utf-8").read()
 
 
 def test_G1_4_hook_profile_ceiling(tmp_path):
@@ -359,26 +361,26 @@ def test_G10_3_the_trim_counts_what_it_drops_and_loses_no_link(tmp_path, monkeyp
         monkeypatch.setattr(sys, "argv", ["reading_check.py", "--project", str(tmp_path), *args])
         rcode = rc.main()
         return rcode, capsys.readouterr().out
-    real.write_text(text)
+    real.write_text(text, encoding="utf-8")
     os.chmod(real, 0o664)
     mi.symlink_to(real)
     keep = ("--keep-single", "feedback_x_9.md")
     counted = "Dropped from the index's own words (no memory file is touched; the backup keeps them): " + \
         "; ".join(f"{n} {w}" for n, w in want)
     code, out = run("--trim", *keep)
-    assert code == 0 and counted in out and "(dry run" in out and real.read_text() == text
+    assert code == 0 and counted in out and "(dry run" in out and real.read_text(encoding="utf-8") == text
     code, out = run("--trim", "--write", *keep)
-    assert code == 0 and counted in out and real.read_text() == rc.trim(text, {"feedback_x_9.md"})
+    assert code == 0 and counted in out and real.read_text(encoding="utf-8") == rc.trim(text, {"feedback_x_9.md"})
     assert mi.is_symlink() and os.stat(real).st_mode & 0o777 == 0o664 and not list(home.rglob("*.tmp-pitstop"))
     baks = list(home.rglob("*.bak-pitstop-*"))
-    assert len(baks) == 1 and baks[0].read_text() == text                                  # the words are kept
-    mi.write_text("- [A](user_a.md)\n")
+    assert len(baks) == 1 and baks[0].read_text(encoding="utf-8") == text                                  # the words are kept
+    mi.write_text("- [A](user_a.md)\n", encoding="utf-8")
     code, out = run("--trim")
     assert code == 0 and "(no memory file is touched): nothing" in out
     two = "".join(f"- [T{i}](feedback_x_{i}.md) — see [other](extra_{i}.md)\n" for i in range(4))
     mi.write_text(two)                                                                     # a link inside a description
     code, out = run("--trim", "--write")
-    assert code == 1 and "REFUSING: 4 link(s) would be lost" in out and mi.read_text() == two
+    assert code == 1 and "REFUSING: 4 link(s) would be lost" in out and mi.read_text(encoding="utf-8") == two
     mi.unlink()
     mi.symlink_to(home / "gone" / "MEMORY.md")
     code, out = run("--trim", "--write")                                                   # a link to a missing target: none
@@ -401,7 +403,7 @@ def test_G10_4_the_trims_refusal_says_which_lines_and_what_to_do(tmp_path, monke
     monkeypatch.setattr(pc, "CLAUDE_DIR", str(tmp_path / "none"))
 
     def refused(text, n, at):
-        mi.write_text(text)
+        mi.write_text(text, encoding="utf-8")
         for args in (("--trim",), ("--trim", "--write")):
             monkeypatch.setattr(sys, "argv", ["reading_check.py", "--project", str(tmp_path), *args])
             assert rc.main() == 1
@@ -410,17 +412,17 @@ def test_G10_4_the_trims_refusal_says_which_lines_and_what_to_do(tmp_path, monke
                 f"REFUSING: {n} link(s) would be lost, so nothing was written. They are on line(s) {at} of the memory "
                 f"index. Put each link on a line of its own that starts with \"- [\", then run this again."), out
             assert "Secret" not in out, out
-            assert mi.read_text() == text and [p.name for p in tmp_path.iterdir()] == ["MEMORY.md"]
+            assert mi.read_text(encoding="utf-8") == text and [p.name for p in tmp_path.iterdir()] == ["MEMORY.md"]
     two = "# Top\n\n" + "".join(f"- [T{i}](feedback_x_{i}.md) — see [Secret](extra_{i}.md)\n" for i in range(4))
     refused(two, 4, "3, 4, 5, 6")
     refused("free [a](a.md) and [b](b.md)\n# [Secret](extra_h.md)\n- [L](lone.md) — x\n", 1, "2")      # a heading's link
     refused("- [L](lone.md) — " + "y " * 60 + "[Secret](extra_c.md)\n", 1, "1")                        # past the cut
     refused("- [L](lone.md) — x\n- [L](lone.md) — [Secret](extra_d.md)\n", 1, "2")                     # a duplicate line
     refused("- [L](lone.md) — x\u2028y\n# [Secret](extra_e.md) [Secret](extra_f.md)\n", 2, "2")        # an editor's count
-    mi.write_text("# Top\n\n" + "".join(f"- [T{i}](feedback_x_{i}.md)\n- [O](extra_{i}.md)\n" for i in range(4)))
+    mi.write_text("# Top\n\n" + "".join(f"- [T{i}](feedback_x_{i}.md)\n- [O](extra_{i}.md)\n" for i in range(4)), encoding="utf-8")
     monkeypatch.setattr(sys, "argv", ["reading_check.py", "--project", str(tmp_path), "--trim", "--write"])
     assert rc.main() == 0 and "links kept 8/8" in capsys.readouterr().out
-    assert all(f"(extra_{i}.md)" in mi.read_text() and f"(feedback_x_{i}.md)" in mi.read_text() for i in range(4))
+    assert all(f"(extra_{i}.md)" in mi.read_text(encoding="utf-8") and f"(feedback_x_{i}.md)" in mi.read_text(encoding="utf-8") for i in range(4))
 
 
 
@@ -740,7 +742,7 @@ def test_G1_14_a_hook_whose_plugin_folder_is_gone_lets_claude_code_go_on(tmp_pat
     assert subprocess.run([sh, "-c", old], input="{}", capture_output=True, text=True, encoding="utf-8", env=env).returncode == 2
 
 
-def test_G1_14_a_hook_goes_on_where_no_python_3_answers(tmp_path):
+def test_G1_19_a_hook_goes_on_where_no_python_3_answers(tmp_path):
     """Released 0.6.3: where python3 does not answer and python is Python 2, "-I" is an unknown option and each hook
     exits 2, which holds a compaction and keeps a turn from ending. Neither answering, the hook exits 0, says nothing
     and makes nothing; a python that answers is run, and its own exit 2 comes through."""
@@ -4108,7 +4110,7 @@ def test_G2_21_the_stop_hook_starts_the_daily_tune_and_autotune_honours_the_list
     assert stamp.exists()                                                                        # the tune ran, in the background
 
 
-def test_G4_15_a_held_folder_is_held_however_its_path_is_written(tmp_path, monkeypatch):
+def test_G4_63_a_held_folder_is_held_however_its_path_is_written(tmp_path, monkeypatch):
     """A folder on deny_paths is held when the session's folder or the entry goes through a link; every folder held
     by its own path stays held, and what begins the same way is held as text, as before. The same for the needs-you
     list's reading of it."""
@@ -6036,7 +6038,7 @@ def test_G4_48_status_says_when_the_helpers_last_run_failed(tmp_path, monkeypatc
         assert "Nothing needs you." in page(flight, good, words=words)
     # a file of that name setup did not write is not read at all
     f = su.PLIST if darwin else os.path.join(su.UNIT_DIR, "pit-stop-restart.service")
-    body = open(f).read()
+    body = open(f, encoding="utf-8").read()
     with open(f, "w") as x:
         x.write("a person's own file\n")
     asked.clear()
@@ -6240,7 +6242,7 @@ def test_G12_27_undo_stops_only_the_timer_and_says_off_only_when_it_read_both_of
 
 
 @pytest.mark.parametrize("system", ["Linux", "Darwin"])
-def test_G12_27_where_the_service_manager_never_answers_only_the_persons_own_word_removes(tmp_path, monkeypatch, capsys, system):
+def test_G12_60_where_the_service_manager_never_answers_only_the_persons_own_word_removes(tmp_path, monkeypatch, capsys, system):
     """Row P32: on a machine whose service manager never answers, undo could never take setup's
     files off again. The refusal names the line that reads the timer and the person's own word; with the word undo
     removes and says not read off, on your word. Any answer wins over the word, and the skill lets an agent pass it
@@ -6940,10 +6942,10 @@ def test_G12_9_no_bytecode_is_written_beside_the_code(tmp_path):
     import shutil
     own = {os.path.splitext(os.path.basename(f))[0] for f in glob.glob(os.path.join(ROOT, "scripts", "*.py"))}
     entries = [f for f in sorted(glob.glob(os.path.join(ROOT, "hooks", "*.py")) + glob.glob(os.path.join(ROOT, "scripts", "*.py")))
-               if re.search(r"^if __name__ == .__main__.", open(f).read(), re.M)]
+               if re.search(r"^if __name__ == .__main__.", open(f, encoding="utf-8").read(), re.M)]
     assert len(entries) >= 14
     for f in entries:                                       # the line, before the first import of a module of our own
-        lines = open(f).read().splitlines()
+        lines = open(f, encoding="utf-8").read().splitlines()
         at = [i for i, l in enumerate(lines) if l.startswith("sys.dont_write_bytecode = True")]
         mine = [i for i, l in enumerate(lines) if re.match(r"\s*(import|from) (" + "|".join(sorted(own)) + r")\b", l)]
         assert at, f"{os.path.basename(f)} does not set sys.dont_write_bytecode"
@@ -6984,7 +6986,7 @@ def test_G12_10_undo_names_only_what_pit_stop_wrote(tmp_path, monkeypatch, capsy
     import pitstop_common as pc
     code = ""
     for f in glob.glob(os.path.join(ROOT, "hooks", "*.py")) + glob.glob(os.path.join(ROOT, "scripts", "*.py")):
-        code += open(f).read()
+        code += open(f, encoding="utf-8").read()
     written = set(re.findall(r'os\.path\.join\((?:pc\.)?(?:STATE_DIR|STATE), ["\']([^"\']+)["\']', code))
     assert written and written <= pc.STATE_NAMES, written - pc.STATE_NAMES            # the list holds every name the code writes
     for n in ("autotune.log.1", "config.json.bak-pitstop-20261124T032900Z", "tuned"):
@@ -7066,9 +7068,9 @@ def test_G12_12_nothing_made_has_group_or_other_write(tmp_path):
     import re
     import stat
     entries = [f for f in sorted(glob.glob(os.path.join(ROOT, "hooks", "*.py")) + glob.glob(os.path.join(ROOT, "scripts", "*.py")))
-               if re.search(r"^if __name__ == .__main__.", open(f).read(), re.M)]
+               if re.search(r"^if __name__ == .__main__.", open(f, encoding="utf-8").read(), re.M)]
     for f in entries:                                                   # the line, right after G12.9's, in every entry file
-        lines = open(f).read().splitlines()
+        lines = open(f, encoding="utf-8").read().splitlines()
         i = next(i for i, l in enumerate(lines) if l.startswith("sys.dont_write_bytecode = True"))
         assert lines[i + 1].startswith("os.umask(os.umask(0) | 0o022)"), os.path.basename(f)
     home, cfg, proj = tmp_path / "home", tmp_path / "home" / ".claude", tmp_path / "home" / "proj"
@@ -8353,7 +8355,7 @@ def test_G12_49_the_stand_in_answers_as_systemd_was_seen_to(tmp_path):
 SECRET = "madeup-not-a-secret-7f3a"
 
 
-def test_setup_without_tmux_says_nothing_of_fleet_mode_was_made(tmp_path):
+def test_G12_59_setup_without_tmux_says_nothing_of_fleet_mode_was_made(tmp_path):
     """Seen in a made-up home: with --apply --fleet and no tmux, setup wrote its settings in the steps before and then
     said "Nothing done." The line speaks of fleet mode only, and nothing of fleet mode is there after it."""
     h, b = tmp_path / "h", tmp_path / "b"
@@ -9326,7 +9328,7 @@ def test_G4_68_the_list_names_every_session_whose_restart_was_typed_and_not_conf
     assert not d["norestart"] and d["behind_new"] == ["A"] and "Nothing needs you" in ny.render(d, now)
 
 
-def test_W2_windows_liveness_never_calls_os_kill(tmp_path, monkeypatch):
+def test_G3_13_on_windows_liveness_never_calls_os_kill(tmp_path, monkeypatch):
     """W2 (real Windows 11, 0.6.3): signal 0 is CTRL_C_EVENT on Windows, so os.kill(pid, 0) is not a liveness read
     there. On win32 pid_state never calls os.kill; it has three answers, and a process that could not be read is
     never counted as running nor as not running: the count line says it, never a bare "0 running"."""
@@ -9364,7 +9366,7 @@ def test_W2_windows_liveness_never_calls_os_kill(tmp_path, monkeypatch):
     assert "could not be read" in first, first
 
 
-def test_W2_windows_liveness_reads_this_process_on_windows():
+def test_G3_13_on_windows_liveness_reads_this_process():
     """On a real Windows run (the windows-2025 CI leg), the ctypes read answers "alive" for this process and "gone"
     for a process that has ended. Elsewhere the same answers come from os.kill."""
     import pitstop_common as pc
@@ -9374,7 +9376,7 @@ def test_W2_windows_liveness_reads_this_process_on_windows():
     assert pc.pid_state(gone.pid) == "gone"
 
 
-def test_W3_newest_installed_is_what_a_new_session_starts(monkeypatch):
+def test_G6_30_newest_installed_is_what_a_new_session_starts(monkeypatch):
     """W3 (real Windows 11, 0.6.3): an old native versions folder (2.1.268) beside mise's 2.1.335, which a new
     session starts. The newest installed is 2.1.335, never the old folder's number; with the native install on
     PATH, the native folder's newest is still the answer."""
@@ -9392,32 +9394,59 @@ def test_W3_newest_installed_is_what_a_new_session_starts(monkeypatch):
     assert pc.newest_local_version() == "2.1.268"
 
 
-def test_W1_W4_W5_setup_and_status_on_windows(monkeypatch, capsys):
-    """W1 (real Windows 11, 0.6.3: the plan died with "module 'os' has no attribute 'getuid'"): on Windows the
-    write-access check says it does not apply and reads nothing, so setup's plan runs to its end. W4: --fleet says
-    in Pit Stop's own words that fleet mode is not on Windows and why (Claude Code offers no /restart there), with no
-    version promised and never systemd. W5: status
-    never shows a Python error's own text as the person's line."""
+def _windows_setup(monkeypatch):
+    """setup.py as on Windows: no os.getuid, sys.platform win32, and the write-access scan never read."""
     import setup as su
-    import needs_you
     monkeypatch.delattr(su.os, "getuid", raising=False)
     monkeypatch.setattr(su.sys, "platform", "win32")
+
     def no_scan(*a, **k):
         raise AssertionError("open_scan read on Windows")
     monkeypatch.setattr(su, "open_scan", no_scan)
+    monkeypatch.setattr(su, "timer_value_stop", lambda *a, **k: "systemd cannot take a backslash")
+    return su
+
+
+def test_G12_66_on_windows_setups_plan_runs_to_its_end(monkeypatch, capsys):
+    """Row P137 (W1, real Windows 11, 0.6.3: the plan died with "module 'os' has no attribute 'getuid'"): on Windows
+    the write-access check says it does not apply and reads nothing, so setup's plan runs to its end."""
+    import needs_you
+    su = _windows_setup(monkeypatch)
     assert su.close_open(False) == [su.WIN_OPEN_SAID] == su.close_open(True)
     assert "not checked on Windows" in su.WIN_OPEN_SAID and needs_you.open_now() == []
-    for word in ("fleet mode is not on Windows:", "does not offer /restart on Windows", "2.1.336", "claude --resume"):
-        assert word in su.FLEET_WIN_SAID
-    for word in ("systemd", "0.6.5", "due in", "tmux"):        # W4 FALSE (12-04): no release is promised a restart
-        assert word not in su.FLEET_WIN_SAID
-    monkeypatch.setattr(su, "timer_value_stop", lambda *a, **k: "systemd cannot take a backslash")
+    monkeypatch.setattr(su.sys, "argv", ["setup.py", "--fleet"])
+    code = su.main()
+    out = capsys.readouterr().out
+    assert code == 0 and "Traceback" not in out and "has no attribute" not in out, out
+
+
+def test_G4_71_on_windows_fleet_mode_names_claude_codes_reason_and_promises_no_release(monkeypatch, capsys):
+    """Row P139 (W4): Claude Code offers /restart only on macOS and Linux (read in its code, not yet seen on Windows).
+    --fleet on Windows says in Pit Stop's own words that fleet mode is not on Windows and why, names the Claude Code
+    version read, promises no release of Pit Stop and never names systemd; the README says it was read, not seen."""
+    import pitstop_common as pc
+    su = _windows_setup(monkeypatch)
+    said = pc.FLEET_WIN_SAID
+    assert said == su.FLEET_WIN_SAID
+    assert said.startswith("fleet mode is not on Windows: it restarts a session by typing /restart into it, ")
+    assert "Claude Code (2.1.337, the newest we read) does not offer /restart on Windows" in said
+    assert "end each session at a break and start it again with claude --resume" in said
+    for word in ("systemd", "0.6.5", "due in", "tmux", "yet"):        # W4 FALSE (12-04): no release is promised a restart
+        assert word not in said, word
     monkeypatch.setattr(su.sys, "argv", ["setup.py", "--fleet"])
     code = su.main()
     out = capsys.readouterr().out
     assert code == 0 and "systemd" not in out and out.count("fleet mode is not on Windows:") == 2, out
-    assert "Traceback" not in out and "has no attribute" not in out
+    readme = open(os.path.join(ROOT, "README.md"), encoding="utf-8").read()
+    assert "Claude Code does not offer `/restart` on Windows, read in Claude Code 2.1.337's code, not yet seen on Windows" in readme
+
+
+def test_G8_16_status_never_shows_a_python_error_as_the_persons_line(monkeypatch):
+    """Row P140 (W5): status never shows a Python error's own text as the person's line."""
+    import setup as su
+    import needs_you
     monkeypatch.setattr(su.sys, "platform", "linux")
+
     def boom(*a, **k):
         raise AttributeError("module 'os' has no attribute 'getuid'")
     monkeypatch.setattr(su, "open_scan", boom)
@@ -9493,3 +9522,152 @@ def test_G12_69_a_persons_file_keeps_its_own_line_ends(tmp_path, monkeypatch, ca
         assert mi.read_bytes() == rc.trim(body).replace("\n", end).encode("utf-8"), kind
         baks = list(home.glob("MEMORY.md.bak-pitstop-*"))
         assert len(baks) == 1 and baks[0].read_bytes() == planted, kind
+
+
+# P131 (issue 209): until 0.6.5's cure, these sentences say only what the compaction hook holds. (file, old words, words now)
+P131_SAID = (
+    ("README.md", "Pit Stop waits for the break. On the machine we measured, it moved 34 refreshes off the middle of work in one day.",
+     "Pit Stop holds it while a tool call is in flight (it can still let one run just after a tool result; 0.6.5 is due to "
+     "fix that). On the machine we measured, it held 34 refreshes that came in the middle of work, in one day."),
+    ("README.md", "if the session is in the middle of a task, Pit Stop holds that to the next break, which can be a little past "
+     "500K, never past the ceiling.",
+     "if the session is in the middle of a task, Pit Stop holds it while a tool call is in flight and lets it run at the next "
+     "break, which can be a little past 500K, never past the ceiling. It can let one run just after a tool result, before "
+     "the model has answered it; 0.6.5 is due to fix that."),
+    ("README.md", "Pit Stop's hook holds that until the next break, up to a ceiling.",
+     "Pit Stop's hook holds that while a tool call is in flight, up to a ceiling; it can let one run just after a tool "
+     "result (due to be fixed in 0.6.5)."),
+    ("README.md", "Holds *automatic* compaction while a tool call is in flight, and lets it run at the next break.",
+     "Holds *automatic* compaction while a tool call is in flight. It can let one run just after a tool result, before the "
+     "model has answered it; 0.6.5 is due to fix that."),
+    ("skills/pit-stop/SKILL.md", "The hook holds that compaction until the next break, up to a ceiling.",
+     "The hook holds that compaction while a tool call is in flight, up to a ceiling; it can let one run just after a tool "
+     "result (due to be fixed in 0.6.5)."),
+    ("skills/pit-stop/SKILL.md", "holds AUTOMATIC compaction while a tool call is in flight and lets it run at the next break.",
+     "holds AUTOMATIC compaction while a tool call is in flight; it can let one run just after a tool result, before the "
+     "model has answered it (due to be fixed in 0.6.5)."),
+    (".claude-plugin/plugin.json", "compaction held until a break",
+     "automatic compaction held while a tool call is in flight"),
+    ("scripts/checkup.py", "- holds an automatic refresh that arrives mid-task until the next break whenever it can (in every "
+     "session with its hooks)",
+     "- holds an automatic refresh while a tool call is in flight (in every session with its hooks); it can let one run just "
+     "after a tool result, due to be fixed in 0.6.5"),
+    ("scripts/checkup.py", "Pit Stop holds it until the next break whenever it can.",
+     "Pit Stop holds it while a tool call is in flight; it can let one run just after a tool result (due to be fixed in "
+     "0.6.5)."),
+)
+
+
+def _p131_wrong(texts):
+    """What in {file: text} says more than the hook holds: an old sentence back, or a sentence of now gone."""
+    out = []
+    for f, old, now in P131_SAID:
+        if old in texts[f]:
+            out.append(f"{f}: the old promise is back: {old[:50]}")
+        if texts[f].count(now) != 1:
+            out.append(f"{f}: not said once: {now[:50]}")
+    return out
+
+
+def test_G1_21_words_say_only_what_the_hook_holds():
+    """P131 (issue 209, seen on a Linux machine's sessions over two weeks): the hook can let an automatic compaction run
+    just after a tool result, before the model has answered it, so no sentence may promise the next break until 0.6.5's
+    cure. Each sentence of now is said once and no old one is back. Planted: each old sentence put back in place of its
+    sentence of now, one at a time, is refused, so the check is not blind."""
+    texts = {f: open(os.path.join(ROOT, f), encoding="utf-8").read() for f in {p[0] for p in P131_SAID}}
+    assert _p131_wrong(texts) == [], _p131_wrong(texts)
+    for f, old, now in P131_SAID:
+        planted = dict(texts)
+        planted[f] = planted[f].replace(now, old)
+        wrong = _p131_wrong(planted)
+        assert any("old promise is back" in w for w in wrong) and any("not said once" in w for w in wrong), (f, wrong)
+
+
+def test_G6_32_on_windows_claude_updates_with_fleet_names_the_real_cause(monkeypatch, capsys):
+    """Row P145 (seen 2026-12-05 on a Windows 11 test account: setup --fleet --claude-updates auto printed
+    "--claude-updates needs --fleet" to a person who gave --fleet): on Windows the line names the real cause, that
+    fleet mode and with it Pit Stop's updates of Claude Code are not on Windows yet, and never says --fleet is missing.
+    Without --fleet, on any system, the old line stays."""
+    su = _windows_setup(monkeypatch)
+    for argv, real in ((["--fleet", "--claude-updates", "auto"], True), (["--claude-updates", "auto"], False)):
+        monkeypatch.setattr(su.sys, "argv", ["setup.py"] + argv)
+        su.main()
+        out = capsys.readouterr().out
+        assert out.count(su.CLAUDE_UPDATES_WIN_SAID) == (1 if real else 0), out
+        assert ("needs --fleet" in out) is (not real), out
+    assert "not on Windows yet: nothing switched on" in su.CLAUDE_UPDATES_WIN_SAID
+    assert "needs --fleet" not in su.CLAUDE_UPDATES_WIN_SAID
+
+
+def test_G12_69_a_file_that_is_not_utf8_gets_its_third_answer(tmp_path, monkeypatch, capsys):
+    """Row P148, the readers its cure moved to UTF-8: a file whose bytes are not UTF-8 (here Windows' code page's long
+    dash, 0x97) is never a Python traceback and never read as empty. The memory trim says so in its own words and
+    leaves the file as it was, bytes summed before and after; read_json_strict gives (None, why), so setup's put-back
+    writes nothing; restart.json's hold list and the helper's tries record read as could-not-be-read."""
+    import hashlib
+    import pitstop_common as pc
+    import reading_check as rc
+    import setup as su
+    import restart_at_break as rab
+    sha = lambda p: hashlib.sha256(open(p, "rb").read()).hexdigest()
+    mi = tmp_path / "MEMORY.md"
+    mi.write_bytes(b"# Top\n\n- [A](feedback_a.md) \x97 a line\n")
+    before, names = sha(mi), sorted(p.name for p in tmp_path.iterdir())
+    monkeypatch.setattr(pc, "memory_index", lambda project: str(mi))
+    monkeypatch.setattr(pc, "CLAUDE_DIR", str(tmp_path / "none"))
+    for args in ((), ("--trim",), ("--trim", "--write")):
+        monkeypatch.setattr(sys, "argv", ["reading_check.py", "--project", str(tmp_path), *args])
+        assert rc.main() == 1, args
+        out = capsys.readouterr().out
+        assert out.splitlines()[-1].startswith("Memory index: MEMORY.md is not UTF-8; nothing changed"), out
+        assert "Traceback" not in out and "Trimmed" not in out, out
+        assert sha(mi) == before and sorted(p.name for p in tmp_path.iterdir()) == names, args
+    js = tmp_path / "settings.json"
+    js.write_bytes(b'{"theme": "\x97"}\n')
+    jsum = sha(js)
+    data, why = pc.read_json_strict(str(js))
+    assert data is None and why.startswith("UnicodeDecodeError"), (data, why)
+    said = su._put_back(str(js), lambda d: d.update(x=1))
+    assert said and said.startswith("NOT changed:") and "UnicodeDecodeError" in said, said
+    assert sha(js) == jsum and not list(tmp_path.glob("settings.json.bak-pitstop-*"))
+    monkeypatch.setattr(pc, "STATE_DIR", str(tmp_path / "state"))
+    os.makedirs(pc.STATE_DIR)
+    (tmp_path / "state" / "restart.json").write_bytes(b'{"deny_paths": ["/home/\x97"]}\n')
+    assert pc.held_paths() == (None, "UnicodeDecodeError")
+    monkeypatch.setattr(rab, "tries_file", lambda sid: str(tmp_path / "tries.json"))
+    (tmp_path / "tries.json").write_bytes(b'{"said": "\x97"}')
+    assert rab.restart_tries("s", 1)[0] == "unread"
+    bad = tmp_path / "bad.json"
+    bad.write_bytes(b"{not json")
+    assert pc.read_json(str(js), "DEFAULT") == "DEFAULT" == pc.read_json(str(bad), "DEFAULT")   # as bad JSON: no traceback
+
+
+def test_G1_19_the_store_aliass_exit_is_said_the_same_everywhere():
+    """Seen on a Windows 11 test account: the Microsoft Store's python3 alias exits 9009 where it is typed in PowerShell
+    or cmd, and 49 in Git Bash, the shell the hooks run in. Those words live in one place (pc.ALIAS_EXIT_SAID); the
+    needs-you line uses it, and the README and the skill say it word for word. None says the alias always exits 9009."""
+    import needs_you as ny
+    import pitstop_common as pc
+    said = pc.ALIAS_EXIT_SAID
+    assert "9009" in said and "49 in Git Bash" in said and said in ny.NO_PYTHON
+    for f in ("README.md", os.path.join("skills", "pit-stop", "SKILL.md")):
+        text = open(os.path.join(ROOT, f), encoding="utf-8").read()
+        assert text.count(said) == 1, f
+        assert "exits 9009 without" not in text and "which exits 9009)" not in text, f
+    assert "which exits 9009)" not in ny.NO_PYTHON
+
+
+def test_G12_69_the_memory_line_count_reads_bytes(tmp_path, monkeypatch):
+    """The checkup and the report count MEMORY.md's lines. Read as text in Windows' code page, a curly quote (UTF-8
+    E2 80 9D) has a byte cp1252 cannot decode, and the checkup caught only OSError: a Python traceback. They count
+    newline bytes instead, so any MEMORY.md counts, on every system. Planted: bytes that are no text at all (0x97, 0x9d)."""
+    import checkup
+    import report
+    import optimize as op
+    import pitstop_common as pc
+    mi = tmp_path / "MEMORY.md"
+    mi.write_bytes(b"# Top\n- [A](a.md) \xe2\x80\x9d \x97\n- [B](b.md) \x9d\n")
+    monkeypatch.setattr(pc, "memory_index", lambda folder: str(mi))
+    assert report.memory_lines(str(tmp_path)) == 3
+    monkeypatch.setattr(op, "analyze", lambda folder, days: {"compactions": 0})
+    assert checkup.folder_stats(str(tmp_path), 0, 14)["memory_lines"] == 3

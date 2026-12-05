@@ -24,7 +24,10 @@ import pitstop_common as pc  # noqa: E402
 
 def memory_lines(folder):
     p = pc.memory_index(folder)
-    return open(p).read().count("\n") if os.path.exists(p) else 0
+    if not os.path.exists(p):
+        return 0
+    with open(p, "rb") as f:   # newline bytes: any MEMORY.md counts, in any code page (G12.69)
+        return f.read().count(b"\n")
 
 
 def main():

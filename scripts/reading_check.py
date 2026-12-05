@@ -154,8 +154,12 @@ def main():
     if not os.path.exists(mi):
         print("Memory index: none (this folder has no saved memories)")
         return 0
-    with open(mi, encoding="utf-8") as f:   # G12.69: UTF-8 on every system, never Windows' code page
-        text = f.read()
+    try:
+        with open(mi, encoding="utf-8") as f:   # G12.69: UTF-8 on every system, never Windows' code page
+            text = f.read()
+    except UnicodeDecodeError as e:          # its third answer: never a traceback, never read as empty
+        print(f"Memory index: MEMORY.md is not UTF-8; nothing changed ({mi}: byte {e.start} is not UTF-8)")
+        return 1
     items, plain, dupes = parse_index(text)
     lines = text.count("\n")
     missing = sorted(f for f in {m[1] for m in LINK.findall(text)} if not os.path.exists(os.path.join(os.path.dirname(mi), f)))

@@ -172,8 +172,8 @@ def tries_made(rab, kind, rec):
 
 
 NO_PYTHON = ("Pit Stop's hooks run nothing on this computer: neither python3 nor python runs Python here, as the hooks "
-             "look for it (on Windows both can be the Microsoft Store's app alias, which exits 9009). No session waits "
-             "for a break until Python 3.9 or newer is installed from python.org.")
+             f"look for it (on Windows both can be the Microsoft Store's app alias, which {pc.ALIAS_EXIT_SAID}). No "
+             "session waits for a break until Python 3.9 or newer is installed from python.org.")
 _HOOK_PY = {}   # PATH -> the answer: asked once per run, again only where PATH differs
 
 

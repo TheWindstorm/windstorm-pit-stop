@@ -8,13 +8,13 @@ license: Apache-2.0
 
 A race car stops at a pit stop, never mid-corner. A Claude Code session does the same: at a break between tasks it refuels (compacts), changes tires (moves to the newest Claude Code), and gets a clean windshield (re-reads only short, relevant instructions).
 
-The scripts live in this plugin's `scripts/` folder, two levels above this skill's base directory (`<base>/../../scripts/`). They use only the Python standard library, read local files only (but for one version check, which asks Anthropic's release address for the newest version number and can be switched off), and print counts, never message text. Run them with `<python> -I`. `<python>` is `python3`, but on Windows it is `python`, or `py -3` where the Python launcher is: there `python3` is often the Microsoft Store's app alias, which prints "Python was not found; run without arguments to install from the Microsoft Store" and exits 9009 without running the script, even where Python is installed. If every one of them gives only that message, Python is not installed: tell the user Pit Stop needs Python 3.9 or newer (from python.org), and run nothing else.
+The scripts live in this plugin's `scripts/` folder, two levels above this skill's base directory (`<base>/../../scripts/`). They use only the Python standard library, read local files only (but for one version check, which asks Anthropic's release address for the newest version number and can be switched off), and print counts, never message text. Run them with `<python> -I`. `<python>` is `python3`, but on Windows it is `python`, or `py -3` where the Python launcher is: there `python3` is often the Microsoft Store's app alias, which prints "Python was not found; run without arguments to install from the Microsoft Store" and exits 9009 where it is typed in PowerShell or cmd; seen to exit 49 in Git Bash, the shell the hooks run in, without running the script, even where Python is installed. If every one of them gives only that message, Python is not installed: tell the user Pit Stop needs Python 3.9 or newer (from python.org), and run nothing else.
 
 ## Two points
 
 Claude Code compacts in two ways, and each folder gets a point for each:
 - the **idle point** (`CLAUDE_CODE_IDLE_COMPACT_MIN_TOKENS`): a session that has gone quiet compacts by itself, shortly before its prompt cache expires, if its context is at least this big. Claude Code's default is 200K; it never goes under 100K.
-- the **window** (`CLAUDE_CODE_AUTO_COMPACT_WINDOW`): the hard point for a session that never goes quiet. The hook holds that compaction until the next break, up to a ceiling.
+- the **window** (`CLAUDE_CODE_AUTO_COMPACT_WINDOW`): the hard point for a session that never goes quiet. The hook holds that compaction while a tool call is in flight, up to a ceiling; it can let one run just after a tool result (due to be fixed in 0.6.5).
 
 ## Commands
 
@@ -67,7 +67,7 @@ Tell them plainly:
 - Its log (`~/.claude/pit-stop/restart/restart.log`) says why each session was skipped.
 
 ## The hooks (on when the plugin is enabled)
-- `hooks/precompact_wait_for_break.py` holds AUTOMATIC compaction while a tool call is in flight and lets it run at the next break. It never blocks a manual `/compact`, allows anything at or above the ceiling, and allows on any error. When an automatic compaction goes ahead it prints a keep-list for the summary. Log, counts only: `~/.claude/pit-stop/precompact.log`.
+- `hooks/precompact_wait_for_break.py` holds AUTOMATIC compaction while a tool call is in flight; it can let one run just after a tool result, before the model has answered it (due to be fixed in 0.6.5). It never blocks a manual `/compact`, allows anything at or above the ceiling, and allows on any error. When an automatic compaction goes ahead it prints a keep-list for the summary. Log, counts only: `~/.claude/pit-stop/precompact.log`.
 - `hooks/session_start.py` adds a three-line checklist after a compaction, and starts the daily tune in the background when it is switched on.
 - `hooks/stop_pit_stop.py` hands over a waiting background-jobs ask once, or shows the user one line when an update is waiting and fleet mode is not running.
 - `hooks/stop_pit_stop.py` also shows the person one line, once, a week after the first checkup.
