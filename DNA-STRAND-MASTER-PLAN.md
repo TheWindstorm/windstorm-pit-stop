@@ -125,6 +125,8 @@ An automatic compaction is held by a PreCompact hook until the session reaches a
 
 **G1.21 The hook judges the session as it is, not a tail written late (open).** `hooks/precompact_wait_for_break.py` decides from the transcript's tail; seen on a Linux machine over two weeks, that tail was behind the session, so it allowed compaction just after a tool result, which its own `decide()` calls mid-action. The cause is read first, then fixed. Row P131. Proof: `test_G1_21_the_hook_reads_a_tail_written_late`.
 
+**G1.22 Where no Python answers, the first hook says so once (open).** On a machine where no Python answers a hook (on Windows, the Microsoft Store's app alias alone), the first hook prints one line, written by the shell alone, with the one step that makes Pit Stop work there, and never again; every other hook still exits 0 and makes nothing. Row P153. Proof: `test_G1_22_where_no_python_answers_the_first_hook_says_so_once`.
+
 ### G2 Refresh point tuned per folder
 `/pit-stop optimize` and a daily background tune read a folder's own session history and set its idle point, window and hook ceiling, moving one step at a time and checking each move before the next.
 
@@ -615,6 +617,8 @@ Two hooks speak at the edges of a turn: SessionStart gives a short checklist aft
 
 **G11.6 A start or a resume starts the daily tune once (open).** `hooks/session_start.py` starts the folder's tune for `startup` and `resume`, never for `compact` or `clear`; the Stop hook removes an ask for a version its session already runs. Proof: `test_G11_6_session_start_tunes_and_stop_drops_a_stale_ask`.
 
+**G11.7 No hook speaks to a session with no person in it (open).** In a session Claude Code itself shows has no person in it (print mode, an SDK entrypoint, no terminal), no hook hands the model rules or words meant for a person at a terminal, swallows a prompt, or names a command only a person at a terminal can type; the after-compaction note included. Row P151, filed: waits for a real report. Proof: `test_G11_7_no_hook_speaks_to_a_session_with_no_person_in_it`.
+
 ### G12 Skill, setup and launcher
 
 The `/pit-stop` skill's frontmatter avoids what strict YAML parsers reject (G12.2, G12.3; CI also loads it with PyYAML), and a fixed launcher path lets a timer run whichever plugin version is installed now.
@@ -785,6 +789,8 @@ An agent in any harness, told "add Windstorm Pit Stop", can do it from one file.
 
 **G14.4 An agent of another kind is told so first.** `INSTALL-FOR-AGENTS.md`'s step 0 and the README's Install section stop an agent reached through a gateway or a chat app before its first command, with one exact sentence. They stop the install only, never taking Pit Stop off. Proof: `test_G14_4_an_agent_of_another_kind_is_told_so_first`.
 
+**G14.5 The README's opening says who Pit Stop is for (open).** Within the README's first 20 lines, one sentence tells any reader, a session installing for someone else included, that Pit Stop is built for a person's own Claude Code, has not been tried inside a chat-gateway agent, and should not be installed into one. Row P154. Proof: `test_G14_5_the_readme_opening_says_who_pit_stop_is_for`.
+
 ### G15 Restart where /restart is missing (open)
 
 Sessions on Windows, WSL and non-native installs also move to a new Claude Code at a break.
@@ -796,6 +802,8 @@ Sessions on Windows, WSL and non-native installs also move to a new Claude Code 
 **G15.3 Every hook writes its folder stamp (open).** Each hook, not only the Stop hook, records the plugin folder it ran from, so the helper can see a session running hooks from a folder Claude Code has marked for deletion. Proof: `test_G15_3_every_hook_writes_its_folder_stamp`.
 
 **G15.4 Sessions on an orphaned folder (open).** The needs-you list names each session whose hooks run from a plugin folder that has an `.orphaned_at` file, with the days left before Claude Code deletes it (14 days after the file's modification time; open question 6). Needs: G15.3. Proof: `test_G15_4_needs_you_names_sessions_on_an_orphaned_folder`.
+
+**G15.5 A kept gateway process behind its install (open).** Where a chat gateway keeps one Claude Code process across turns, an update does not reach it. Pit Stop says that the process is behind, what holds it, and the one command, where the gateway's keeper reads it. A design comes first. Row P152, filed: waits for a real report. Proof: `test_G15_5_a_kept_gateway_process_behind_its_install_is_said_where_its_keeper_reads`.
 
 ### G16 Conformance kit (open)
 
