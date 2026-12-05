@@ -9611,7 +9611,7 @@ def test_G12_69_a_file_that_is_not_utf8_gets_its_third_answer(tmp_path, monkeypa
     import restart_at_break as rab
     sha = lambda p: hashlib.sha256(open(p, "rb").read()).hexdigest()
     mi = tmp_path / "MEMORY.md"
-    mi.write_bytes(b"# Top\n\n- [A](feedback_a.md) \x97 a line\n")
+    mi.write_bytes(b"# Top\n\n- [A](feedback_a.md) \x9d a line\n")       # 0x9d: no older Pit Stop wrote it
     before, names = sha(mi), sorted(p.name for p in tmp_path.iterdir())
     monkeypatch.setattr(pc, "memory_index", lambda project: str(mi))
     monkeypatch.setattr(pc, "CLAUDE_DIR", str(tmp_path / "none"))
@@ -9620,6 +9620,7 @@ def test_G12_69_a_file_that_is_not_utf8_gets_its_third_answer(tmp_path, monkeypa
         assert rc.main() == 1, args
         out = capsys.readouterr().out
         assert out.splitlines()[-1].startswith("Memory index: MEMORY.md is not UTF-8; nothing changed"), out
+        assert out.splitlines()[-1].endswith("Open it in a text editor and save it as UTF-8, then run this again."), out
         assert "Traceback" not in out and "Trimmed" not in out, out
         assert sha(mi) == before and sorted(p.name for p in tmp_path.iterdir()) == names, args
     js = tmp_path / "settings.json"
@@ -9671,3 +9672,53 @@ def test_G12_69_the_memory_line_count_reads_bytes(tmp_path, monkeypatch):
     assert report.memory_lines(str(tmp_path)) == 3
     monkeypatch.setattr(op, "analyze", lambda folder, days: {"compactions": 0})
     assert checkup.folder_stats(str(tmp_path), 0, 14)["memory_lines"] == 3
+
+
+def test_G12_71_a_memory_index_an_older_pit_stop_wrote_in_the_code_page_is_written_as_utf8(tmp_path, monkeypatch, capsys):
+    """Row P150: 0.6.3's trim on Windows wrote MEMORY.md in the code page, its own separators as bytes that are not
+    UTF-8 (0x97 for the long dash, 0xB7 for the middle dot, 0x85 for the ellipsis), so Claude Code shows marks there.
+    The check names them and the one step; --trim --write writes only those bytes as UTF-8, after a backup of the file
+    as it was, and nothing else; any other byte that is not UTF-8 is refused and nothing is written."""
+    import hashlib
+    import pitstop_common as pc
+    import reading_check as rc
+    sha = lambda b: hashlib.sha256(b).hexdigest()
+    old = (b"# Memory index: one line per memory\r\n\n- [A](feedback_a.md) \x97 caf\xc3\xa9 note\n"
+           b"- **t:** [B](t_b.md) \xb7 [C](t_c.md)\n- [D](d.md) \x97 a long hook\x85\n")
+    want = (old.replace(b" \x97 ", " \u2014 ".encode()).replace(b" \xb7 ", " \u00b7 ".encode())
+            .replace(b"\x85", "\u2026".encode()))
+    mi = tmp_path / "MEMORY.md"
+    mi.write_bytes(old)
+    if os.name != "nt":
+        os.chmod(mi, 0o664)
+    mode = os.stat(mi).st_mode & 0o777
+    monkeypatch.setattr(pc, "memory_index", lambda project: str(mi))
+    monkeypatch.setattr(pc, "CLAUDE_DIR", str(tmp_path / "none"))
+
+    def run(*args):
+        monkeypatch.setattr(sys, "argv", ["reading_check.py", "--project", str(tmp_path), *args])
+        code = rc.main()
+        return code, capsys.readouterr().out
+    for args in ((), ("--trim",)):
+        code, out = run(*args)
+        assert code == 1 and "Traceback" not in out, out
+        assert ("Memory index: 4 byte(s) an older Pit Stop wrote in Windows' code page (its own separators), which "
+                "Claude Code cannot read as UTF-8; nothing changed. To write them as UTF-8 (a backup is kept), run "
+                "/pit-stop reading with --trim --write.") == out.splitlines()[-1], out
+        assert sha(mi.read_bytes()) == sha(old) and [p.name for p in tmp_path.iterdir()] == ["MEMORY.md"]
+    code, out = run("--trim", "--write")
+    assert code == 0 and mi.read_bytes() == want and os.stat(mi).st_mode & 0o777 == mode, (out, mi.read_bytes())
+    baks = list(tmp_path.glob("MEMORY.md.bak-pitstop-*"))
+    assert len(baks) == 1 and sha(baks[0].read_bytes()) == sha(old)
+    assert "Wrote 4 byte(s) an older Pit Stop wrote in Windows' code page as UTF-8" in out and baks[0].name in out, out
+    mi.read_bytes().decode("utf-8")
+    code, out = run()
+    assert code == 0 and "MEMORY.md is not UTF-8" not in out and "older Pit Stop" not in out, out
+    mixed = old + b"- [E](e.md) \x9d\n"                                # one byte no older Pit Stop wrote
+    mi.write_bytes(mixed)
+    for b in baks:
+        b.unlink()
+    for args in ((), ("--trim",), ("--trim", "--write")):
+        code, out = run(*args)
+        assert code == 1 and out.splitlines()[-1].startswith("Memory index: MEMORY.md is not UTF-8; nothing changed"), out
+        assert sha(mi.read_bytes()) == sha(mixed) and [p.name for p in tmp_path.iterdir()] == ["MEMORY.md"], args

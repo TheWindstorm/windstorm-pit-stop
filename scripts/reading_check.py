@@ -136,6 +136,59 @@ def dropped(text, keep_single=()):
         (dupes, "duplicate line(s), with their words")) if n]
 
 
+# G12.71 (row P150): 0.6.3's trim on Windows wrote MEMORY.md in the code page, its own separators as single bytes that
+# are not UTF-8. Only these, standing alone where UTF-8 fails, are taken as an older Pit Stop's; any other is refused.
+OLD_SEPARATORS = {0x97: "\u2014", 0xB7: "\u00b7", 0x85: "\u2026"}
+
+
+def old_separators(raw):
+    """RAW with each lone byte an older Pit Stop wrote in Windows' code page (OLD_SEPARATORS) written as UTF-8:
+    (bytes, how many). Every other byte stays as it is. Raises UnicodeDecodeError at any other byte that is not UTF-8."""
+    out, i, n = [], 0, 0
+    while True:
+        try:
+            raw[i:].decode("utf-8")
+            out.append(raw[i:])
+            return b"".join(out), n
+        except UnicodeDecodeError as e:
+            j = i + e.start
+            if raw[j] not in OLD_SEPARATORS or e.end - e.start != 1:
+                raise UnicodeDecodeError("utf-8", raw, j, j + 1, e.reason) from None
+            out += [raw[i:j], OLD_SEPARATORS[raw[j]].encode("utf-8")]
+            n, i = n + 1, j + 1
+
+
+def old_separators_said(mi, raw, write):
+    """MEMORY.md does not read as UTF-8: say so with its one next step, or, with --trim --write and only an older Pit
+    Stop's separators to blame, write those bytes as UTF-8 after a backup. Returns the exit code."""
+    try:
+        fixed, n = old_separators(raw)
+    except UnicodeDecodeError as e:
+        print(f"Memory index: MEMORY.md is not UTF-8; nothing changed ({mi}: byte {e.start} is not UTF-8). "
+              "Open it in a text editor and save it as UTF-8, then run this again.")
+        return 1
+    if not write:
+        print(f"Memory index: {n} byte(s) an older Pit Stop wrote in Windows' code page (its own separators), which "
+              "Claude Code cannot read as UTF-8; nothing changed. To write them as UTF-8 (a backup is kept), run "
+              "/pit-stop reading with --trim --write.")
+        return 1
+    stop = pc.person_file_stop(mi)
+    if stop:
+        print(f"Memory index: NOT changed: {stop}")
+        return 1
+    b = pc.backup(mi)
+    real = os.path.realpath(mi)
+    tmp = real + ".tmp-pitstop"
+    mode = os.stat(real).st_mode & 0o777                     # the person's file keeps its mode (G12.54)
+    with os.fdopen(os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600), "wb") as f:
+        f.write(fixed)
+    os.chmod(tmp, mode)
+    os.replace(tmp, real)
+    print(f"Wrote {n} byte(s) an older Pit Stop wrote in Windows' code page as UTF-8; nothing else changed. "
+          f"Backup: {os.path.basename(b)}. Run this again to check or trim the index.")
+    return 0
+
+
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--project", default=os.getcwd())
@@ -154,12 +207,14 @@ def main():
     if not os.path.exists(mi):
         print("Memory index: none (this folder has no saved memories)")
         return 0
+    with open(mi, "rb") as f:
+        raw = f.read()
     try:
-        with open(mi, encoding="utf-8") as f:   # G12.69: UTF-8 on every system, never Windows' code page
-            text = f.read()
-    except UnicodeDecodeError as e:          # its third answer: never a traceback, never read as empty
-        print(f"Memory index: MEMORY.md is not UTF-8; nothing changed ({mi}: byte {e.start} is not UTF-8)")
-        return 1
+        raw.decode("utf-8")
+    except UnicodeDecodeError:               # its third answer: never a traceback, never read as empty (G12.69)
+        return old_separators_said(mi, raw, a.trim and a.write)
+    with open(mi, encoding="utf-8") as f:   # G12.69: UTF-8 on every system, never Windows' code page
+        text = f.read()
     items, plain, dupes = parse_index(text)
     lines = text.count("\n")
     missing = sorted(f for f in {m[1] for m in LINK.findall(text)} if not os.path.exists(os.path.join(os.path.dirname(mi), f)))
