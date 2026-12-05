@@ -6412,7 +6412,7 @@ def test_G19_10_the_python_floor_is_the_one_ci_runs_checked_first(tmp_path):
             home = homes[below]
             env = _child_env({"HOME": str(home), "TMUX_TMPDIR": os.environ["TMUX_TMPDIR"], "CLAUDE_CONFIG_DIR": str(home / "cfg"),
                    "PATH": str(tmp_path / "no-path")})
-            r = subprocess.run([sys.executable, "-I", "-c", FLOOR_RUN, old, f, "--live", "--apply"], input="{}",
+            r = subprocess.run([sys.executable, "-I", "-B", "-c", FLOOR_RUN, old, f, "--live", "--apply"], input="{}",
                                capture_output=True, text=True, encoding="utf-8", env=env, cwd=str(home), timeout=60)
             if not below:
                 assert "Pit Stop needs" not in r.stdout + r.stderr, (b, old)
@@ -7189,7 +7189,7 @@ def test_G12_14_status_repeats_an_open_folder_until_it_is_closed():
         env = _child_env({"TMUX_TMPDIR": os.environ["TMUX_TMPDIR"], "HOME": str(home), "CLAUDE_CONFIG_DIR": str(cfg), "PATH": "/nonexistent", "CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC": "1"})
         code = ("import sys, time; sys.path.insert(0, sys.argv[1]); import needs_you as ny; now = time.time(); "
                 "d = ny.collect([], None, now, open_=ny.open_now()); print(ny.render(d, now)); print('HEAD', ny.headline(d))")
-        status = lambda: subprocess.run([made_python(), "-I", "-c", code, os.path.join(ROOT, "scripts")], env=env,
+        status = lambda: subprocess.run([made_python(), "-I", "-B", "-c", code, os.path.join(ROOT, "scripts")], env=env,
                                         capture_output=True, text=True, encoding="utf-8", timeout=60)
         r = status()
         assert r.returncode == 0, r.stderr[-400:]
@@ -7239,7 +7239,7 @@ def test_G12_15_a_private_group_of_one_is_not_another_account():
                 "su.group_members = lambda gid: None if m is None else set(m); "
                 "print(json.dumps([l for l in su.open_lines(su.open_scan()) if 'Pit Stop cannot tell' in l]))")
         lines = lambda members: _json.loads(subprocess.run(
-            [made_python(), "-I", "-c", code, os.path.join(ROOT, "scripts"), _json.dumps(members)], env=env,
+            [made_python(), "-I", "-B", "-c", code, os.path.join(ROOT, "scripts"), _json.dumps(members)], env=env,
             capture_output=True, text=True, encoding="utf-8", timeout=60).stdout)
         assert lines([]) == []                                          # a group of one: nothing named
         two = lines(["someone-else"])
@@ -7251,14 +7251,14 @@ def test_G12_15_a_private_group_of_one_is_not_another_account():
                  "__import__('os').getuid(); su.group_members = lambda gid: su.accounts_in_group(gid, pw, [], me); "
                  "print(json.dumps([l for l in su.open_lines(su.open_scan()) if 'Pit Stop cannot tell' in l]))")
         def by_passwd(pw):
-            r = subprocess.run([made_python(), "-I", "-c", code2, os.path.join(ROOT, "scripts"), _json.dumps(pw)], env=env,
+            r = subprocess.run([made_python(), "-I", "-B", "-c", code2, os.path.join(ROOT, "scripts"), _json.dumps(pw)], env=env,
                                capture_output=True, text=True, encoding="utf-8", timeout=60)
             assert r.returncode == 0, r.stderr[-600:]
             return _json.loads(r.stdout)
         uid, gid = os.getuid(), os.getgid()
         assert by_passwd([["me", uid, gid], ["me-by-another-name", uid, gid]]) == []   # one number, two names: the person
         assert len(by_passwd([["me", uid, gid], ["someone-else", uid + 4242, gid]])) == 3
-        pure = subprocess.run([made_python(), "-I", "-c", "import sys; sys.path.insert(0, sys.argv[1]); import setup as su; "
+        pure = subprocess.run([made_python(), "-I", "-B", "-c", "import sys; sys.path.insert(0, sys.argv[1]); import setup as su; "
                                "print(sorted(map(str, su.accounts_in_group(7, [('a', 5, 7), ('a2', 5, 7), ('root', 0, 7), "
                                "('b', 6, 1)], ['b', 'ghost'], 5))))", os.path.join(ROOT, "scripts")],
                               env=env, capture_output=True, text=True, encoding="utf-8", timeout=60)
@@ -7266,7 +7266,7 @@ def test_G12_15_a_private_group_of_one_is_not_another_account():
         bare = tmp_path / "bare"                                       # no ~/.claude yet (a Mac read): missing is not unreadable
         bare.mkdir()
         os.chmod(bare, 0o755)
-        r = subprocess.run([made_python(), "-I", "-c", "import sys; sys.path.insert(0, sys.argv[1]); import needs_you as ny; "
+        r = subprocess.run([made_python(), "-I", "-B", "-c", "import sys; sys.path.insert(0, sys.argv[1]); import needs_you as ny; "
                             "print(ny.open_now())", os.path.join(ROOT, "scripts")],
                            env=dict(env, HOME=str(bare), CLAUDE_CONFIG_DIR=str(bare / ".claude")), capture_output=True, text=True, encoding="utf-8", timeout=60)
         assert r.stdout.strip() == "[]", r.stdout + r.stderr[-400:]
@@ -7295,7 +7295,7 @@ def test_G12_16_a_folder_the_person_does_not_own_gets_no_command():
         code = ("import json, os, sys; sys.path.insert(0, sys.argv[1]); import setup as su; me = int(sys.argv[2]); "
                 "os.getuid = lambda: me; su.group_members = lambda gid: set(); "
                 "print(json.dumps([l for l in su.open_lines(su.open_scan()) if 'LaunchAgents' in l]))")
-        run = lambda me: _json.loads(subprocess.run([sys.executable, "-I", "-c", code, os.path.join(ROOT, "scripts"), str(me)],
+        run = lambda me: _json.loads(subprocess.run([sys.executable, "-I", "-B", "-c", code, os.path.join(ROOT, "scripts"), str(me)],
                                                     env=env, capture_output=True, text=True, encoding="utf-8", timeout=60).stdout or "null")
         own = run(os.getuid())                                          # the person's folder: the chmod
         assert len(own) == 1 and "below it is Pit Stop's launch agent, which runs as you." in own[0] and own[0].endswith(f"To close it, run this line:\n      chmod go-w '{agents}'"), own
@@ -7304,7 +7304,7 @@ def test_G12_16_a_folder_the_person_does_not_own_gets_no_command():
         assert f"(number {os.getuid()}), not to you, so only an administrator can close it." in other[0], other
     finally:
         shutil.rmtree(tmp_path)
-    r = subprocess.run([sys.executable, "-I", "-c", "import sys; sys.path.insert(0, sys.argv[1]); import setup as su; "
+    r = subprocess.run([sys.executable, "-I", "-B", "-c", "import sys; sys.path.insert(0, sys.argv[1]); import setup as su; "
                         "print(su.owner_name(0))", os.path.join(ROOT, "scripts")], capture_output=True, text=True, encoding="utf-8", timeout=60)
     assert r.stdout.strip() == "the administrator (root, number 0)", r.stderr
 
@@ -7417,7 +7417,7 @@ def made_python(folder=None):
         # A Python built for another place (seen: a standalone 3.9 built for /install) finds no library under
         # another name; a pyvenv.cfg beside the stand-in names the real one's folder, and Python reads it under -I.
         env = _child_env({"HOME": os.environ["HOME"], "TMUX_TMPDIR": os.environ["TMUX_TMPDIR"], "PATH": str(folder)})
-        ok = lambda: subprocess.run([p, "-I", "-c", "import encodings, json"], env=env, capture_output=True,
+        ok = lambda: subprocess.run([p, "-I", "-B", "-c", "import encodings, json"], env=env, capture_output=True,
                                     timeout=60).returncode == 0
         if not ok():
             with open(os.path.join(str(folder), "pyvenv.cfg"), "w") as f:
@@ -7469,7 +7469,7 @@ def test_G12_20_the_way_back_in_is_walked(tmp_path):
         (cache / ".orphaned_at").write_text("1")
     env = _child_env({"TMUX_TMPDIR": os.environ["TMUX_TMPDIR"], "HOME": str(home), "PATH": str(stub),
            "CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC": "1"})
-    py = lambda *x: subprocess.run([sys.executable, "-I", *map(str, x)], cwd=str(proj), env=env,   # noqa: E731
+    py = lambda *x: subprocess.run([sys.executable, "-I", "-B", *map(str, x)], cwd=str(proj), env=env,   # noqa: E731
                                    capture_output=True, text=True, encoding="utf-8", timeout=120)
     setup = lambda *x: py(cache / "scripts" / "setup.py", *x)   # noqa: E731
     launcher = home / ".claude" / "pit-stop" / "bin" / "pit-stop-restart"
@@ -8850,7 +8850,7 @@ def test_G12_18_the_walk_covers_what_decides_what_runs():
         env = _child_env({"TMUX_TMPDIR": os.environ["TMUX_TMPDIR"], "HOME": str(home), "CLAUDE_CONFIG_DIR": str(cfg), "PATH": str(bindir)})
         pybin = home / "pybin"                         # P40: the Python program Pit Stop runs; the child opens its folder
         made_python(pybin)
-        r = subprocess.run([str(pybin / "python3"), "-I", "-c", OPENS_ITS_FOLDER +
+        r = subprocess.run([str(pybin / "python3"), "-I", "-B", "-c", OPENS_ITS_FOLDER +
                             "sys.path.insert(0, sys.argv[1]); import setup as su; "
                             "su.group_members = lambda gid: set(); print('\\n'.join(su.open_lines(su.open_scan())))",
                             str(pybin), os.path.join(ROOT, "scripts")], env=env, capture_output=True, text=True, encoding="utf-8", timeout=60)
@@ -8921,7 +8921,7 @@ def _g12_50_roads(home, cfg, uid=None):
     for road, code in codes.items():
         if road in out:
             continue
-        r = subprocess.run([made_python(), "-I", "-c", code, os.path.join(ROOT, "scripts")], env=env,
+        r = subprocess.run([made_python(), "-I", "-B", "-c", code, os.path.join(ROOT, "scripts")], env=env,
                            capture_output=True, text=True, encoding="utf-8", timeout=120)
         assert r.returncode == 0, r.stderr[-600:]
         out[road] = r.stdout
