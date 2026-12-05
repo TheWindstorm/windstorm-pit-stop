@@ -19,6 +19,9 @@
   - When setup or daily tuning writes a settings file (`~/.claude/settings.json`, a folder's `settings.local.json`), the file's mode may change (seen once: 664 became 644). Where the file is a symbolic link, a plain file takes its place, and a backup is written beside it first (row P90, due 0.6.4).
 - Open, due 0.6.4: rows P11, P17, P32, P34, P36, P38, P39, P41, P43 to P73, P75, P77, P78, P81, P83 to P85 and P87 to P92 (52 rows), each with its codon in the plan. Row P18 is due 0.6.4 and already built: its test is in the tree and its codon is not marked open.
 
+## Plan 1.19 (2026-12-01)
+- **Behaviours without a test get an open codon** (plan change; G2.38, G4.54, G4.55, G4.56, G4.57, G4.58, G4.59, G4.60, G4.61, G4.62, G5.8, G6.23, G6.24, G6.25, G6.26, G6.27, G6.28, G7.15, G8.12, G9.9, G9.10, G9.11, G9.12, G9.13, G9.14, G10.3, G11.6, G12.58, G12.65 added, all open). A reading of the 0.6.3 code against its tests found behaviours no codon named and proofs whose test checks less than the codon's name says. Each gets a codon of its own; no code and no built codon changes.
+
 ## Plan 1.18 (2026-11-23)
 - **Finding Pit Stop by search** (plan change; open question 11 and one decision added; no codon changes). On 2026-11-23 `gh skill search` did not list Pit Stop, and GitHub's code search returned nothing from this repository, even for a word most of its files contain: the repository is not yet in GitHub's code index, which a repository cannot ask to join. The publish gate stays `gh skill publish --dry-run`; a search listing is never promised, and no install line depends on it. No invariant and no Part 0 rule changes.
 

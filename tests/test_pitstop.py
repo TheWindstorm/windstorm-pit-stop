@@ -719,7 +719,7 @@ def test_G1_14_a_hook_whose_plugin_folder_is_gone_lets_claude_code_go_on(tmp_pat
     assert subprocess.run(["sh", "-c", old], input="{}", capture_output=True, text=True, encoding="utf-8", env=env).returncode == 2
 
 
-def test_G1_14_a_hook_goes_on_where_no_python_3_answers(tmp_path):
+def test_G1_19_a_hook_goes_on_where_no_python_3_answers(tmp_path):
     """Released 0.6.3: where python3 does not answer and python is Python 2, "-I" is an unknown option and each hook
     exits 2, which holds a compaction and keeps a turn from ending. Neither answering, the hook exits 0, says nothing
     and makes nothing; a python that answers is run, and its own exit 2 comes through."""
@@ -4082,7 +4082,7 @@ def test_G2_21_the_stop_hook_starts_the_daily_tune_and_autotune_honours_the_list
     assert stamp.exists()                                                                        # the tune ran, in the background
 
 
-def test_G4_15_a_held_folder_is_held_however_its_path_is_written(tmp_path, monkeypatch):
+def test_G4_63_a_held_folder_is_held_however_its_path_is_written(tmp_path, monkeypatch):
     """A folder on deny_paths is held when the session's folder or the entry goes through a link; every folder held
     by its own path stays held, and what begins the same way is held as text, as before. The same for the needs-you
     list's reading of it."""
@@ -6214,7 +6214,7 @@ def test_G12_27_undo_stops_only_the_timer_and_says_off_only_when_it_read_both_of
 
 
 @pytest.mark.parametrize("system", ["Linux", "Darwin"])
-def test_G12_27_where_the_service_manager_never_answers_only_the_persons_own_word_removes(tmp_path, monkeypatch, capsys, system):
+def test_G12_60_where_the_service_manager_never_answers_only_the_persons_own_word_removes(tmp_path, monkeypatch, capsys, system):
     """Row P32: on a machine whose service manager never answers, undo could never take setup's
     files off again. The refusal names the line that reads the timer and the person's own word; with the word undo
     removes and says not read off, on your word. Any answer wins over the word, and the skill lets an agent pass it
@@ -8327,7 +8327,7 @@ def test_G12_49_the_stand_in_answers_as_systemd_was_seen_to(tmp_path):
 SECRET = "madeup-not-a-secret-7f3a"
 
 
-def test_setup_without_tmux_says_nothing_of_fleet_mode_was_made(tmp_path):
+def test_G12_59_setup_without_tmux_says_nothing_of_fleet_mode_was_made(tmp_path):
     """Seen in a made-up home: with --apply --fleet and no tmux, setup wrote its settings in the steps before and then
     said "Nothing done." The line speaks of fleet mode only, and nothing of fleet mode is there after it."""
     h, b = tmp_path / "h", tmp_path / "b"
