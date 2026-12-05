@@ -127,6 +127,8 @@ An automatic compaction is held by a PreCompact hook until the session reaches a
 
 **G1.22 Where no Python answers, the first hook says so once (open).** On a machine where no Python answers a hook (on Windows, the Microsoft Store's app alias alone), the first hook prints one line, written by the shell alone, with the one step that makes Pit Stop work there, and never again; every other hook still exits 0 and makes nothing. Row P153. Proof: `test_G1_22_where_no_python_answers_the_first_hook_says_so_once`.
 
+**G1.23 Status asks the hooks' Python question as a hook does (open).** On Windows, status runs the hooks' own probe in the shell Claude Code uses for hooks, with that shell's PATH, and says Python answers only when that probe answers; a Python beside the one running status does not count. Row P162. Proof: `test_G1_23_on_windows_status_asks_the_hooks_python_question_as_a_hook_does`.
+
 ### G2 Refresh point tuned per folder
 `/pit-stop optimize` and a daily background tune read a folder's own session history and set its idle point, window and hook ceiling, moving one step at a time and checking each move before the next.
 
@@ -884,6 +886,8 @@ A codon or a PROMISES row counts as proven only by a test the runner collected a
 **G19.15 A row with a stand-in is proven before its tag (open).** Every row in `PROMISES.json` says in `stand_in` what its test stands in for when its verdict leans on how Claude Code, tmux, the service manager, git or GitHub answers, or `none`. `tests/test_promises.py` refuses a version while a row due in it has a stand-in and an empty `proven` line, so such a row is seen on a real machine before its version is tagged. Row P146. Proof: `test_G19_15_a_row_with_a_stand_in_is_proven_before_its_tag`.
 
 **G19.16 The gate stops at its own limit (open).** On every system where the suite's gate runs, its own time limit stops the run and every child the run started there (on Windows a Job Object), and the gate names the test that was running. Row P160. Proof: `test_G19_16_the_gate_stops_at_its_own_limit`.
+
+**G19.17 The Windows job is green only when every named test passed (open).** A step outside the test process fails the Windows job when any test it names skipped or did not run; each of the three hook commands is run with a stand-in python3 and a working python and must reach its script. Row P163. Proof: `test_G19_17_the_windows_job_is_green_only_when_every_named_test_passed`.
 
 ## Part 5. Milestones
 

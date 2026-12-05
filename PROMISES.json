@@ -2193,6 +2193,20 @@
    "moved_by_person": ""
   },
   {
+   "id": "P163",
+   "codon": "G19.17",
+   "issue": 236,
+   "owner": "maintainer",
+   "first_ship_in": "0.6.5",
+   "ship_in": "0.6.5",
+   "seen": "2026-12-05, read in the workflow and the tests at 6598bc5. On the runs read, every named test PASSED on both Windows legs (run 47562302666), so nothing went wrong yet. CI's Windows job runs seven tests by name. Four of them (G1.12, G1.13, G1.14, G1.19) run the real hook line in Git Bash and skip when no Git Bash is found. The gate turns a skip into a failure only on a whole-suite run, so if the runner's image ever moved or dropped Git, those four would skip and the job would still be green. Also: only G1.13 runs a hook command's fallback from `python3` to `python`, and only for PreCompact; if the fallback went from the Stop or SessionStart command, every test would still pass.",
+   "promise": "The Windows job is green only when every test it names PASSED (a skip or a missing test fails it), read by a step outside the test process. Each of the three hook commands is run with a stand-in `python3` that runs nothing and a working `python`, and must reach its Python script and give that script's answer.",
+   "test": "test_G19_17_the_windows_job_is_green_only_when_every_named_test_passed",
+   "proven": "",
+   "moved_why": "",
+   "moved_by_person": ""
+  },
+  {
    "id": "P164",
    "codon": "G9.15",
    "issue": 237,
