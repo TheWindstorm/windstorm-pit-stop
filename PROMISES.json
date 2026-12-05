@@ -1995,6 +1995,20 @@
    "moved_by_person": ""
   },
   {
+   "id": "P149",
+   "codon": "G12.70",
+   "issue": 225,
+   "owner": "maintainer",
+   "first_ship_in": "0.6.5",
+   "ship_in": "0.6.5",
+   "seen": "2026-12-05, read in the code of the 0.6.4 release head, not seen on a machine: read_json(path, default) in scripts/pitstop_common.py gives its caller's default for any file it cannot read: one that is not JSON and, since 0.6.4 reads JSON as UTF-8 on every system, one whose bytes are not UTF-8. A caller such as the config read then goes on as if the file were empty. No file is written from such a read: each write of a person's file reads it first with read_json_strict, which refuses. Every JSON file Pit Stop itself writes is ASCII.",
+   "promise": "Each read of a JSON file has three answers: the data, no file, or could not be read, with the reason. A caller that could not read a file says so in its own words and never goes on as if the file were empty.",
+   "test": "",
+   "proven": "",
+   "moved_why": "",
+   "moved_by_person": ""
+  },
+  {
    "id": "P150",
    "codon": "G12.71",
    "issue": 226,
