@@ -1698,6 +1698,20 @@
    "proven": "",
    "moved_why": "",
    "moved_by_person": ""
+  },
+  {
+   "id": "P148",
+   "codon": "G12.69",
+   "issue": 224,
+   "owner": "maintainer",
+   "first_ship_in": "0.6.4",
+   "ship_in": "0.6.4",
+   "seen": "2026-12-05, once, on one Windows 11 laptop in a test account: Claude Code's own settings.json, written with LF line ends, came back with CRLF line ends after setup --apply and still CRLF after setup --undo, whose words say \"put back as it was before setup\"; the JSON was the same, the bytes were not. Pit Stop writes a person's file in text mode, and on Windows text mode turns each line end into CRLF; the same writer serves a folder's settings.local.json and the MEMORY.md trim. Read in the code, not yet seen on a machine: that writer and the trim's read also use the system's code page on Windows, not UTF-8.",
+   "promise": "A person's file Pit Stop writes keeps the line ends it has: LF stays LF, CRLF stays CRLF, a new file is LF, and its text is UTF-8 on every system. A file that mixes both gets the line end most of its lines have, because Pit Stop writes the whole file again from its values. Undo's \"put back as it was before setup\" is then true byte for byte for a file with one kind of line end.",
+   "test": "test_G12_69_a_persons_file_keeps_its_own_line_ends",
+   "proven": "",
+   "moved_why": "",
+   "moved_by_person": ""
   }
  ],
  "declined": []
