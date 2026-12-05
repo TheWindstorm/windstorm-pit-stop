@@ -300,7 +300,7 @@ def test_G1_3_hook_default_flex_ceiling(tmp_path):
     q2 = transcript(tmp_path, "g2", [a("tool_use", 170000)])
     assert run_hook({"trigger": "auto", "transcript_path": q2, "session_id": "flex2"}, tmp_path,
                     {"PIT_STOP_DEFAULT_FLEX": "0.5"})[0] == 2
-    assert "PIT_STOP_DEFAULT_FLEX" not in open(os.path.join(ROOT, "hooks", "precompact_wait_for_break.py")).read()
+    assert "PIT_STOP_DEFAULT_FLEX" not in open(os.path.join(ROOT, "hooks", "precompact_wait_for_break.py"), encoding="utf-8").read()
 
 
 def test_G1_4_hook_profile_ceiling(tmp_path):
@@ -359,26 +359,26 @@ def test_G10_3_the_trim_counts_what_it_drops_and_loses_no_link(tmp_path, monkeyp
         monkeypatch.setattr(sys, "argv", ["reading_check.py", "--project", str(tmp_path), *args])
         rcode = rc.main()
         return rcode, capsys.readouterr().out
-    real.write_text(text)
+    real.write_text(text, encoding="utf-8")
     os.chmod(real, 0o664)
     mi.symlink_to(real)
     keep = ("--keep-single", "feedback_x_9.md")
     counted = "Dropped from the index's own words (no memory file is touched; the backup keeps them): " + \
         "; ".join(f"{n} {w}" for n, w in want)
     code, out = run("--trim", *keep)
-    assert code == 0 and counted in out and "(dry run" in out and real.read_text() == text
+    assert code == 0 and counted in out and "(dry run" in out and real.read_text(encoding="utf-8") == text
     code, out = run("--trim", "--write", *keep)
-    assert code == 0 and counted in out and real.read_text() == rc.trim(text, {"feedback_x_9.md"})
+    assert code == 0 and counted in out and real.read_text(encoding="utf-8") == rc.trim(text, {"feedback_x_9.md"})
     assert mi.is_symlink() and os.stat(real).st_mode & 0o777 == 0o664 and not list(home.rglob("*.tmp-pitstop"))
     baks = list(home.rglob("*.bak-pitstop-*"))
-    assert len(baks) == 1 and baks[0].read_text() == text                                  # the words are kept
-    mi.write_text("- [A](user_a.md)\n")
+    assert len(baks) == 1 and baks[0].read_text(encoding="utf-8") == text                                  # the words are kept
+    mi.write_text("- [A](user_a.md)\n", encoding="utf-8")
     code, out = run("--trim")
     assert code == 0 and "(no memory file is touched): nothing" in out
     two = "".join(f"- [T{i}](feedback_x_{i}.md) — see [other](extra_{i}.md)\n" for i in range(4))
     mi.write_text(two)                                                                     # a link inside a description
     code, out = run("--trim", "--write")
-    assert code == 1 and "REFUSING: 4 link(s) would be lost" in out and mi.read_text() == two
+    assert code == 1 and "REFUSING: 4 link(s) would be lost" in out and mi.read_text(encoding="utf-8") == two
     mi.unlink()
     mi.symlink_to(home / "gone" / "MEMORY.md")
     code, out = run("--trim", "--write")                                                   # a link to a missing target: none
@@ -401,7 +401,7 @@ def test_G10_4_the_trims_refusal_says_which_lines_and_what_to_do(tmp_path, monke
     monkeypatch.setattr(pc, "CLAUDE_DIR", str(tmp_path / "none"))
 
     def refused(text, n, at):
-        mi.write_text(text)
+        mi.write_text(text, encoding="utf-8")
         for args in (("--trim",), ("--trim", "--write")):
             monkeypatch.setattr(sys, "argv", ["reading_check.py", "--project", str(tmp_path), *args])
             assert rc.main() == 1
@@ -410,17 +410,17 @@ def test_G10_4_the_trims_refusal_says_which_lines_and_what_to_do(tmp_path, monke
                 f"REFUSING: {n} link(s) would be lost, so nothing was written. They are on line(s) {at} of the memory "
                 f"index. Put each link on a line of its own that starts with \"- [\", then run this again."), out
             assert "Secret" not in out, out
-            assert mi.read_text() == text and [p.name for p in tmp_path.iterdir()] == ["MEMORY.md"]
+            assert mi.read_text(encoding="utf-8") == text and [p.name for p in tmp_path.iterdir()] == ["MEMORY.md"]
     two = "# Top\n\n" + "".join(f"- [T{i}](feedback_x_{i}.md) — see [Secret](extra_{i}.md)\n" for i in range(4))
     refused(two, 4, "3, 4, 5, 6")
     refused("free [a](a.md) and [b](b.md)\n# [Secret](extra_h.md)\n- [L](lone.md) — x\n", 1, "2")      # a heading's link
     refused("- [L](lone.md) — " + "y " * 60 + "[Secret](extra_c.md)\n", 1, "1")                        # past the cut
     refused("- [L](lone.md) — x\n- [L](lone.md) — [Secret](extra_d.md)\n", 1, "2")                     # a duplicate line
     refused("- [L](lone.md) — x\u2028y\n# [Secret](extra_e.md) [Secret](extra_f.md)\n", 2, "2")        # an editor's count
-    mi.write_text("# Top\n\n" + "".join(f"- [T{i}](feedback_x_{i}.md)\n- [O](extra_{i}.md)\n" for i in range(4)))
+    mi.write_text("# Top\n\n" + "".join(f"- [T{i}](feedback_x_{i}.md)\n- [O](extra_{i}.md)\n" for i in range(4)), encoding="utf-8")
     monkeypatch.setattr(sys, "argv", ["reading_check.py", "--project", str(tmp_path), "--trim", "--write"])
     assert rc.main() == 0 and "links kept 8/8" in capsys.readouterr().out
-    assert all(f"(extra_{i}.md)" in mi.read_text() and f"(feedback_x_{i}.md)" in mi.read_text() for i in range(4))
+    assert all(f"(extra_{i}.md)" in mi.read_text(encoding="utf-8") and f"(feedback_x_{i}.md)" in mi.read_text(encoding="utf-8") for i in range(4))
 
 
 
@@ -6036,7 +6036,7 @@ def test_G4_48_status_says_when_the_helpers_last_run_failed(tmp_path, monkeypatc
         assert "Nothing needs you." in page(flight, good, words=words)
     # a file of that name setup did not write is not read at all
     f = su.PLIST if darwin else os.path.join(su.UNIT_DIR, "pit-stop-restart.service")
-    body = open(f).read()
+    body = open(f, encoding="utf-8").read()
     with open(f, "w") as x:
         x.write("a person's own file\n")
     asked.clear()
@@ -6940,10 +6940,10 @@ def test_G12_9_no_bytecode_is_written_beside_the_code(tmp_path):
     import shutil
     own = {os.path.splitext(os.path.basename(f))[0] for f in glob.glob(os.path.join(ROOT, "scripts", "*.py"))}
     entries = [f for f in sorted(glob.glob(os.path.join(ROOT, "hooks", "*.py")) + glob.glob(os.path.join(ROOT, "scripts", "*.py")))
-               if re.search(r"^if __name__ == .__main__.", open(f).read(), re.M)]
+               if re.search(r"^if __name__ == .__main__.", open(f, encoding="utf-8").read(), re.M)]
     assert len(entries) >= 14
     for f in entries:                                       # the line, before the first import of a module of our own
-        lines = open(f).read().splitlines()
+        lines = open(f, encoding="utf-8").read().splitlines()
         at = [i for i, l in enumerate(lines) if l.startswith("sys.dont_write_bytecode = True")]
         mine = [i for i, l in enumerate(lines) if re.match(r"\s*(import|from) (" + "|".join(sorted(own)) + r")\b", l)]
         assert at, f"{os.path.basename(f)} does not set sys.dont_write_bytecode"
@@ -6984,7 +6984,7 @@ def test_G12_10_undo_names_only_what_pit_stop_wrote(tmp_path, monkeypatch, capsy
     import pitstop_common as pc
     code = ""
     for f in glob.glob(os.path.join(ROOT, "hooks", "*.py")) + glob.glob(os.path.join(ROOT, "scripts", "*.py")):
-        code += open(f).read()
+        code += open(f, encoding="utf-8").read()
     written = set(re.findall(r'os\.path\.join\((?:pc\.)?(?:STATE_DIR|STATE), ["\']([^"\']+)["\']', code))
     assert written and written <= pc.STATE_NAMES, written - pc.STATE_NAMES            # the list holds every name the code writes
     for n in ("autotune.log.1", "config.json.bak-pitstop-20261124T032900Z", "tuned"):
@@ -7066,9 +7066,9 @@ def test_G12_12_nothing_made_has_group_or_other_write(tmp_path):
     import re
     import stat
     entries = [f for f in sorted(glob.glob(os.path.join(ROOT, "hooks", "*.py")) + glob.glob(os.path.join(ROOT, "scripts", "*.py")))
-               if re.search(r"^if __name__ == .__main__.", open(f).read(), re.M)]
+               if re.search(r"^if __name__ == .__main__.", open(f, encoding="utf-8").read(), re.M)]
     for f in entries:                                                   # the line, right after G12.9's, in every entry file
-        lines = open(f).read().splitlines()
+        lines = open(f, encoding="utf-8").read().splitlines()
         i = next(i for i, l in enumerate(lines) if l.startswith("sys.dont_write_bytecode = True"))
         assert lines[i + 1].startswith("os.umask(os.umask(0) | 0o022)"), os.path.basename(f)
     home, cfg, proj = tmp_path / "home", tmp_path / "home" / ".claude", tmp_path / "home" / "proj"
@@ -9595,3 +9595,46 @@ def test_G6_32_on_windows_claude_updates_with_fleet_names_the_real_cause(monkeyp
         assert ("needs --fleet" in out) is (not real), out
     assert "not on Windows yet: nothing switched on" in su.CLAUDE_UPDATES_WIN_SAID
     assert "needs --fleet" not in su.CLAUDE_UPDATES_WIN_SAID
+
+
+def test_G12_69_a_file_that_is_not_utf8_gets_its_third_answer(tmp_path, monkeypatch, capsys):
+    """Row P148, the readers its cure moved to UTF-8: a file whose bytes are not UTF-8 (here Windows' code page's long
+    dash, 0x97) is never a Python traceback and never read as empty. The memory trim says so in its own words and
+    leaves the file as it was, bytes summed before and after; read_json_strict gives (None, why), so setup's put-back
+    writes nothing; restart.json's hold list and the helper's tries record read as could-not-be-read."""
+    import hashlib
+    import pitstop_common as pc
+    import reading_check as rc
+    import setup as su
+    import restart_at_break as rab
+    sha = lambda p: hashlib.sha256(open(p, "rb").read()).hexdigest()
+    mi = tmp_path / "MEMORY.md"
+    mi.write_bytes(b"# Top\n\n- [A](feedback_a.md) \x97 a line\n")
+    before, names = sha(mi), sorted(p.name for p in tmp_path.iterdir())
+    monkeypatch.setattr(pc, "memory_index", lambda project: str(mi))
+    monkeypatch.setattr(pc, "CLAUDE_DIR", str(tmp_path / "none"))
+    for args in ((), ("--trim",), ("--trim", "--write")):
+        monkeypatch.setattr(sys, "argv", ["reading_check.py", "--project", str(tmp_path), *args])
+        assert rc.main() == 1, args
+        out = capsys.readouterr().out
+        assert out.splitlines()[-1].startswith("Memory index: MEMORY.md is not UTF-8; nothing changed"), out
+        assert "Traceback" not in out and "Trimmed" not in out, out
+        assert sha(mi) == before and sorted(p.name for p in tmp_path.iterdir()) == names, args
+    js = tmp_path / "settings.json"
+    js.write_bytes(b'{"theme": "\x97"}\n')
+    jsum = sha(js)
+    data, why = pc.read_json_strict(str(js))
+    assert data is None and why.startswith("UnicodeDecodeError"), (data, why)
+    said = su._put_back(str(js), lambda d: d.update(x=1))
+    assert said and said.startswith("NOT changed:") and "UnicodeDecodeError" in said, said
+    assert sha(js) == jsum and not list(tmp_path.glob("settings.json.bak-pitstop-*"))
+    monkeypatch.setattr(pc, "STATE_DIR", str(tmp_path / "state"))
+    os.makedirs(pc.STATE_DIR)
+    (tmp_path / "state" / "restart.json").write_bytes(b'{"deny_paths": ["/home/\x97"]}\n')
+    assert pc.held_paths() == (None, "UnicodeDecodeError")
+    monkeypatch.setattr(rab, "tries_file", lambda sid: str(tmp_path / "tries.json"))
+    (tmp_path / "tries.json").write_bytes(b'{"said": "\x97"}')
+    assert rab.restart_tries("s", 1)[0] == "unread"
+    bad = tmp_path / "bad.json"
+    bad.write_bytes(b"{not json")
+    assert pc.read_json(str(js), "DEFAULT") == "DEFAULT" == pc.read_json(str(bad), "DEFAULT")   # as bad JSON: no traceback
