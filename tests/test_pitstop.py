@@ -9397,3 +9397,73 @@ def test_W1_W4_W5_setup_and_status_on_windows(monkeypatch, capsys):
     monkeypatch.setattr(su, "open_scan", boom)
     said = needs_you.open_now()
     assert said and "has no attribute" not in said[0] and "AttributeError" in said[0] and "report" in said[0], said
+
+
+def test_G12_69_a_persons_file_keeps_its_own_line_ends(tmp_path, monkeypatch, capsys):
+    """Row P148 (seen 2026-12-05 on a Windows 11 test account): Claude Code's settings.json, LF from Claude Code,
+    came back CRLF after setup --apply and again after --undo, whose words say "put back as it was before setup".
+    A person's file Pit Stop writes keeps the line ends it has: LF stays LF, CRLF stays CRLF, a new file is LF (as
+    Claude Code writes it), and the text is UTF-8 on every system. A file that mixes both cannot keep its bytes,
+    because Pit Stop writes the whole file again from its values: it gets the line end most of its lines have.
+    Bytes are compared after apply -> undo (settings.json and a tuned folder's settings.local.json) and after a
+    MEMORY.md trim, on Linux, macOS and Windows alike."""
+    import reading_check as rc
+
+    def with_ends(text, kind):
+        if kind == "crlf":
+            return text.replace("\n", "\r\n")
+        if kind == "mixed":                       # the first line CRLF, the rest LF: most lines are LF
+            first, rest = text.split("\n", 1)
+            return first + "\r\n" + rest
+        return text
+    for kind in ("lf", "crlf", "mixed"):
+        k = tmp_path / kind
+        k.mkdir()
+        h = _undo_home(k, monkeypatch)
+        pc = h["pc"]
+        planted = {}
+        for path, data in ((h["sp"], h["person"]), (h["local"], json.load(open(h["local"], encoding="utf-8")))):
+            b = with_ends(json.dumps(data, indent=2) + "\n", kind).encode("utf-8")
+            with open(path, "wb") as f:
+                f.write(b)
+            planted[str(path)] = b
+        _setup_out(h, monkeypatch, capsys, "--apply")
+        for path, b in planted.items():
+            now = open(path, "rb").read()
+            if path == str(h["sp"]):                 # the premise: apply really wrote this file
+                assert json.loads(now) != json.loads(b), path
+            if kind == "crlf":
+                assert now.count(b"\n") == now.count(b"\r\n"), (kind, path, now[:80])
+            else:
+                assert b"\r" not in now, (kind, path, now[:80])
+        _setup_out(h, monkeypatch, capsys, "--undo")
+        for path, b in planted.items():
+            want = b.replace(b"\r\n", b"\n") if kind == "mixed" else b
+            assert open(path, "rb").read() == want, (kind, path)
+    new = tmp_path / "new" / "settings.json"
+    pc.write_person_json(str(new), {"a": "é"})
+    assert open(new, "rb").read() == '{\n  "a": "\\u00e9"\n}\n'.encode("utf-8")
+    pc.write_json_atomic(str(tmp_path / "new" / "own.json"), {"b": 1})
+    assert open(tmp_path / "new" / "own.json", "rb").read() == b'{\n  "b": 1\n}\n'
+    own = tmp_path / "new" / "kept.json"
+    own.write_bytes(b'{\r\n  "b": 1\r\n}\r\n')
+    pc.write_json_atomic(str(own), {"b": 2})
+    assert own.read_bytes() == b'{\r\n  "b": 2\r\n}\r\n'
+    # the trim: a MEMORY.md with each kind of line end; the trim's own words hold a dash that is not ASCII
+    body = "# Old heading\n- [A one](user_a.md) - hook a\n- [B two](user_b.md) - hook b\n"
+    for kind in ("lf", "crlf", "mixed"):
+        home = tmp_path / ("mem-" + kind)
+        home.mkdir()
+        mi = home / "MEMORY.md"
+        for f in ("user_a.md", "user_b.md"):
+            (home / f).write_text("x\n")
+        monkeypatch.setattr(pc, "memory_index", lambda project, mi=mi: str(mi))
+        planted = with_ends(body, kind).encode("utf-8")
+        mi.write_bytes(planted)
+        monkeypatch.setattr(sys, "argv", ["reading_check.py", "--project", str(home), "--trim", "--write"])
+        assert rc.main() == 0
+        capsys.readouterr()
+        end = "\r\n" if kind == "crlf" else "\n"
+        assert mi.read_bytes() == rc.trim(body).replace("\n", end).encode("utf-8"), kind
+        baks = list(home.glob("MEMORY.md.bak-pitstop-*"))
+        assert len(baks) == 1 and baks[0].read_bytes() == planted, kind
