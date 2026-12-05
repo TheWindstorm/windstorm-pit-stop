@@ -364,6 +364,19 @@ Without daily tuning, a folder first used after setup has no points of its own, 
 
 Run the tests: `python3 -m pytest tests/`. CI runs them on Linux. They were run once on that Mac, by Apple's `/usr/bin/python3` (3.9.6). Run as CI runs them, 90 failed, 127 passed and 2 ended in errors; 80 of those 92 had one cause, which is in the suite, not in Pit Stop: Apple's Python keeps its bytecode under `~/Library/Caches/com.apple.python`, and the suite's guard counts that as a test reaching the real home. With that folder moved to a temporary one (`python3 -X pycache_prefix=<a temporary folder> -m pytest tests/`), 206 of 217 passed. Each of the other 11 was read in its test and in the code, and each assumes Linux (row P65, due 0.6.4); none showed a fault in Pit Stop. So on a Mac these have no passing test, and this is what the sitting above saw of each by hand, once, on a Mac test account, under launchd: G12.17, undo (the launch agent, the launcher and the catalog entry put back; a home where setup made every file, not seen on a Mac); G12.18, the walk (the Homebrew folder, in Staying up to date); G12.22, "set up" only when the timer is read running (seen in one direction: the words came while launchd showed the job loaded; that they are held back when it is not loaded was not seen on a Mac); G12.23, nothing setup writes names a version folder (the launch agent's command names the launcher, and it kept working across both updates; the launcher's own text was not read for it); G12.8, G12.15, G12.20 and G12.21, not seen on a Mac. G19.7 and invariant 8 are about the suite itself. Two tests open their own Python's folder to every account. They do it only after reading that its real path is the folder the test made; anywhere else, as with Apple's Python, they change nothing and are reported as not run here (row P67; not yet run on a Mac in this form). On any machine, `sh tests/smoke_hooks.sh` runs each hook's real command line in a throwaway folder and says PASS or FAIL per check (it starts no session and installs nothing).
 
+## Report a problem
+
+Open an issue at [github.com/TheWindstorm/windstorm-pit-stop/issues](https://github.com/TheWindstorm/windstorm-pit-stop/issues). Please put in:
+
+- what you ran: the command, or what you typed in Claude Code;
+- what it printed, and its exit code where there is one;
+- your system and its version (for example Windows 11, macOS 14, Ubuntu 24.04);
+- your Python version (`python3 --version`, or `python --version` on Windows);
+- your Claude Code version (`claude --version`);
+- your Pit Stop version: the name of the folder under `~/.claude/plugins/cache/thewindstorm/windstorm-pit-stop/`.
+
+Issues are public: leave out keys, the paths of your key files, and any name you keep private.
+
 ## Credits
 
 The hook and the restart helper were first built by **Windy Boss**, an AI agent in The Windstorm's Windy fleet, on a Mac mini in November 2026. They were then ported to Linux and packaged here.
