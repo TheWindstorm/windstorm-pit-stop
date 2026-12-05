@@ -28,6 +28,22 @@ jobs:
       - run: python -m pytest -v -o console_output_style=classic tests/
         env:
           COLUMNS: "4096"
+  windows:
+    # The whole suite on a stock Windows, for a draft branch only: read by name against the known failures.
+    runs-on: windows-2025
+    strategy:
+      fail-fast: false
+      matrix:
+        python: ["3.10", "3.13"]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python }}
+      - run: python -m pip install pytest
+      - run: python -m pytest -v -o console_output_style=classic tests/
+        env:
+          COLUMNS: "4096"
   windows-answers:
     # The six tests whose Windows answer counts only from a Windows run, by name, at the head to be tagged.
     # Only these six: the rest of the suite on Windows still has its known failures (tests not built for Windows
