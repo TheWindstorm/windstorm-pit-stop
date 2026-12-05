@@ -467,7 +467,7 @@ Pit Stop tells which way Claude Code was installed on a machine, which version a
 
 **G6.31 On Windows an npm install is named as npm (open).** The install reading in `scripts/install_method.py` names an npm install of Claude Code reached through npm's claude.cmd launcher on Windows as npm, with its version. Row P142. Proof: `test_G6_31_on_windows_an_npm_install_is_named_as_npm`.
 
-**G6.32 On Windows --claude-updates with --fleet names the real cause (open).** `scripts/setup.py` on Windows, given --fleet with --claude-updates, says that fleet mode, and with it Pit Stop's updates of Claude Code, is not on Windows yet, so nothing was switched on; it never says --fleet is missing when it was given. Row P145. Proof: `test_G6_32_on_windows_claude_updates_with_fleet_names_the_real_cause`.
+**G6.32 On Windows --claude-updates with --fleet names the real cause.** `scripts/setup.py` on Windows, given --fleet with --claude-updates, says that fleet mode, and with it Pit Stop's updates of Claude Code, is not on Windows yet, so nothing was switched on; it never says --fleet is missing when it was given. Row P145. Proof: `test_G6_32_on_windows_claude_updates_with_fleet_names_the_real_cause`.
 
 ### G7 Pit Stop keeps itself current
 
