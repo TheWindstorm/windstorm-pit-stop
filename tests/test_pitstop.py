@@ -7407,6 +7407,16 @@ def made_python(folder=None):
     program's folder open starts the program while its folder is closed, and the child opens its own folder."""
     import shlex
     folder = folder or os.path.join(os.path.dirname(os.environ["HOME"]), "made-python")
+    if os.name == "nt":
+        # Windows starts no "#!" script (WinError 193, seen in CI when this ran first): the stand-in there is a
+        # venv's own python.exe, a real program that runs this interpreter.
+        p = os.path.join(str(folder), "Scripts", "python.exe")
+        if not os.path.exists(p):
+            subprocess.run([os.path.realpath(sys.executable), "-I", "-m", "venv", "--without-pip", str(folder)],
+                           env=_child_env(dict(os.environ)), capture_output=True, timeout=180, check=True)
+        assert subprocess.run([p, "-I", "-B", "-c", "import encodings, json"], capture_output=True,
+                              timeout=60).returncode == 0, f"the Python stand-in at {p} does not start"
+        return p
     p = os.path.join(str(folder), "python3")
     if not os.path.exists(p):
         os.makedirs(str(folder), mode=0o700, exist_ok=True)
