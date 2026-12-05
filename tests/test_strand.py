@@ -166,7 +166,7 @@ def test_INV8_every_file_and_setting_has_a_codon():
         assert any(rel in sp for sp in spans), f"{rel} has no codon"
     open_text = "\n".join(t for _, _, t, is_open in codons() if is_open)
     for rel in named:
-        if "*" in rel or "<" in rel:
+        if "*" in rel or "<" in rel or rel.endswith("__pycache__"):   # bytecode folders exist only once Python ran
             continue
         if not os.path.exists(os.path.join(ROOT, rel)):
             open_spans = re.findall(r"`([^`\n]+)`", open_text)
