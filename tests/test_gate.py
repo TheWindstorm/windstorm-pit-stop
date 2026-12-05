@@ -21,6 +21,8 @@ def _child_env(env):
     env = dict(env)
     if os.name == "nt":
         env.setdefault("SYSTEMROOT", os.environ.get("SYSTEMROOT", r"C:\Windows"))
+    if os.environ.get("PYTHONPYCACHEPREFIX"):     # the run's own bytecode folder (conftest), never the real home's
+        env.setdefault("PYTHONPYCACHEPREFIX", os.environ["PYTHONPYCACHEPREFIX"])
     return env
 
 

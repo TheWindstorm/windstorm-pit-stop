@@ -58,6 +58,13 @@ _RUN_TEMP = os.path.join(_SESSION_TMP, "tmp")
 os.makedirs(_RUN_TEMP)
 os.environ.update(TEMP=_RUN_TEMP, TMP=_RUN_TEMP, TMPDIR=_RUN_TEMP)
 tempfile.tempdir = _RUN_TEMP
+# Apple's Python (/usr/bin/python3), run without -I, writes the bytecode of what it imports under the account's
+# ~/Library/Caches/com.apple.python, which is the real home (seen on a Mac test account: the suite's home guard counted
+# it). Every child this run starts, and this process from here on, keeps its bytecode in the run's own folder instead.
+# Pit Stop itself runs with -I, which reads no PYTHON* variable: this is the suite's, not the product's.
+_PYC = os.path.join(_SESSION_TMP, "pycache")
+os.environ["PYTHONPYCACHEPREFIX"] = _PYC
+sys.pycache_prefix = _PYC
 os.makedirs(os.environ["HOME"])
 os.makedirs(os.environ["TMUX_TMPDIR"])
 _SYSTEM = ("tmux", "claude", "crontab", "systemctl", "loginctl", "launchctl")
