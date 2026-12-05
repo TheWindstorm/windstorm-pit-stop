@@ -1,11 +1,5 @@
 # Windstorm Pit Stop
 
-> **Windows: do not use Pit Stop 0.6.3.** On Windows, 0.6.3's Stop hook runs a version check that sends a Ctrl+C to its console. On a stock Windows test machine it stopped the very program that made the check. In a Claude Code session, a Ctrl+C at the end of a turn interrupts it, and two in a row end the session. If 0.6.3 is installed on Windows, switch it off:
->
-> `claude plugin disable windstorm-pit-stop@thewindstorm`
->
-> The fix comes in 0.6.4, and this note comes off at that release. Linux and macOS are not affected. Details: [issue #201](https://github.com/TheWindstorm/windstorm-pit-stop/issues/201).
-
 **A context optimizer for Claude Code, by The Windstorm.**
 
 Free and open source. By [The Windstorm on GitHub](https://github.com/TheWindstorm) (github.com/TheWindstorm). This page: [github.com/TheWindstorm/windstorm-pit-stop](https://github.com/TheWindstorm/windstorm-pit-stop).
