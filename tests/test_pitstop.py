@@ -9401,6 +9401,39 @@ def _to_a_reader_that_stopped(argv, payload, env, between=None):
     return (p.returncode, p.stderr.decode("utf-8", "replace")), (o.returncode, o.stdout.decode("utf-8", "replace"))
 
 
+def test_G3_14_a_full_disk_is_not_a_stopped_reader():
+    """The guard takes only a reader that stopped: BrokenPipeError, or errno EPIPE or EINVAL. Any other OSError is
+    raised as before: stdout sent to a file on a full disk (ENOSPC) must not go silent and still end 0. The four
+    copies are one (the test above), so this one copy answers for all."""
+    import errno
+    import pitstop_common as pc
+
+    class Stream:
+        def __init__(self, err):
+            self.err = err
+
+        def write(self, text):
+            raise self.err
+
+        def flush(self):
+            raise self.err
+
+        def fileno(self):
+            raise ValueError("no file here")     # the guard's move to the null device has nothing to move
+
+    for err in (OSError(errno.ENOSPC, "No space left on device"), OSError(errno.EIO, "Input/output error")):
+        guarded = pc._ToAReaderThatMayStop(Stream(err))
+        for act in (lambda: guarded.write("a line\n"), guarded.flush):
+            with pytest.raises(OSError) as e:
+                act()
+            assert e.value is err
+    for err in (BrokenPipeError(errno.EPIPE, "Broken pipe"), OSError(errno.EPIPE, "Broken pipe"),
+                OSError(errno.EINVAL, "Invalid argument")):
+        guarded = pc._ToAReaderThatMayStop(Stream(err))
+        assert guarded.write("a line\n") == len("a line\n")
+        guarded.flush()
+
+
 def test_G3_14_the_four_copies_of_the_closed_reader_guard_are_one():
     """The guard lives in four files that start before anything shared can load (pitstop_common, the launcher, the
     PreCompact hook, release_check). Each holds exactly one copy of the class and of the loop that puts it on stdout
