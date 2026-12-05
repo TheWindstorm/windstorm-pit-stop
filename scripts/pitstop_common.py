@@ -176,7 +176,7 @@ def read_json_strict(path):
     if not os.path.exists(path):
         return {}, None
     try:
-        with open(path) as f:
+        with open(path, encoding="utf-8") as f:   # G12.69: UTF-8 on every system, never Windows' code page
             return json.load(f), None
     except Exception as e:
         return None, f"{type(e).__name__}: {str(e)[:80]}"
@@ -193,18 +193,38 @@ def parse_ts(s):
 
 def read_json(path, default=None):
     try:
-        with open(path) as f:
+        with open(path, encoding="utf-8") as f:
             return json.load(f)
     except Exception:
         return default
 
 
+def line_end_of(path):
+    """The line end a file keeps when Pit Stop writes it again (G12.69): "\r\n" where most of its line ends are
+    CRLF, else "\n", which is also what a new file gets (as Claude Code writes it). A file that mixes both cannot keep
+    its bytes, since the whole file is written again from its values: it gets the end most of its lines have."""
+    try:
+        with open(path, "rb") as f:
+            b = f.read()
+    except OSError:
+        return "\n"
+    crlf = b.count(b"\r\n")
+    return "\r\n" if crlf > b.count(b"\n") - crlf else "\n"
+
+
+def _text_out(fd, text, end):
+    """Write TEXT to the open file descriptor FD as UTF-8 with END as each line end, as it is on every system
+    (newline="": Windows' text mode would turn each "\n" into "\r\n")."""
+    with os.fdopen(fd, "w", encoding="utf-8", newline="") as f:
+        f.write(text.replace("\r\n", "\n").replace("\n", end))
+
+
 def write_json_atomic(path, data, mode=0o600):
     os.makedirs(os.path.dirname(path), exist_ok=True)
     tmp = path + ".tmp-pitstop"
-    with os.fdopen(os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, mode & 0o755), "w") as f:   # its mode from the start (G12.12)
-        json.dump(data, f, indent=2)
-        f.write("\n")
+    end = line_end_of(path)        # G12.69: restart.json and config.json may be edited by hand; they keep their ends
+    _text_out(os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, mode & 0o755),   # its mode from the start (G12.12)
+              json.dumps(data, indent=2) + "\n", end)
     os.chmod(tmp, mode & 0o755)
     os.replace(tmp, path)
 
@@ -226,8 +246,8 @@ def write_person_text(path, text, new_mode=0o600):
     mode = os.stat(real).st_mode & 0o777 if os.path.exists(real) else new_mode & 0o755
     os.makedirs(os.path.dirname(real), exist_ok=True)
     tmp = real + ".tmp-pitstop"
-    with os.fdopen(os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, mode & 0o755), "w") as f:
-        f.write(text)
+    end = line_end_of(real)        # G12.69: the person's own line ends, LF for a new file; UTF-8 on every system
+    _text_out(os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, mode & 0o755), text, end)
     os.chmod(tmp, mode)
     os.replace(tmp, real)
 

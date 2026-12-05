@@ -440,7 +440,7 @@ def save(d, page, share_page):
     for name, body in (("checkup.html", page), ("checkup-share.html", share_page)):
         if body:
             p = os.path.join(DIR, name)
-            with open(p, "w") as f:
+            with open(p, "w", encoding="utf-8") as f:   # the page says charset utf-8; Windows' code page is not (G12.69)
                 f.write(body)
             paths.append(p)
     return paths
