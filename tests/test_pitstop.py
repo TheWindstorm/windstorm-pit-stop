@@ -9401,7 +9401,7 @@ def test_G4_71_on_windows_fleet_mode_names_claude_codes_reason_and_promises_no_r
     said = pc.FLEET_WIN_SAID
     assert said == su.FLEET_WIN_SAID
     assert said.startswith("fleet mode is not on Windows: it restarts a session by typing /restart into it, ")
-    assert "Claude Code (2.1.336, the newest we read) does not offer /restart on Windows" in said
+    assert "Claude Code (2.1.337, the newest we read) does not offer /restart on Windows" in said
     assert "end each session at a break and start it again with claude --resume" in said
     for word in ("systemd", "0.6.5", "due in", "tmux", "yet"):        # W4 FALSE (12-04): no release is promised a restart
         assert word not in said, word
@@ -9410,7 +9410,7 @@ def test_G4_71_on_windows_fleet_mode_names_claude_codes_reason_and_promises_no_r
     out = capsys.readouterr().out
     assert code == 0 and "systemd" not in out and out.count("fleet mode is not on Windows:") == 2, out
     readme = open(os.path.join(ROOT, "README.md"), encoding="utf-8").read()
-    assert "Claude Code does not offer `/restart` on Windows, read in Claude Code 2.1.336's code, not yet seen on Windows" in readme
+    assert "Claude Code does not offer `/restart` on Windows, read in Claude Code 2.1.337's code, not yet seen on Windows" in readme
 
 
 def test_G8_16_status_never_shows_a_python_error_as_the_persons_line(monkeypatch):

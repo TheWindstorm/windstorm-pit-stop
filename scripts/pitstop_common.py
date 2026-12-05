@@ -885,7 +885,7 @@ PY_SHOWN = "python" if sys.platform == "win32" else "python3"
 WIN_BY_HAND = "on Windows, end each at a break and start it again with claude --resume"
 # W4 (FALSE ruled 12-04): no version is promised; Claude Code's own /restart gate (macOS and Linux only) was read, not seen
 FLEET_WIN_SAID = ("fleet mode is not on Windows: it restarts a session by typing /restart into it, and Claude Code "
-                  "(2.1.336, the newest we read) does not offer /restart on Windows. Until it does, end each session "
+                  "(2.1.337, the newest we read) does not offer /restart on Windows. Until it does, end each session "
                   "at a break and start it again with claude --resume; holding refreshes for a break, tuning, the "
                   "checkup and the status list work here now.")
 
