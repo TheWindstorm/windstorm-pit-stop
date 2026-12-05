@@ -9684,9 +9684,11 @@ def test_G12_71_a_memory_index_an_older_pit_stop_wrote_in_the_code_page_is_writt
     import reading_check as rc
     sha = lambda b: hashlib.sha256(b).hexdigest()
     old = (b"# Memory index: one line per memory\r\n\n- [A](feedback_a.md) \x97 caf\xc3\xa9 note\n"
-           b"- **t:** [B](t_b.md) \xb7 [C](t_c.md)\n- [D](d.md) \x97 a long hook\x85\n")
+           b"- **t:** [B](t_b.md) \xb7 [C](t_c.md)\n- [D](d.md) \x97 a long hook\x85\n"
+           b"- [F](f.md) caf\xc3\xa9\x97 its own \xc2\xb7 dot\n")     # at the edges: an \xe9 then 0x97; a UTF-8 dot stays
     want = (old.replace(b" \x97 ", " \u2014 ".encode()).replace(b" \xb7 ", " \u00b7 ".encode())
-            .replace(b"\x85", "\u2026".encode()))
+            .replace(b"\x85", "\u2026".encode()).replace(b"caf\xc3\xa9\x97", "caf\u00e9\u2014".encode()))
+    assert want.endswith("- [F](f.md) caf\u00e9\u2014 its own \u00b7 dot\n".encode()) and want.count(b"\xc2\xb7") == 2
     mi = tmp_path / "MEMORY.md"
     mi.write_bytes(old)
     if os.name != "nt":
@@ -9702,7 +9704,7 @@ def test_G12_71_a_memory_index_an_older_pit_stop_wrote_in_the_code_page_is_writt
     for args in ((), ("--trim",)):
         code, out = run(*args)
         assert code == 1 and "Traceback" not in out, out
-        assert ("Memory index: 4 byte(s) an older Pit Stop wrote in Windows' code page (its own separators), which "
+        assert ("Memory index: 5 byte(s) an older Pit Stop wrote in Windows' code page (its own separators), which "
                 "Claude Code cannot read as UTF-8; nothing changed. To write them as UTF-8 (a backup is kept), run "
                 "/pit-stop reading with --trim --write.") == out.splitlines()[-1], out
         assert sha(mi.read_bytes()) == sha(old) and [p.name for p in tmp_path.iterdir()] == ["MEMORY.md"]
@@ -9710,7 +9712,7 @@ def test_G12_71_a_memory_index_an_older_pit_stop_wrote_in_the_code_page_is_writt
     assert code == 0 and mi.read_bytes() == want and os.stat(mi).st_mode & 0o777 == mode, (out, mi.read_bytes())
     baks = list(tmp_path.glob("MEMORY.md.bak-pitstop-*"))
     assert len(baks) == 1 and sha(baks[0].read_bytes()) == sha(old)
-    assert "Wrote 4 byte(s) an older Pit Stop wrote in Windows' code page as UTF-8" in out and baks[0].name in out, out
+    assert "Wrote 5 byte(s) an older Pit Stop wrote in Windows' code page as UTF-8" in out and baks[0].name in out, out
     mi.read_bytes().decode("utf-8")
     code, out = run()
     assert code == 0 and "MEMORY.md is not UTF-8" not in out and "older Pit Stop" not in out, out
