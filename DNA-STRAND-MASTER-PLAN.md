@@ -741,6 +741,10 @@ The `/pit-stop` skill's frontmatter avoids what strict YAML parsers reject (G12.
 
 **G12.69 A person's file keeps its own line ends (open).** `write_person_text()` and `write_json_atomic()` in `scripts/pitstop_common.py` write a file with the line ends it has (CRLF only where most of its lines had CRLF, LF for a new file) and as UTF-8, on every system; the trim reads MEMORY.md as UTF-8. Row P148. Proof: `test_G12_69_a_persons_file_keeps_its_own_line_ends`.
 
+**G12.70 A JSON file that cannot be read is never read as empty (open).** `read_json()` in `scripts/pitstop_common.py` gives three answers: the data, no file, or could not be read, with the reason; each caller that could not read a file says so in its own words and never goes on as if it were empty. Row P149. Proof: `test_G12_70_a_json_file_that_cannot_be_read_is_never_read_as_empty`.
+
+**G12.71 A memory index an older Pit Stop wrote in the code page is written as UTF-8 (open).** `reading_check.py` names the single bytes 0.6.3's trim wrote in Windows' code page (0x97, 0xB7, 0x85) and the one step; `--trim --write` writes only those as UTF-8, after a backup, mode kept; any other byte that is not UTF-8 is refused with its one step. Row P150. Proof: `test_G12_71_a_memory_index_an_older_pit_stop_wrote_in_the_code_page_is_written_as_utf8`.
+
 ### G13 Self-update for everyone (open)
 
 Every install, not only fleet mode, moves to a new Pit Stop release by itself and tells the person once.
