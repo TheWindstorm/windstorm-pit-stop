@@ -51,9 +51,10 @@ jobs:
           "tests/test_pitstop.py::test_G1_19_a_hook_goes_on_where_no_python_3_answers"
           "tests/test_pitstop.py::test_G1_19_the_store_aliass_exit_is_said_the_same_everywhere"
           "tests/test_pitstop.py::test_G2_40_on_windows_a_live_session_is_never_said_gone"
+          "tests/test_pitstop.py::test_G3_14_a_line_into_a_reader_that_stopped_ends_with_its_own_code"
         env:
           COLUMNS: "4096"
-      - run: echo "not run here - none beyond the six; the other Windows tests are the known failures of tests not built for Windows yet, each named on its own branch"
+      - run: echo "not run here - none beyond the seven; the other Windows tests are the known failures of tests not built for Windows yet, each named on its own branch"
   release-check:
     # G7.10: only on the release pull request (head branch release-*), and by hand before a tag; not on every push.
     if: github.event_name == 'pull_request' && startsWith(github.head_ref, 'release-')
