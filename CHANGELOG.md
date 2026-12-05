@@ -62,12 +62,13 @@ The memory index:
 
 Python, tests and releases:
 - **Below the Python floor, each program says so and does nothing** (built: G19.10, row P66). The floor the README names is the floor CI runs as its lowest leg. Each program checks the version as its first act and, below the floor, says the version found and the floor, and exits without changing anything.
+- **A line into a program that has stopped reading ends with its own code** (built: G3.14, row P155). Piped into a reader that stops at once (`| head -c 0`), 0.6.3's programs and the note after a compaction ended with exit 120 and two lines of Python on stderr, where a refusal promises 2 and a hook 0. Now each ends with its own code, with no traceback, on Windows too.
 - **The suite changes no folder it did not make** (built: G19.11, row P67). A child a test starts changes a mode only after it reads that the folder is the one the test made. Otherwise the test is reported as not run here, with the reason.
 - **A released tree's own suite is never red by design** (built: G7.12, row P75). The catalog's pin is asked of every tree that comes after a tagged commit, never of the tagged commit itself. A tree whose commit cannot be read is listed as not run here outside CI and fails in CI.
 - **The conformance kit shows its own fill** (built: G16.3, row P18). The kit's first check reads the session's own transcript and passes only when the context reached the window, so a kit that did not fill is told apart from a fault in Pit Stop.
 - Built and tested, not seen by us on a real machine:
   - A stored failed update said as stale or real (row P98): the tests hold made-up records only.
-- Hooks changed: each hook's command now checks that `python` answers before it runs it (row P111), and each hook sets UTF-8 first (row P135). A session loads a plugin's hooks when its process starts: the new hooks load the next time you start Claude Code, or at once in an open session when you type `/reload-plugins` there.
+- Hooks changed: each hook's command now checks that `python` answers before it runs it (row P111), each hook sets UTF-8 first (row P135), and each hook still exits 0 when Claude Code stops reading its output early (row P155). A session loads a plugin's hooks when its process starts: the new hooks load the next time you start Claude Code, or at once in an open session when you type `/reload-plugins` there.
 - Known in 0.6.4, each with its row, due 0.6.5:
   - On Windows, an npm install of Claude Code, reached through its `claude.cmd` launcher, is not yet named as npm, so status cannot name it (row P142).
   - On Windows, `setup --undo` can stop with a Python error where it finds Pit Stop's systemd or launchd files, which setup does not write on Windows; a home copied from Linux or macOS could hold them (row P143).

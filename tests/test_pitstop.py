@@ -9386,6 +9386,66 @@ def test_G3_13_on_windows_liveness_reads_this_process():
     assert pc.pid_state(gone.pid) == "gone"
 
 
+def _to_a_reader_that_stopped(argv, payload, env, between=None):
+    """(exit code, stderr) of ARGV, its stdout a pipe whose reader closed before it started (every write meets a
+    reader that is gone), and (exit code, stdout) of the same command with its stdout read whole."""
+    r, w = os.pipe()
+    os.close(r)
+    try:
+        p = subprocess.run(argv, input=payload.encode("utf-8"), stdout=w, stderr=subprocess.PIPE, env=env, timeout=120)
+    finally:
+        os.close(w)
+    if between:
+        between()
+    o = subprocess.run(argv, input=payload.encode("utf-8"), capture_output=True, env=env, timeout=120)
+    return (p.returncode, p.stderr.decode("utf-8", "replace")), (o.returncode, o.stdout.decode("utf-8", "replace"))
+
+
+def test_G3_14_a_line_into_a_reader_that_stopped_ends_with_its_own_code(tmp_path):
+    """Seen 2026-12-05: piped into `| head -c 0`, every program line and the after-compaction note ended with exit
+    120 and Python's "Exception ignored ... BrokenPipeError" on stderr, where a refusal promises 2 and a hook 0
+    (Windows fails the same write with OSError EINVAL). Each kind of line, run as a person or Claude Code runs it,
+    into a reader that has gone: the same exit code as with the reader there, no traceback, at most one line on
+    stderr (the floor's own line)."""
+    home, cfg = tmp_path / "home", tmp_path / "cfg"
+    (home / ".local" / "share" / "claude" / "versions").mkdir(parents=True)
+    (home / ".local" / "share" / "claude" / "versions" / "2.1.322").write_text("")
+    (cfg / "sessions").mkdir(parents=True)
+    (cfg / "sessions" / "1.json").write_text(json.dumps({"sessionId": "s-up", "pid": os.getpid(), "version": "2.1.319"}))
+    (tmp_path / "not-a-repository").mkdir()
+    env = dict(os.environ, CLAUDE_CONFIG_DIR=str(cfg), HOME=str(home), USERPROFILE=str(home))
+    env.pop("PIT_STOP_CEILING", None)
+    py, scripts, hooks = [sys.executable, "-I"], os.path.join(ROOT, "scripts"), os.path.join(ROOT, "hooks")
+    floor = ("import runpy, sys; sys.version_info = (3, 8, 0, 'final', 0); sys.argv = [sys.argv[1]]; "
+             "runpy.run_path(sys.argv[0], run_name='__main__')")
+    cases = {
+        "stop (a refusal)": (py + [os.path.join(scripts, "release_check.py"), str(tmp_path / "not-a-repository")], "", 2),
+        "need-you": (py + [os.path.join(scripts, "needs_you.py")], "", None),
+        "success": (py + [os.path.join(scripts, "checkup.py")], "", 0),
+        "the floor": (py + ["-c", floor, os.path.join(scripts, "needs_you.py")], "", None),
+        "hook: the note after a compaction": (py + [os.path.join(hooks, "session_start.py")],
+                                              json.dumps({"source": "compact", "cwd": str(tmp_path)}), 0),
+        "hook: the update line at a stop": (py + [os.path.join(hooks, "stop_pit_stop.py")],
+                                            json.dumps({"session_id": "s-up"}), 0),
+        "hook: the keep-list at a compaction": (py + [HOOK], json.dumps({"trigger": "auto", "session_id": "k",
+                                                "transcript_path": transcript(tmp_path, "k", [a("text")])}), 0),
+    }
+    for kind, (argv, payload, promised) in cases.items():
+        again = None
+        if kind == "hook: the update line at a stop":    # said once per version: its stamp goes, so it is said again
+            def again():
+                stamps = glob.glob(str(cfg / "pit-stop" / "nudged" / "*"))
+                assert stamps, "the line was not stamped as said with its reader gone"
+                for f in stamps:
+                    os.remove(f)
+        (closed_code, err), (open_code, out) = _to_a_reader_that_stopped(argv, payload, env, again)
+        if kind != "the floor":
+            assert out.strip(), (kind, "said nothing with its reader there, so this case tests no write", open_code)
+        assert closed_code == open_code and (promised is None or closed_code == promised), (kind, closed_code, open_code, err)
+        assert "Traceback" not in err and "BrokenPipe" not in err and "Errno" not in err, (kind, err)
+        assert len(err.strip().splitlines()) <= (1 if kind == "the floor" else 0), (kind, err)
+
+
 def test_G6_30_newest_installed_is_what_a_new_session_starts(monkeypatch):
     """W3 (real Windows 11, 0.6.3): an old native versions folder (2.1.268) beside mise's 2.1.335, which a new
     session starts. The newest installed is 2.1.335, never the old folder's number; with the native install on

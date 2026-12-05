@@ -22,6 +22,43 @@ for _io in ((sys.stdout, sys.stderr, sys.stdin) if sys.platform == "win32" else 
         _io.reconfigure(encoding="utf-8", errors="replace")
     except Exception:   # noqa: BLE001  no stream (pythonw), or not a text stream: nothing to set
         pass
+# A reader that stops reading (`| head`, a closed hook pipe) never changes how a run ends: a write or flush that
+# finds it gone (BrokenPipeError; OSError EINVAL on Windows) points that stream at the null device and the run goes
+# on, so it ends with its own exit code, no traceback, and Python's own flush at exit finds nothing to fail on.
+class _ToAReaderThatMayStop:
+    def __init__(self, stream):
+        self._stream = stream
+
+    def _gone(self, e):
+        if not isinstance(e, BrokenPipeError) and getattr(e, "errno", None) not in (32, 22):   # EPIPE, EINVAL
+            raise e
+        try:
+            null = os.open(os.devnull, os.O_WRONLY)
+            os.dup2(null, self._stream.fileno())
+            os.close(null)
+        except (OSError, ValueError, AttributeError):
+            pass
+
+    def write(self, text):
+        try:
+            return self._stream.write(text)
+        except OSError as e:
+            self._gone(e)
+            return len(text)
+
+    def flush(self):
+        try:
+            self._stream.flush()
+        except OSError as e:
+            self._gone(e)
+
+    def __getattr__(self, name):
+        return getattr(self._stream, name)
+
+
+for _name in ("stdout", "stderr"):
+    if getattr(sys, _name, None) is not None and not hasattr(getattr(sys, _name), "_stream"):
+        setattr(sys, _name, _ToAReaderThatMayStop(getattr(sys, _name)))
 
 HOME = os.path.expanduser("~")
 CLAUDE_DIR = os.environ.get("CLAUDE_CONFIG_DIR", os.path.join(HOME, ".claude"))
