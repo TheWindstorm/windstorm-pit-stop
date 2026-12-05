@@ -489,6 +489,8 @@ Pit Stop tells which way Claude Code was installed on a machine, which version a
 
 **G6.35 A read runs no tool that writes (open).** Status, the checkup, the needs-you list and the report run no mise subcommand; a fake mise first on PATH, the shim and the program alike, records every call and fails on each, and each read still gives its own answer with the version said not known. Row P159. Proof: `test_G6_35_a_read_runs_no_tool_that_writes`.
 
+**G6.36 On Windows a time limit ends the whole tree (open).** Every child Pit Stop runs with a time limit on Windows (the version read, `claude agents`, setup's commands) runs in a Job Object, so at the limit the child and every process it started end together and the run returns at the limit; a planted program whose children outlive it shows both. Row P161. Proof: `test_G6_36_on_windows_a_time_limit_ends_the_whole_tree`.
+
 ### G7 Pit Stop keeps itself current
 
 Pit Stop switches on Claude Code's own updates for the marketplace it came from, brings plugins up to date with Claude Code's plugin commands before the helper restarts anyone, and tells a session once per version that a newer Claude Code is installed.

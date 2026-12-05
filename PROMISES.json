@@ -2151,6 +2151,20 @@
    "moved_by_person": ""
   },
   {
+   "id": "P161",
+   "codon": "G6.36",
+   "issue": 234,
+   "owner": "maintainer",
+   "first_ship_in": "0.6.5",
+   "ship_in": "0.6.5",
+   "seen": "2026-12-05, a Windows 11 test account, Python 3.14.2: Pit Stop's own version read (`install_method.version_by_running`, a 20 s limit), run on a planted program, a command file that starts one child for 120 s and another for 300 s and then waits. At the limit only the direct child was ended. Its children ran on (one still ran three minutes later, its parent gone), and the read itself returned only after 300.2 s, when the last of them ended, because they held its output open. On Windows, the time limit of Python's `subprocess.run` ends the process it started, not that process's children. The version read, `claude agents` and setup's commands run under such limits on Windows.",
+   "promise": "On Windows, a program Pit Stop runs with a time limit is ended at that limit together with every process it started (a Job Object), and the run that waited for it returns at the limit, never later.",
+   "test": "test_G6_36_on_windows_a_time_limit_ends_the_whole_tree",
+   "proven": "",
+   "moved_why": "",
+   "moved_by_person": ""
+  },
+  {
    "id": "P155",
    "codon": "G3.14",
    "issue": 228,
