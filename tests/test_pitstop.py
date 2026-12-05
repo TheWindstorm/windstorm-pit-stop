@@ -9300,7 +9300,7 @@ def test_G4_68_the_list_names_every_session_whose_restart_was_typed_and_not_conf
     assert not d["norestart"] and d["behind_new"] == ["A"] and "Nothing needs you" in ny.render(d, now)
 
 
-def test_W2_windows_liveness_never_calls_os_kill(tmp_path, monkeypatch):
+def test_G3_13_on_windows_liveness_never_calls_os_kill(tmp_path, monkeypatch):
     """W2 (real Windows 11, 0.6.3): signal 0 is CTRL_C_EVENT on Windows, so os.kill(pid, 0) is not a liveness read
     there. On win32 pid_state never calls os.kill; it has three answers, and a process that could not be read is
     never counted as running nor as not running: the count line says it, never a bare "0 running"."""
@@ -9338,7 +9338,7 @@ def test_W2_windows_liveness_never_calls_os_kill(tmp_path, monkeypatch):
     assert "could not be read" in first, first
 
 
-def test_W2_windows_liveness_reads_this_process_on_windows():
+def test_G3_13_on_windows_liveness_reads_this_process():
     """On a real Windows run (the windows-2025 CI leg), the ctypes read answers "alive" for this process and "gone"
     for a process that has ended. Elsewhere the same answers come from os.kill."""
     import pitstop_common as pc
@@ -9348,7 +9348,7 @@ def test_W2_windows_liveness_reads_this_process_on_windows():
     assert pc.pid_state(gone.pid) == "gone"
 
 
-def test_W3_newest_installed_is_what_a_new_session_starts(monkeypatch):
+def test_G6_30_newest_installed_is_what_a_new_session_starts(monkeypatch):
     """W3 (real Windows 11, 0.6.3): an old native versions folder (2.1.268) beside mise's 2.1.335, which a new
     session starts. The newest installed is 2.1.335, never the old folder's number; with the native install on
     PATH, the native folder's newest is still the answer."""
@@ -9366,32 +9366,59 @@ def test_W3_newest_installed_is_what_a_new_session_starts(monkeypatch):
     assert pc.newest_local_version() == "2.1.268"
 
 
-def test_W1_W4_W5_setup_and_status_on_windows(monkeypatch, capsys):
-    """W1 (real Windows 11, 0.6.3: the plan died with "module 'os' has no attribute 'getuid'"): on Windows the
-    write-access check says it does not apply and reads nothing, so setup's plan runs to its end. W4: --fleet says
-    in Pit Stop's own words that fleet mode is not on Windows and why (Claude Code offers no /restart there), with no
-    version promised and never systemd. W5: status
-    never shows a Python error's own text as the person's line."""
+def _windows_setup(monkeypatch):
+    """setup.py as on Windows: no os.getuid, sys.platform win32, and the write-access scan never read."""
     import setup as su
-    import needs_you
     monkeypatch.delattr(su.os, "getuid", raising=False)
     monkeypatch.setattr(su.sys, "platform", "win32")
+
     def no_scan(*a, **k):
         raise AssertionError("open_scan read on Windows")
     monkeypatch.setattr(su, "open_scan", no_scan)
+    monkeypatch.setattr(su, "timer_value_stop", lambda *a, **k: "systemd cannot take a backslash")
+    return su
+
+
+def test_G12_66_on_windows_setups_plan_runs_to_its_end(monkeypatch, capsys):
+    """Row P137 (W1, real Windows 11, 0.6.3: the plan died with "module 'os' has no attribute 'getuid'"): on Windows
+    the write-access check says it does not apply and reads nothing, so setup's plan runs to its end."""
+    import needs_you
+    su = _windows_setup(monkeypatch)
     assert su.close_open(False) == [su.WIN_OPEN_SAID] == su.close_open(True)
     assert "not checked on Windows" in su.WIN_OPEN_SAID and needs_you.open_now() == []
-    for word in ("fleet mode is not on Windows:", "does not offer /restart on Windows", "2.1.336", "claude --resume"):
-        assert word in su.FLEET_WIN_SAID
-    for word in ("systemd", "0.6.5", "due in", "tmux"):        # W4 FALSE (12-04): no release is promised a restart
-        assert word not in su.FLEET_WIN_SAID
-    monkeypatch.setattr(su, "timer_value_stop", lambda *a, **k: "systemd cannot take a backslash")
+    monkeypatch.setattr(su.sys, "argv", ["setup.py", "--fleet"])
+    code = su.main()
+    out = capsys.readouterr().out
+    assert code == 0 and "Traceback" not in out and "has no attribute" not in out, out
+
+
+def test_G4_71_on_windows_fleet_mode_names_claude_codes_reason_and_promises_no_release(monkeypatch, capsys):
+    """Row P139 (W4): Claude Code offers /restart only on macOS and Linux (read in its code, not yet seen on Windows).
+    --fleet on Windows says in Pit Stop's own words that fleet mode is not on Windows and why, names the Claude Code
+    version read, promises no release of Pit Stop and never names systemd; the README says it was read, not seen."""
+    import pitstop_common as pc
+    su = _windows_setup(monkeypatch)
+    said = pc.FLEET_WIN_SAID
+    assert said == su.FLEET_WIN_SAID
+    assert said.startswith("fleet mode is not on Windows: it restarts a session by typing /restart into it, ")
+    assert "Claude Code (2.1.336, the newest we read) does not offer /restart on Windows" in said
+    assert "end each session at a break and start it again with claude --resume" in said
+    for word in ("systemd", "0.6.5", "due in", "tmux", "yet"):        # W4 FALSE (12-04): no release is promised a restart
+        assert word not in said, word
     monkeypatch.setattr(su.sys, "argv", ["setup.py", "--fleet"])
     code = su.main()
     out = capsys.readouterr().out
     assert code == 0 and "systemd" not in out and out.count("fleet mode is not on Windows:") == 2, out
-    assert "Traceback" not in out and "has no attribute" not in out
+    readme = open(os.path.join(ROOT, "README.md"), encoding="utf-8").read()
+    assert "Claude Code does not offer `/restart` on Windows, read in Claude Code 2.1.336's code, not yet seen on Windows" in readme
+
+
+def test_G8_16_status_never_shows_a_python_error_as_the_persons_line(monkeypatch):
+    """Row P140 (W5): status never shows a Python error's own text as the person's line."""
+    import setup as su
+    import needs_you
     monkeypatch.setattr(su.sys, "platform", "linux")
+
     def boom(*a, **k):
         raise AttributeError("module 'os' has no attribute 'getuid'")
     monkeypatch.setattr(su, "open_scan", boom)
