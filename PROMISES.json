@@ -1726,6 +1726,20 @@
    "proven": "",
    "moved_why": "Moved earlier, into 0.6.4, on the maintainer's ruling of 2026-12-04: its fix is one sentence and its test, in 0.6.4's head.",
    "moved_by_person": "maintainer"
+  },
+  {
+   "id": "P150",
+   "codon": "G12.71",
+   "issue": 226,
+   "owner": "maintainer",
+   "first_ship_in": "0.6.4",
+   "ship_in": "0.6.4",
+   "seen": "2026-12-05, read in the code of release 0.6.3, not seen on a machine: on Windows, /pit-stop reading --trim --write read and wrote MEMORY.md in the system's code page, not UTF-8. The trim's own separators (the long dash, the middle dot and the ellipsis) were written as single bytes (0x97, 0xB7, 0x85) that are not UTF-8, and Claude Code reads MEMORY.md as UTF-8, so it shows marks in their place. 0.6.3's README offered the trim on Windows: its Requirements line names Windows' python, and nothing said the trim was not there yet. 0.6.4 reads and writes MEMORY.md as UTF-8, so on its own it would refuse such a file with no way out.",
+   "promise": "The check names the bytes an older Pit Stop wrote and the one step. --trim --write writes only those bytes as UTF-8, after a backup of the file as it was, with its mode kept and nothing else changed. Any other byte that is not UTF-8 is refused, nothing is written, and the words give the one step: save the file as UTF-8.",
+   "test": "test_G12_71_a_memory_index_an_older_pit_stop_wrote_in_the_code_page_is_written_as_utf8",
+   "proven": "",
+   "moved_why": "",
+   "moved_by_person": ""
   }
  ],
  "declined": []
