@@ -1768,6 +1768,20 @@
    "proven": "2026-12-05, on the same Windows 11 test account, on a laptop of ours, not a fresh machine; no fresh Windows machine was available, and the same PATH, the cure said no Python answers (False), where the code at 6598bc5 said True. The cure run there was scripts/needs_you.py sha256 94f258563d6791cd..., which differs from the file committed in ec386b8 (d0acbdcbfc9125b3...) only in two docstring words, the codon's name G1.23 written before it became G2.41. The test, red first against the old probe, PASSED in the whole suite on Linux; its Windows CI run is still owed.",
    "moved_why": "",
    "moved_by_person": ""
+  },
+  {
+   "id": "P164",
+   "codon": "G9.16",
+   "issue": 237,
+   "owner": "maintainer",
+   "first_ship_in": "0.6.4",
+   "ship_in": "0.6.4",
+   "seen": "2026-12-06, read in the code at a8c5497 (the same line is in 0.6.2 and 0.6.3), then run on a Linux machine. When an older Pit Stop install wins in a project folder, the checkup on Linux and macOS prints the command to end it as `cd <folder> && <command>`, the folder's path not quoted. A folder name holding & or ; is then read by the shell as more than one command: a folder named R&D gives a cd run in the background, then a command named D. The line, built exactly as the checkup builds it for a folder whose name held a canary command (touch), was run in bash: the canary ran.",
+   "promise": "The line the checkup prints for a person to type gives the folder's path quoted for the shell it is printed for: on Linux and macOS one shell word, as shlex.quote writes it. On Windows, where the checkup says the folder in words, any command it prints is written for PowerShell. A test runs each printed line in bash and in zsh, from folders named with a space, &, ^, ' and a non-ASCII letter, each name holding a canary command that must never run, and the cd must land in that folder; seen red first on a8c5497's line.",
+   "test": "test_G9_16_the_older_install_line_runs_as_printed_whatever_the_folder_is_named",
+   "proven": "",
+   "moved_why": "",
+   "moved_by_person": ""
   }
  ],
  "declined": []

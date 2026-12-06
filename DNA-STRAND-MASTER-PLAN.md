@@ -575,6 +575,8 @@ Pit Stop keeps a short list, `~/.claude/pit-stop/needs-you.md`, of what only a p
 
 **G9.14 A wait of two hours is counted, a shorter one is not (open).** `session_rows()` counts a `waiting` session as waiting on the person from two hours on: 2 h is counted and 1 h 59 m is not. Needs: G9.2. Proof: `test_G9_14_a_wait_counts_from_two_hours`.
 
+**G9.16 The older-install line runs as printed, whatever the folder is named (open).** The `cd <folder> && <command>` line `/pit-stop checkup` prints on Linux and macOS for an older install that wins gives the folder's path as one shell word (shlex.quote); seen 2026-12-06: unquoted since 0.6.2, a folder named with & ran part of its name when the line was pasted. On Windows the folder is said in words. Row P164 (RUNS, due 0.6.4). Proof: `test_G9_16_the_older_install_line_runs_as_printed_whatever_the_folder_is_named`.
+
 ### G10 Reading check
 
 `/pit-stop reading` trims a memory index that has grown past what Claude Code loads, without losing a single link.
