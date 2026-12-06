@@ -29,8 +29,8 @@ jobs:
         env:
           COLUMNS: "4096"
   windows-answers:
-    # The nine tests whose Windows answer counts only from a Windows run, by name, at the head to be tagged.
-    # Only these nine: the rest of the suite on Windows still has its known failures (tests not built for Windows
+    # The ten tests whose Windows answer counts only from a Windows run, by name, at the head to be tagged.
+    # Only these ten: the rest of the suite on Windows still has its known failures (tests not built for Windows
     # yet), so the whole Windows suite runs on its own branch until main gets it. GitHub's runner image, named.
     runs-on: windows-2025
     strategy:
@@ -54,9 +54,29 @@ jobs:
           "tests/test_pitstop.py::test_G1_21_status_says_when_no_python_runs_the_hooks"
           "tests/test_pitstop.py::test_G2_41_on_windows_status_asks_the_hooks_python_question_as_a_hook_does"
           "tests/test_pitstop.py::test_G3_14_a_line_into_a_reader_that_stopped_ends_with_its_own_code"
+          "tests/test_pitstop.py::test_G9_15_the_older_install_line_runs_as_printed_whatever_the_folder_is_named"
         env:
           COLUMNS: "4096"
-      - run: echo "not run here - none beyond the seven; the other Windows tests are the known failures of tests not built for Windows yet, each named on its own branch"
+      - run: echo "not run here - none beyond the ten; the other Windows tests are the known failures of tests not built for Windows yet, each named on its own branch"
+  macos:
+    # Pit Stop runs on Macs: the whole suite on a named image (never macos-latest), on Apple's own python3 (3.9.6,
+    # the floor; not a setup-python build) and on the newest Python supported. zsh, macOS's default shell, is here.
+    runs-on: macos-15
+    strategy:
+      fail-fast: false
+      matrix:
+        python: ["apple", "3.13"]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        if: matrix.python != 'apple'
+        with:
+          python-version: ${{ matrix.python }}
+      - run: echo "PY=${{ matrix.python == 'apple' && '/usr/bin/python3' || 'python' }}" >> "$GITHUB_ENV"
+      - run: $PY --version && $PY -m pip install --user pytest
+      - run: $PY -m pytest -v -o console_output_style=classic tests/
+        env:
+          COLUMNS: "4096"
   release-check:
     # G7.10: only on the release pull request (head branch release-*), and by hand before a tag; not on every push.
     if: github.event_name == 'pull_request' && startsWith(github.head_ref, 'release-')

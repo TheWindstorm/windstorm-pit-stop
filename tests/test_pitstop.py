@@ -4455,26 +4455,39 @@ def test_G9_7_checkup_names_an_older_install_that_wins(tmp_path, monkeypatch):
 def test_G9_15_the_older_install_line_runs_as_printed_whatever_the_folder_is_named(tmp_path, monkeypatch):
     """Seen 2026-12-06 (the family's rules 57 and 58): the line printed to end an older install was `cd <folder> && ...` with the
     folder's path not quoted, so a folder named R&D gave a cd in the background and then a command named D; a
-    canary in a folder's name ran. Each printed line is RUN here as a person pastes it, in bash and in zsh (zsh is
-    macOS's default shell and must be found there), from folders named with a space, &, ^, ' and a non-ASCII
-    letter, each name holding a canary command that must never run; the cd must land in that folder."""
+    canary in a folder's name ran. Each printed line is RUN here as a person pastes it, from folders named with a
+    space, &, ^, ' and a non-ASCII letter under a home holding a space, each name holding a canary that must never
+    run. On Linux and macOS: in bash and in zsh (macOS's default shell, which must be found there), and the cd must
+    land in the folder. On Windows the folder is said in words and the command part holds no path; on a real
+    Windows run that part runs once in Windows PowerShell 5.1 and in PowerShell 7, from the folder."""
     pc, ck, proj = _checkup(tmp_path, monkeypatch)
-    monkeypatch.setattr(ck, "sys", _PosixView())
     cdir = tmp_path / "claude"
     old = tmp_path / "cache" / "0.6.2"
     (old / ".claude-plugin").mkdir(parents=True)
     (old / ".claude-plugin" / "plugin.json").write_text(json.dumps({"name": "windstorm-pit-stop", "version": "0.6.2"}))
-    shells = [shutil.which("bash")] + [z for z in [shutil.which("zsh")] if z]
-    assert shells[0], "bash is not found"
-    assert len(shells) == 2 or not sys.platform == "darwin", "zsh, macOS's default shell, is not found"
+    windows = sys.platform == "win32"
+    if windows:
+        shells = [shutil.which("powershell"), shutil.which("pwsh")]
+        assert all(shells), f"Windows PowerShell 5.1 and PowerShell 7 must both be found: {shells}"
+    else:
+        shells = [shutil.which("bash")] + [z for z in [shutil.which("zsh")] if z]
+        assert shells[0], "bash is not found"
+        assert len(shells) == 2 or sys.platform != "darwin", "zsh, macOS's default shell, is not found"
     bin_ = tmp_path / "bin"
     bin_.mkdir()
     landed = tmp_path / "landed"
-    (bin_ / "claude").write_text(f"#!/bin/sh\npwd -P > '{landed}'\n")        # the stand-in Claude Code says where it ran
-    (bin_ / "claude").chmod(0o755)
-    can = tmp_path / "canary"
-    names = {"space": f"R D;touch {can}1", "&": f"R&touch {can}2&D", "^": f"R^D$(touch {can}3)",
-             "'": f"R'D;touch {can}4;'", "non-ASCII": f"R\u00e9D`touch {can}5`"}
+    # On Windows the typed part holds no path, so no canary could run there: the five worlds prove no quoting on
+    # Windows, only that the part runs once in 5.1 and in 7. The stand-in is claude.cmd, which PowerShell starts
+    # through cmd by PATHEXT; a person's Claude Code is claude.exe, so the stand-in's road is not theirs (and it
+    # sits in this test's own bin folder: no person's path goes to cmd, the family's rule 58).
+    if windows:                                       # the stand-in Claude Code says it ran, once per run
+        (bin_ / "claude.cmd").write_text(f'@echo ran>>"{landed}"\r\n', encoding="ascii")
+    else:                                             # ... and where it ran
+        (bin_ / "claude").write_text(f"#!/bin/sh\npwd -P > '{landed}'\n")
+        (bin_ / "claude").chmod(0o755)
+    names = {"space": "R D;touch CANARY-RAN-1", "&": "R&touch CANARY-RAN-2&D", "^": "R^D$(touch CANARY-RAN-3)",
+             "'": "R'D;touch CANARY-RAN-4;'", "non-ASCII": "R\u00e9D`touch CANARY-RAN-5`$(ni CANARY-RAN-6)"}
+    env = dict(os.environ, PATH=str(bin_) + os.pathsep + os.environ["PATH"])
     for world, name in names.items():
         folder = tmp_path / "home with a space" / name
         folder.mkdir(parents=True)
@@ -4484,22 +4497,33 @@ def test_G9_15_the_older_install_line_runs_as_printed_whatever_the_folder_is_nam
                                         "version": "0.6.2"}],
             "windstorm-pit-stop@thewindstorm": [{"scope": "user", "installPath": str(tmp_path / "new"),
                                                  "version": "0.6.3"}]}}))
-        o = ck.older_install(str(folder), root=str(old))
-        line = ck.older_install_lines(o)[1]
-        assert line.startswith("To end it: "), line
-        typed = line[len("To end it: "):]
-        assert name not in " ".join(ck.older_install_lines(o, share=True)), world   # the page to share names no path
+        lines = {}
+        for view in (_PosixView(), _WinView()):       # both views on every system; each runs where it is real
+            monkeypatch.setattr(ck, "sys", view)
+            o = ck.older_install(str(folder), root=str(old))
+            lines[view.platform] = ck.older_install_lines(o)[1]
+            assert str(folder.parent) not in " ".join(ck.older_install_lines(o, share=True)), world   # no path to share
+        monkeypatch.setattr(ck, "sys", sys)
+        said = f"To end it: in {folder}, run: "
+        assert lines["win32"].startswith(said), lines["win32"]
+        part = lines["win32"][len(said):]             # on Windows the folder is in words; what is typed holds no path
+        assert part == "claude plugin uninstall windstorm-pit-stop@dev --scope local", part
+        assert lines["linux"].startswith("To end it: "), lines["linux"]
+        typed = part if windows else lines["linux"][len("To end it: "):]
         for sh in shells:
             if landed.exists():
                 landed.unlink()
-            r = subprocess.run([sh, "-f", "-c", typed] if sh.endswith("zsh") else [sh, "--norc", "-c", typed],
-                               cwd=str(tmp_path), env=dict(os.environ, PATH=f"{bin_}:{os.environ['PATH']}"),
-                               capture_output=True, text=True, encoding="utf-8", timeout=30)
-            ran = sorted(p.name for p in tmp_path.glob("canary*"))
+            argv = ([sh, "-NoProfile", "-NonInteractive", "-Command", typed] if windows else
+                    [sh, "-f", "-c", typed] if sh.endswith("zsh") else [sh, "--norc", "-c", typed])
+            r = subprocess.run(argv, cwd=str(folder if windows else tmp_path), env=env,
+                               capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=60)
+            ran = sorted(str(p) for p in tmp_path.rglob("CANARY-RAN-*"))
             assert ran == [], f"{world} in {sh}: the canary in the folder's name ran {ran}: {typed!r}"
             assert r.returncode == 0 and landed.exists(), f"{world} in {sh}: {r.returncode} {r.stderr!r} {typed!r}"
-            assert landed.read_text().strip() == os.path.realpath(folder), f"{world} in {sh}: cd did not land"
-
+            if windows:
+                assert landed.read_text().split() == ["ran"], f"{world} in {sh}: the command did not run once"
+            else:
+                assert landed.read_text().strip() == os.path.realpath(folder), f"{world} in {sh}: cd did not land"
 
 def test_G9_2_checkup_counts_only_automatic_refreshes_in_its_window_and_waits_of_two_hours(tmp_path, monkeypatch):
     pc, ck, proj = _checkup(tmp_path, monkeypatch)
