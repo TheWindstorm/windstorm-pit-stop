@@ -35,6 +35,7 @@ import html
 import json
 import os
 import re
+import shlex
 sys.dont_write_bytecode = True   # rule 23: no __pycache__ beside the plugin's code (G12.9)
 os.umask(os.umask(0) | 0o022)   # rule 28: nothing we make has group or other write (G12.12)
 import time
@@ -174,7 +175,7 @@ def older_install(folder, root=None, claude_dir=None):
     if mine and old_scope in ("project", "local"):
         # G1.21: Windows PowerShell 5.1 and cmd join nothing with &&: two steps in words there
         cmd = (f"in {mine.get('projectPath')}, run: {cmd}" if sys.platform == "win32"
-               else f"cd {mine.get('projectPath')} && {cmd}")
+               else f"cd {shlex.quote(mine.get('projectPath'))} && {cmd}")   # G9.15: one shell word, any name
     return {"folder": folder, "old": old, "old_scope": old_scope, "new": newer["version"],
             "new_scope": newer.get("scope"), "command": cmd}
 
@@ -184,7 +185,8 @@ def older_install_lines(o, share=False):
         return []
     where = label(o["folder"]) if share else o["folder"]
     return [f"In {where}, sessions load Pit Stop {o['old']} ({o['old_scope']}), not {o['new']} ({o['new_scope']}).",
-            "To end it: " + (o["command"] if not share else o["command"].replace(o["folder"], where))]
+            "To end it: " + (o["command"] if not share else
+                             o["command"].replace(shlex.quote(o["folder"]), where).replace(o["folder"], where))]
 
 
 def registry_lines(claude_dir=None):

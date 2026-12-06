@@ -4452,6 +4452,55 @@ def test_G9_7_checkup_names_an_older_install_that_wins(tmp_path, monkeypatch):
     assert ck.older_install(proj, root=old) is None
 
 
+def test_G9_15_the_older_install_line_runs_as_printed_whatever_the_folder_is_named(tmp_path, monkeypatch):
+    """Seen 2026-12-06 (the family's rules 57 and 58): the line printed to end an older install was `cd <folder> && ...` with the
+    folder's path not quoted, so a folder named R&D gave a cd in the background and then a command named D; a
+    canary in a folder's name ran. Each printed line is RUN here as a person pastes it, in bash and in zsh (zsh is
+    macOS's default shell and must be found there), from folders named with a space, &, ^, ' and a non-ASCII
+    letter, each name holding a canary command that must never run; the cd must land in that folder."""
+    pc, ck, proj = _checkup(tmp_path, monkeypatch)
+    monkeypatch.setattr(ck, "sys", _PosixView())
+    cdir = tmp_path / "claude"
+    old = tmp_path / "cache" / "0.6.2"
+    (old / ".claude-plugin").mkdir(parents=True)
+    (old / ".claude-plugin" / "plugin.json").write_text(json.dumps({"name": "windstorm-pit-stop", "version": "0.6.2"}))
+    shells = [shutil.which("bash")] + [z for z in [shutil.which("zsh")] if z]
+    assert shells[0], "bash is not found"
+    assert len(shells) == 2 or not sys.platform == "darwin", "zsh, macOS's default shell, is not found"
+    bin_ = tmp_path / "bin"
+    bin_.mkdir()
+    landed = tmp_path / "landed"
+    (bin_ / "claude").write_text(f"#!/bin/sh\npwd -P > '{landed}'\n")        # the stand-in Claude Code says where it ran
+    (bin_ / "claude").chmod(0o755)
+    can = tmp_path / "canary"
+    names = {"space": f"R D;touch {can}1", "&": f"R&touch {can}2&D", "^": f"R^D$(touch {can}3)",
+             "'": f"R'D;touch {can}4;'", "non-ASCII": f"R\u00e9D`touch {can}5`"}
+    for world, name in names.items():
+        folder = tmp_path / "home with a space" / name
+        folder.mkdir(parents=True)
+        (cdir / "plugins").mkdir(parents=True, exist_ok=True)
+        (cdir / "plugins" / "installed_plugins.json").write_text(json.dumps({"version": 2, "plugins": {
+            "windstorm-pit-stop@dev": [{"scope": "local", "projectPath": str(folder), "installPath": str(old),
+                                        "version": "0.6.2"}],
+            "windstorm-pit-stop@thewindstorm": [{"scope": "user", "installPath": str(tmp_path / "new"),
+                                                 "version": "0.6.3"}]}}))
+        o = ck.older_install(str(folder), root=str(old))
+        line = ck.older_install_lines(o)[1]
+        assert line.startswith("To end it: "), line
+        typed = line[len("To end it: "):]
+        assert name not in " ".join(ck.older_install_lines(o, share=True)), world   # the page to share names no path
+        for sh in shells:
+            if landed.exists():
+                landed.unlink()
+            r = subprocess.run([sh, "-f", "-c", typed] if sh.endswith("zsh") else [sh, "--norc", "-c", typed],
+                               cwd=str(tmp_path), env=dict(os.environ, PATH=f"{bin_}:{os.environ['PATH']}"),
+                               capture_output=True, text=True, encoding="utf-8", timeout=30)
+            ran = sorted(p.name for p in tmp_path.glob("canary*"))
+            assert ran == [], f"{world} in {sh}: the canary in the folder's name ran {ran}: {typed!r}"
+            assert r.returncode == 0 and landed.exists(), f"{world} in {sh}: {r.returncode} {r.stderr!r} {typed!r}"
+            assert landed.read_text().strip() == os.path.realpath(folder), f"{world} in {sh}: cd did not land"
+
+
 def test_G9_2_checkup_counts_only_automatic_refreshes_in_its_window_and_waits_of_two_hours(tmp_path, monkeypatch):
     pc, ck, proj = _checkup(tmp_path, monkeypatch)
     import optimize as op
