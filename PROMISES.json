@@ -2208,6 +2208,21 @@
    "filed": "By the maintainer's word, 2026-12-05: waits for a real report. A stricter form of a check that holds: no Windows run has shown a named test skipped."
   },
   {
+   "id": "P165",
+   "codon": "G6.37",
+   "issue": 241,
+   "owner": "maintainer",
+   "first_ship_in": "0.6.5",
+   "ship_in": "0.6.5",
+   "seen": "2026-12-08, read on a Linux machine with about a hundred Claude Code sessions, Claude Code 2.1.339 installed. Claude Code's folder of version locks, `~/.local/state/claude/locks`, held 115 files; 106 of them were one per process (named `<version>#<pid>.lock`). All 106 processes were running Claude Code, and 105 of them held a lock for a version older than the one installed (the oldest 2.1.332). Seen once, on 2026-12-07 at about 11:00 UTC, when the same folder held 778 files: the machine's load rose for about half an hour while the sessions checked the locks' processes one by one. That is a sighting; Claude Code's own code was not read. Pit Stop reads none of this: at 2ecf69d no code, row or codon reads that folder, so the checkup says nothing about it.",
+   "promise": "On Linux the checkup prints one line about Claude Code's version locks: the folder it read, how many files it holds, how many running Claude Code sessions hold a lock for a version older than the one installed (and the oldest), and how many locks belong to sessions that have ended. A process counts as running only when it is alive and named as Claude Code (`claude`, or a bare version name); a process that is gone, or alive under another program's name (its number used again), counts as ended; when the process list cannot be read, the line says \"could not be read\" and counts nothing as ended. One process-list read covers every lock, never one per lock. The line reaches the needs-you list only when a lock belongs to an ended session or the folder holds more than 200 files; 200 is Pit Stop's own threshold, not a limit of Claude Code. Pit Stop never opens, changes or removes a lock file. On a Mac the line says the folder is not read on this system.",
+   "test": "test_G6_37_the_checkup_counts_version_locks_and_the_sessions_that_hold_them",
+   "proven": "",
+   "moved_why": "",
+   "moved_by_person": "",
+   "filed": ""
+  },
+  {
    "id": "P164",
    "codon": "G9.15",
    "issue": 237,

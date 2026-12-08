@@ -491,6 +491,8 @@ Pit Stop tells which way Claude Code was installed on a machine, which version a
 
 **G6.36 On Windows a time limit ends the whole tree (open).** Every child Pit Stop runs with a time limit on Windows (the version read, `claude agents`, setup's commands) runs in a Job Object, so at the limit the child and every process it started end together and the run returns at the limit; a planted program whose children outlive it shows both. Row P161. Proof: `test_G6_36_on_windows_a_time_limit_ends_the_whole_tree`.
 
+**G6.37 The checkup counts version locks and who holds them (open).** On Linux the checkup prints one line: the locks folder, its file count, running Claude Code sessions holding a lock older than the installed version, the oldest, and ended sessions' locks. A reused process number counts as ended; an unreadable process list says "could not be read". One process-list read; no lock touched. Needs-you past 200 files (our number) or an ended lock. Needs: G9.1. Row P165. Proof: `test_G6_37_the_checkup_counts_version_locks_and_the_sessions_that_hold_them`.
+
 ### G7 Pit Stop keeps itself current
 
 Pit Stop switches on Claude Code's own updates for the marketplace it came from, brings plugins up to date with Claude Code's plugin commands before the helper restarts anyone, and tells a session once per version that a newer Claude Code is installed.
