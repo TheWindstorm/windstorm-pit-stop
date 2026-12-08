@@ -212,6 +212,8 @@ An automatic compaction is held by a PreCompact hook until the session reaches a
 
 **G2.41 Status asks the hooks' Python question as a hook does.** On Windows, status runs each of python3 and python by the full path the hooks' shell finds along PATH, in PATH's order, never by a bare name: Windows, asked for a bare name, looks first in the folder of the program asking, which no hook does. A Python beside the one running status does not count. Row P162. Proof: `test_G2_41_on_windows_status_asks_the_hooks_python_question_as_a_hook_does`.
 
+**G2.42 An unset window is Claude Code's own, and a raise above it is said (open).** In a folder with no `CLAUDE_CODE_AUTO_COMPACT_WINDOW`, the window in force is the user's `modelSettings.<model>.autoCompactWindow` or `autoCompactWindow` when it is a number, else Claude Code's auto for that model and version as seen, else "not known". Optimize and the checkup compare with it: a suggestion above it is said as a raise with its cost. No `modelSettings` key is written. Row P166. Proof: `test_G2_42_an_unset_window_is_claude_codes_own`.
+
 ### G3 Shared readers
 One shared module, `scripts/pitstop_common.py`, plus the hook generation file, reads Claude Code's transcripts, session listings, plugin records and Pit Stop's own state the same way for every part of the plugin.
 
