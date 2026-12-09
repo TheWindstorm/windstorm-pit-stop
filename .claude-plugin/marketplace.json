@@ -11,8 +11,8 @@
       "source": {
         "source": "url",
         "url": "https://github.com/TheWindstorm/windstorm-pit-stop.git",
-        "ref": "v0.6.3",
-        "sha": "0872d282b7fb63e2715c3af1b05cfbcf747aff86"
+        "ref": "v0.6.4",
+        "sha": "2fa655783057b0fd43088fa11a3f187b7cdea906"
       },
       "description": "Windstorm Pit Stop, a context optimizer for Claude Code: compact at a break, at points fitted to each folder; restart onto the newest version at a break; clean reload."
     },
