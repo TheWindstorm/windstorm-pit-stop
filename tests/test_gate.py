@@ -1,5 +1,5 @@
 """G19: a proof is a test that ran. Each gate is checked on the real repository and against planted bad cases,
-so the gate itself cannot go soft. The planted runs use a copy of tests/conftest.py and tests/_gate.py in a
+so the gate itself cannot go soft. The planted runs use a copy of tests/conftest.py, _gate.py and _hookshell.py in a
 temporary folder of their own, in their own process group with a time limit."""
 import os
 import re
@@ -7,12 +7,27 @@ import shutil
 import signal
 import subprocess
 import sys
+import tempfile
+
+import pytest
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(HERE)
 if HERE not in sys.path:
     sys.path.insert(0, HERE)
 import _gate  # noqa: E402
+
+
+def _child_env(env):
+    """A child's environment built from scratch, as given; on Windows with SYSTEMROOT too, without which Python there
+    cannot start (3.10: "_Py_HashRandomization_Init: failed to get random numbers"; 3.13 was seen to end 0xC0000005)."""
+    env = dict(env)
+    if os.name == "nt":
+        env.setdefault("SYSTEMROOT", os.environ.get("SYSTEMROOT", r"C:\Windows"))
+    if os.environ.get("PYTHONPYCACHEPREFIX"):     # the run's own bytecode folder (conftest), never the real home's
+        env.setdefault("PYTHONPYCACHEPREFIX", os.environ["PYTHONPYCACHEPREFIX"])
+    return env
+
 
 PLANTED = '''import os
 import sys
@@ -86,7 +101,7 @@ PROOFS = {"1": "good", "2": "after_a_return", "3": "real", "4": "under_if_false"
 def _world(tmp_path, tests_text, proofs, rows=()):
     root = tmp_path / "world"
     (root / "tests").mkdir(parents=True)
-    for name in ("conftest.py", "_gate.py"):
+    for name in ("conftest.py", "_gate.py", "_hookshell.py"):
         shutil.copy(os.path.join(HERE, name), root / "tests" / name)
     (root / "tests" / "test_planted.py").write_text(tests_text)
     lines = [f"**G1.{n} Planted {n}.** Text. Proof: `test_G1_{n}_{p}`." for n, p in proofs.items()]
@@ -96,11 +111,11 @@ def _world(tmp_path, tests_text, proofs, rows=()):
     return root
 
 
-def _pytest(root, *args, seconds=120, ci=False):
+def _pytest(root, *args, seconds=120, ci=False, env_extra=None):
     """Run pytest on a planted world, in its own process group, stopped by its own group id at the limit.
     The planted run is in CI only when asked (`ci`), whatever this run is."""
     env = {k: v for k, v in os.environ.items() if k != "CI"}
-    env.update(COLUMNS="4096", **({"CI": "true"} if ci else {}))
+    env.update(COLUMNS="4096", **({"CI": "true"} if ci else {}), **(env_extra or {}))
     p = subprocess.Popen([sys.executable, "-m", "pytest", "-p", "no:cacheprovider", "-o", "console_output_style=classic",
                           *args, str(root / "tests")], cwd=str(root), stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
                          stderr=subprocess.STDOUT, start_new_session=True, env=env)
@@ -255,13 +270,9 @@ def test_stays_in_its_own_home(tmp_path):
 '''
 
 
-def test_G19_5_the_suite_never_uses_the_home_of_the_account_running_it(tmp_path):
-    """Rule 17: conftest gives the run its own home, Claude Code folder and tmux folder, puts failing stubs for
-    tmux, claude, crontab, systemctl, loginctl and launchctl first on PATH, and its guard fails a test that
-    reaches the real home (its .claude, its .local, a rename into it), starts a child with no HOME or one whose PATH
-    reaches this machine's own programs, or runs this machine's own systemctl or launchctl, and leaves out Python's own libraries and the checkout. Control: the same planted tests with the guard taken out all pass."""
-    root = _world(tmp_path, GUARDED, {"1": "good"})
-    code, out = _pytest(root, "-v")
+def _guard_caught_what_it_should(out):
+    """The planted GUARDED file's verdict: each reach of the real home or this machine's programs fails, and the
+    run's own stubs, Python's libraries and the checkout do not."""
     verdict = {n: ("PASSED" if f"::{n} PASSED" in out else "FAILED" if f"::{n} " in out and "PASSED" not in
                    [ln for ln in out.splitlines() if f"::{n} " in ln][0] else "?")
                for n in ("test_reads_the_real_claude_folder", "test_reads_elsewhere_in_the_home",
@@ -276,10 +287,40 @@ def test_G19_5_the_suite_never_uses_the_home_of_the_account_running_it(tmp_path)
                        "test_runs_this_machines_own_program": "FAILED", "test_the_stub_answers_first": "PASSED",
                        "test_stays_in_its_own_home": "PASSED"}, out[-4000:]
     assert "6 failed, 3 passed" in out and "rule 17: this test reached the home or the tools" in out, out[-4000:]
+
+
+def test_G19_5_the_suite_never_uses_the_home_of_the_account_running_it(tmp_path):
+    """Rule 17: conftest gives the run its own home, Claude Code folder and tmux folder, puts failing stubs for
+    tmux, claude, crontab, systemctl, loginctl and launchctl first on PATH, and its guard fails a test that
+    reaches the real home (its .claude, its .local, a rename into it), starts a child with no HOME or one whose PATH
+    reaches this machine's own programs, or runs this machine's own systemctl or launchctl, and leaves out Python's own libraries and the checkout. Control: the same planted tests with the guard taken out all pass."""
+    root = _world(tmp_path, GUARDED, {"1": "good"})
+    code, out = _pytest(root, "-v")
+    print(re.sub(r"[=_]{20,}", "==", out)[:8000])     # shown whole under "Captured stdout" when this test fails
+    _guard_caught_what_it_should(out)
     conf = root / "tests" / "conftest.py"                                # the control: no guard, nothing caught
     conf.write_text(conf.read_text().replace("sys.addaudithook(_audit)", "pass"))
     code, out = _pytest(root, "-v")
     assert "rule 17:" not in out and "test_reads_the_real_claude_folder PASSED" in out, out[-4000:]
+
+
+def test_G19_5_the_guard_compares_real_paths_where_the_temporary_folder_is_reached_by_a_link(tmp_path):
+    """macOS reaches its temporary folder through a link (/var is /private/var): the guard compares real paths on
+    both sides, so the run's own stubs never count as this machine's programs, and a reach of the real home is still
+    caught. Played here with a link outside /tmp (the guard leaves /tmp out by name). Seen 2026-12-05 on a Mac."""
+    if os.name == "nt":
+        pytest.skip("no /var/tmp and no links without a privilege on Windows")
+    base = tempfile.mkdtemp(prefix="pitstop-g19-16-", dir="/var/tmp")
+    try:
+        os.mkdir(os.path.join(base, "real"))
+        os.symlink(os.path.join(base, "real"), os.path.join(base, "link"))
+        root = _world(tmp_path, GUARDED, {"1": "good"})
+        code, out = _pytest(root, "-v", env_extra={"TMPDIR": os.path.join(base, "link")})
+        print(re.sub(r"[=_]{20,}", "==", out)[:8000])
+        assert "pitstop-tests-" in "".join(os.listdir(os.path.join(base, "real"))) or "pitstop-tests-" in out, out[-2000:]
+        _guard_caught_what_it_should(out)
+    finally:
+        shutil.rmtree(base, ignore_errors=True)
 
 
 def test_G19_6_undo_in_the_suite_reaches_only_its_made_home(tmp_path, monkeypatch):
@@ -349,7 +390,7 @@ def test_G19_7_the_suites_lists_do_not_lean_on_the_machines_python(tmp_path, mon
     run here with that Python names that folder, so the test fails, never passes, where it cannot show its point."""
     import tempfile
     sys.path.insert(0, HERE)
-    from test_pitstop import made_python
+    from test_pitstop import OPENS_ITS_FOLDER, made_python, ran_where_made
     sys.path.insert(0, os.path.join(ROOT, "scripts"))
     import setup as su
     opened = tempfile.mkdtemp(prefix="pitstop-open-python-", dir="/tmp")
@@ -362,12 +403,12 @@ def test_G19_7_the_suites_lists_do_not_lean_on_the_machines_python(tmp_path, mon
         import pytest as _pt                           # the child finds pytest where this run found it
         env["PYTHONPATH"] = os.pathsep.join(x for x in (os.path.dirname(os.path.dirname(_pt.__file__)),
                                                         env.get("PYTHONPATH")) if x)
-        code = ("import os, sys; os.chmod(os.path.dirname(sys.executable), 0o777); import pytest; "
-                "sys.exit(pytest.main(sys.argv[1:]))")
-        r = subprocess.run([os.path.join(opened, "python3"), "-c", code, "-q", "-p", "no:cacheprovider",
+        code = OPENS_ITS_FOLDER + "import pytest; sys.exit(pytest.main(sys.argv[1:]))"
+        r = subprocess.run([os.path.join(opened, "python3"), "-c", code, opened, "-q", "-p", "no:cacheprovider",
                             os.path.join(HERE, "test_pitstop.py"), "-k",
                             "G8_5 or G8_6 or G12_13 or G12_14 or G12_15 or G12_18"],
-                           cwd=ROOT, env=env, capture_output=True, text=True, timeout=600)
+                           cwd=ROOT, env=env, capture_output=True, text=True, encoding="utf-8", timeout=600)
+        ran_where_made(r)
         assert r.returncode == 0 and "6 passed" in r.stdout, r.stdout[-1500:]
         assert os.stat(opened).st_mode & 0o777 == 0o777, oct(os.stat(opened).st_mode)   # the child opened it
         monkeypatch.setattr(su, "group_members", lambda gid: set())
@@ -376,3 +417,57 @@ def test_G19_7_the_suites_lists_do_not_lean_on_the_machines_python(tmp_path, mon
         assert named and named[0][2] == "the Python program Pit Stop runs as you", (opened, su.open_scan()["ways"])
     finally:
         shutil.rmtree(opened, ignore_errors=True)
+
+
+def test_G19_11_a_test_changes_a_mode_only_on_the_folder_it_made(tmp_path, monkeypatch):
+    """Row P67 (seen 2026-11-25 on a Mac): the two tests whose child opens its own Python's folder named the machine's
+    real one there. The child opens it only where its real path is the made folder or below it; anywhere else nothing
+    is changed, nothing more runs, and the test is reported not run here. No other test opens a Python's folder."""
+    import pytest
+    sys.path.insert(0, HERE)
+    import test_pitstop as tp
+    elsewhere, made, like = tmp_path / "machine", tmp_path / "made", tmp_path / "made-too"
+    for d in (elsewhere, made, like, made / "deep"):
+        d.mkdir()
+        os.chmod(d, 0o700)
+    py = {d: tp.made_python(d) for d in (elsewhere, made, like, made / "deep")}
+    (made / "way-out").symlink_to(elsewhere)
+    (tmp_path / "way-in").symlink_to(made)
+
+    env = _child_env({"HOME": os.environ["HOME"], "TMUX_TMPDIR": os.environ["TMUX_TMPDIR"], "PATH": str(made)})
+
+    def child(program, folder):
+        for d in py:
+            os.chmod(d, 0o700)
+        r = subprocess.run([str(program), "-I", "-c", tp.OPENS_ITS_FOLDER + "print('more', sys.argv[1:])", str(folder), "a"],
+                           capture_output=True, text=True, encoding="utf-8", timeout=60, env=env)
+        return r, {d for d in py if os.stat(d).st_mode & 0o777 == 0o777}
+    for program, folder, opens in ((py[made], made, made), (py[made / "deep"], made, made / "deep"),
+                                   (tmp_path / "way-in" / "python3", made, made), (py[made], tmp_path / "way-in", made)):
+        r, opened = child(program, folder)
+        assert (r.returncode, r.stdout) == (0, "more ['a']\n") and opened == {opens}, (program, folder, r, opened)
+        assert tp.ran_where_made(r) is r
+    for program, folder in ((py[elsewhere], made), (py[like], made), (made / "way-out" / "python3", made),
+                            (py[made], made / "deep"), (py[elsewhere], tmp_path / "gone")):
+        r, opened = child(program, folder)
+        assert (r.returncode, r.stdout, opened) == (tp.NOT_THE_FOLDER, "", set()), (program, folder, r, opened)
+        with pytest.raises(pytest.skip.Exception, match="^this Python runs from a folder the test did not make$"):
+            tp.ran_where_made(r)
+
+    def as_apples(folder=None):
+        """A stand-in started from the made folder whose Python names another folder as its own, as Apple's does."""
+        os.makedirs(str(folder), exist_ok=True)
+        with open(os.path.join(str(folder), "python3"), "w") as f:
+            f.write(f"#!/bin/bash\nexec '{py[elsewhere]}' \"$@\"\n")
+        os.chmod(os.path.join(str(folder), "python3"), 0o755)
+    monkeypatch.setattr(tp, "made_python", as_apples)
+    os.chmod(elsewhere, 0o700)
+    for test, args in ((tp.test_G12_18_the_walk_covers_what_decides_what_runs, ()),
+                       (test_G19_7_the_suites_lists_do_not_lean_on_the_machines_python, (tmp_path, monkeypatch))):
+        with pytest.raises(pytest.skip.Exception, match="did not make"):
+            test(*args)
+        assert os.stat(elsewhere).st_mode & 0o777 == 0o700, test.__name__
+    for f in sorted(os.listdir(HERE)):
+        if f.endswith(".py"):
+            with open(os.path.join(HERE, f), encoding="utf-8") as h:
+                assert not [x for x in h if "chmod" in x and "sys." + "executable" in x], f

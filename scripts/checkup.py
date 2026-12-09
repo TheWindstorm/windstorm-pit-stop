@@ -27,12 +27,15 @@ The first run keeps a baseline (~/.claude/pit-stop/checkup/baseline.json).
 A run 6 or more days later adds "Since your first checkup": the same numbers
 then and now, from this computer's own history.
 """
+import sys
+if sys.version_info < (3, 9):   # row P66: the floor, read before anything else; the file parses on 3.6
+    sys.exit("Pit Stop: this Python is %d.%d.%d, and Pit Stop needs 3.9 or newer; it did nothing." % sys.version_info[:3])
 import argparse
 import html
 import json
 import os
 import re
-import sys
+import shlex
 sys.dont_write_bytecode = True   # rule 23: no __pycache__ beside the plugin's code (G12.9)
 os.umask(os.umask(0) | 0o022)   # rule 28: nothing we make has group or other write (G12.12)
 import time
@@ -89,7 +92,9 @@ def folder_stats(folder, since, days, budget=None):
            "memory_lines": 0}
     try:
         p = pc.memory_index(folder)
-        out["memory_lines"] = open(p).read().count("\n") if os.path.exists(p) else 0
+        if os.path.exists(p):
+            with open(p, "rb") as f:   # newline bytes: any MEMORY.md counts, in any code page (G12.69)
+                out["memory_lines"] = f.read().count(b"\n")
     except OSError:
         pass
     if m["compactions"] >= 2:
@@ -168,7 +173,9 @@ def older_install(folder, root=None, claude_dir=None):
     else:
         cmd = "start sessions here without --plugin-dir " + root
     if mine and old_scope in ("project", "local"):
-        cmd = f"cd {mine.get('projectPath')} && {cmd}"
+        # G1.21: Windows PowerShell 5.1 and cmd join nothing with &&: two steps in words there
+        cmd = (f"in {mine.get('projectPath')}, run: {cmd}" if sys.platform == "win32"
+               else f"cd {shlex.quote(mine.get('projectPath'))} && {cmd}")   # G9.15: one shell word, any name
     return {"folder": folder, "old": old, "old_scope": old_scope, "new": newer["version"],
             "new_scope": newer.get("scope"), "command": cmd}
 
@@ -178,7 +185,8 @@ def older_install_lines(o, share=False):
         return []
     where = label(o["folder"]) if share else o["folder"]
     return [f"In {where}, sessions load Pit Stop {o['old']} ({o['old_scope']}), not {o['new']} ({o['new_scope']}).",
-            "To end it: " + (o["command"] if not share else o["command"].replace(o["folder"], where))]
+            "To end it: " + (o["command"] if not share else
+                             o["command"].replace(shlex.quote(o["folder"]), where).replace(o["folder"], where))]
 
 
 def registry_lines(claude_dir=None):
@@ -192,8 +200,10 @@ def registry_lines(claude_dir=None):
 
 def collect(days=14, now=None, sessions=None):
     now = now or time.time()
+    unread = 0
     if sessions is None:
         sessions, _ = pc.live_sessions()
+        unread = pc.UNREAD_PIDS
     newest = pc.newest_local_version()
     since = now - days * 86400
     budget = pc.config().get("budget")
@@ -209,7 +219,7 @@ def collect(days=14, now=None, sessions=None):
     k = {x: sum(s["kinds"][x] for s in stats) for x in ("mid_task", "prompt", "idle", "instant")}
     judged = k["mid_task"] + k["prompt"] + k["idle"]
     cfg = pc.config()
-    return {"at": now, "days": days, "newest": newest, "sessions": rows, "folders": stats,
+    return {"at": now, "days": days, "newest": newest, "unread": unread, "sessions": rows, "folders": stats,
             "hookless": hookless(sessions, now),
             "totals": {"sessions": len(rows), "on_newest": sum(1 for r in rows if r["behind_s"] is None and r["version"]),
                        "behind": sum(1 for r in rows if r["behind_s"] is not None),
@@ -270,7 +280,8 @@ def render_text(d, cmp_lines):
     t = d["totals"]
     out = [f"PIT STOP CHECKUP ({time.strftime('%a %Y-%m-%d %H:%M', time.localtime(d['at']))}, last {d['days']} days, your sessions on this computer only)",
            "",
-           f"{t['sessions']} Claude Code sessions running; {t['on_newest']} on the newest version installed ({d['newest'] or 'not found'})."]
+           f"{t['sessions']} Claude Code sessions running; {t['on_newest']} on the newest version installed ({d['newest'] or 'not found'})."
+           + pc.unread_said(d.get("unread", 0))]
     if d.get("machine"):
         out += [""] + d["machine"]["lines"]
     if d.get("older_install"):
@@ -313,10 +324,11 @@ def render_text(d, cmp_lines):
         out += ["", f"{len(mem)} project(s) have a memory index past the {pc.MEMORY_LOAD_LINES} lines Claude Code loads: "
                     f"run /pit-stop reading in each."]
     out += ["", "What Pit Stop does now:",
-            "- holds an automatic refresh that arrives mid-task until the next break whenever it can (in every session with its hooks)",
+            "- holds an automatic refresh while a tool call is in flight (in every session with its hooks); it can let one run just after a tool result, due to be fixed in 0.6.5",
             ("- daily tuning is ON: each project moves one step toward its fitted point and the step is measured"
              if d["pitstop"]["auto_tune"] else "- daily tuning is OFF: /pit-stop setup switches it on"),
-            ("- sessions behind: Claude Code's /restart works only with Anthropic's native installer on macOS or Linux; "
+            ("- sessions behind: " + pc.FLEET_WIN_SAID if sys.platform == "win32" else
+             "- sessions behind: Claude Code's /restart works only with Anthropic's native installer on macOS or Linux; "
              "end each at a break and start it again with claude --resume"
              if d.get("machine") and not d["machine"].get("restart_ok") else
              "- fleet mode is ON: sessions behind are restarted onto the newest Claude Code at a break"
@@ -400,7 +412,7 @@ your sessions on this computer only · counts and times, never what was said · 
 </div>
 <div class="card"><h2>Where your {t['compactions']} automatic refreshes landed</h2>
 <svg viewBox="0 0 760 54" width="100%" role="img" aria-label="Where refreshes landed">{''.join(bars)}</svg>
-<p class="mut">A refresh in the middle of a task summarises half-done work. Pit Stop holds it until the next break whenever it can.</p></div>
+<p class="mut">A refresh in the middle of a task summarises half-done work. Pit Stop holds it while a tool call is in flight; it can let one run just after a tool result (due to be fixed in 0.6.5).</p></div>
 {since}
 {mach}
 {'<div class="card"><h2>Waiting on you</h2><ul>' + people + '</ul></div>' if people else ''}
@@ -432,7 +444,7 @@ def save(d, page, share_page):
     for name, body in (("checkup.html", page), ("checkup-share.html", share_page)):
         if body:
             p = os.path.join(DIR, name)
-            with open(p, "w") as f:
+            with open(p, "w", encoding="utf-8") as f:   # the page says charset utf-8; Windows' code page is not (G12.69)
                 f.write(body)
             paths.append(p)
     return paths

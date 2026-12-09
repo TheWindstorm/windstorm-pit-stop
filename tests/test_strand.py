@@ -166,7 +166,7 @@ def test_INV8_every_file_and_setting_has_a_codon():
         assert any(rel in sp for sp in spans), f"{rel} has no codon"
     open_text = "\n".join(t for _, _, t, is_open in codons() if is_open)
     for rel in named:
-        if "*" in rel or "<" in rel:
+        if "*" in rel or "<" in rel or rel.endswith("__pycache__"):   # bytecode folders exist only once Python ran
             continue
         if not os.path.exists(os.path.join(ROOT, rel)):
             open_spans = re.findall(r"`([^`\n]+)`", open_text)
@@ -186,7 +186,9 @@ def test_INV9_every_built_codon_has_its_test():
         src = open(p, encoding="utf-8").read()
         assert not re.search(r"mark\.(skip|skipif|xfail)|pytest\.xfail\(", src), f"{p}: a skipped test"
         for m in re.finditer(r"pytest\.skip\(([^)]*)\)", src):
-            assert m.group(1) in ('"needs a POSIX sh"', '"no git, or no road to github.com from this machine"'), \
+            assert m.group(1) in ('"needs a POSIX sh"', '"no git, or no road to github.com from this machine"',
+                                  '"this tree\'s commit could not be read"',
+                                  '"this Python runs from a folder the test did not make"'), \
                 f"{p}: pytest.skip({m.group(1)})"
     cs = codons()
     assert len(cs) >= 100
@@ -338,11 +340,20 @@ def plan_form_problems(text, changelog):
 
 
 def test_G19_4_ci_runs_the_plan_check():
-    """CI runs this file on every push and pull request; the real plan has no problem; a planted fault of each kind
+    """CI runs this file on every pull request and on each push to main or release-*, a commit's checks once, each job
+    on a named image, at most one of them a Mac's, and only a pull request's older run is cancelled; the real plan has no problem; a planted fault of each kind
     is refused."""
     with open(os.path.join(ROOT, ".github", "workflows", "tests.yml"), encoding="utf-8") as f:
         ci = f.read()
-    assert re.search(r"^on: \[push, pull_request\]$", ci, re.M), "CI must run on every push and pull request"
+    assert re.findall(r"^on:.*\n((?:[ \t]+.*\n)+)", ci, re.M) == [
+        '  pull_request:\n  push:\n    branches: [main, "release-*"]\n'], "CI runs on pull requests, main and release-*"
+    assert re.findall(r"^concurrency:\n((?:[ \t]+.*\n)+)", ci, re.M) == [
+        "  group: tests-${{ github.event_name == 'pull_request' && github.event.pull_request.number || github.run_id }}\n"
+        "  cancel-in-progress: ${{ github.event_name == 'pull_request' && !startsWith(github.head_ref, 'release-') }}\n"]
+    images = re.findall(r"^    runs-on: (.*)$", ci, re.M)
+    assert len(images) == len(re.findall(r"^  [\w-]+:\n(?=    \S)", ci.split("\njobs:\n")[1], re.M)) >= 3
+    assert len(re.findall(r"runs-on", ci)) == len(images) and all(re.fullmatch(r"[a-z]+-\d+(\.\d+)?", i) for i in images)
+    assert sum(i.startswith("macos") for i in images) <= 1
     assert re.search(r"-m pytest .*\btests/", ci), "CI must run the tests folder, which holds this file"
     text = plan_text()
     with open(os.path.join(ROOT, "CHANGELOG.md"), encoding="utf-8") as f:

@@ -48,12 +48,14 @@ What it recommends:
     because they change quality and cost.
 These are heuristics, not guarantees. Re-run now and then; the profile records why.
 """
+import sys
+if sys.version_info < (3, 9):   # row P66: the floor, read before anything else; the file parses on 3.6
+    sys.exit("Pit Stop: this Python is %d.%d.%d, and Pit Stop needs 3.9 or newer; it did nothing." % sys.version_info[:3])
 import argparse
 import json
 import re
 import os
 import statistics
-import sys
 sys.dont_write_bytecode = True   # rule 23: no __pycache__ beside the plugin's code (G12.9)
 os.umask(os.umask(0) | 0o022)   # rule 28: nothing we make has group or other write (G12.12)
 import time
@@ -594,6 +596,9 @@ def lane_recs(project, days, context_limit=None, max_steps=None, newer_than_days
 
 def apply(project, rec, metrics, lanes=None):
     s = os.path.join(project, ".claude", "settings.local.json")
+    stop = pc.person_file_stop(s)
+    if stop:
+        raise SystemExit(f"refusing: {stop}; not changed")
     data, err = pc.read_json_strict(s)
     if err:  # never rewrite a file we could not read: that would drop everything else in it
         raise SystemExit(f"refusing: {s} does not read as JSON ({err}); fix it or apply by hand")
@@ -604,8 +609,7 @@ def apply(project, rec, metrics, lanes=None):
     b = pc.backup(s)
     data.setdefault("env", {})[pc.WINDOW_ENV] = str(rec["window"])
     data["env"][pc.IDLE_ENV] = str(rec["idle_point"])
-    mode = os.stat(s).st_mode & 0o777 if os.path.exists(s) else 0o600
-    pc.write_json_atomic(s, data, mode)
+    pc.write_person_json(s, data)
     prof = pc.folder_profile_path(project)
     pc.write_json_atomic(prof, {
         "updated": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),

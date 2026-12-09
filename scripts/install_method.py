@@ -15,9 +15,10 @@ so on any other install it could not tell when a machine fell behind
 nothing said so).
 
 So this does not keep a list of install folders as the truth. It follows the
-`claude` a new session would run (PATH, then links), reads its version from
-there, and names the method only to say who updates it and the one command
-that moves it. A method it does not know is reported as "unknown", never as
+Claude Code this machine's sessions really run (find_install: what running
+sessions execute, else the claude setup found in the person's own session,
+never a short PATH alone), reads its version from there, and names the method
+only to say who updates it and the one command that moves it. A method it does not know is reported as "unknown", never as
 "not found".
 
 The newest version: the same address Anthropic's install script reads
@@ -27,12 +28,14 @@ sessions is sent. It is not asked when CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC
 or DISABLE_UPDATES is set, or "release_check": false is in
 ~/.claude/pit-stop/config.json. Standard library only.
 """
+import sys
+if sys.version_info < (3, 9):   # row P66: the floor, read before anything else; the file parses on 3.6
+    sys.exit("Pit Stop: this Python is %d.%d.%d, and Pit Stop needs 3.9 or newer; it did nothing." % sys.version_info[:3])
 import json
 import os
 import re
 import shutil
 import subprocess
-import sys
 sys.dont_write_bytecode = True   # rule 23: no __pycache__ beside the plugin's code (G12.9)
 os.umask(os.umask(0) | 0o022)   # rule 28: nothing we make has group or other write (G12.12)
 import time
@@ -131,15 +134,228 @@ def version_by_running(path, run=None):
         return None
 
 
+# G6.19 (row P17): which Claude Code a person's sessions really run. What running sessions execute comes first;
+# then the claude setup found in the person's own session, kept in KEPT_FILE; else "could not be told". A PATH alone
+# is never the answer (a timer's is short, and can hold a copy nothing runs), except on Windows, where no timer runs.
+KEPT_FILE = os.path.join(pc.STATE_DIR, "claude-path.json")
+SYSTEM_PLACES = ("/opt/homebrew/bin", os.path.join(os.sep, "home", "linuxbrew", ".linuxbrew", "bin"),
+                 "/usr/local/bin", "/usr/bin")
+NAMES = {"native": "Anthropic's native installer", "npm": "npm", "homebrew": "Homebrew", "winget": "WinGet",
+         "apt": "apt", "dnf": "dnf", "apk": "apk", "mise": "mise", "asdf": "asdf", "nix": "nix"}
+NPM_PKG = "/node_modules/@anthropic-ai/claude-code"
+# npm updates a package by renaming its folder to .claude-code-XXXXXXXX and deleting it: a session running through an
+# update then reads as that name (seen 2026-11-30 on a stock Linux machine, npm 9.2.0). Same install.
+NPM_MOVED = re.compile(r"/node_modules/@anthropic-ai/\.claude-code-[A-Za-z0-9_-]+/")
+
+
+def install_key(real, link=None):
+    """Which install a program belongs to, the same for every version of it: (method, where)."""
+    method, r = classify(real, link), _norm(real)
+    if method == "native":
+        return method, r[:r.find("/versions/") + len("/versions")]
+    if method == "npm":
+        return method, r[:r.find(NPM_PKG) + len(NPM_PKG)]
+    if method == "homebrew":
+        m = re.search(r"^(.*)/(?:Caskroom|Cellar)/([^/]+)", r)
+        return method, f"{m.group(1)} {m.group(2)}" if m else ""
+    if method == "unknown":
+        return method, VER.sub("*", r)
+    return method, ""            # one of each per user: mise, asdf, nix, WinGet, a system package
+
+
+def _is_claude(path):
+    base = os.path.basename(_norm(path))
+    return bool(base in ("claude", "claude.exe") or (VER.fullmatch(base) and pc.NATIVE_VERSIONS in _norm(path))
+                or NPM_PKG + "/" in _norm(path) or ("/nix/store/" in path and "claude" in base))
+
+
+def _ps(pid, what):
+    r = subprocess.run(["ps", "-ww", "-o", f"{what}=", "-p", str(pid)], capture_output=True, text=True, timeout=10,
+                       stdin=subprocess.DEVNULL)
+    return (r.stdout or "").strip()
+
+
+def program_of(pid, proc="/proc"):
+    """The Claude Code program file process PID runs, or None when it cannot be read or is not one. An npm build
+    can run as node: then it is the script node was started with."""
+    try:
+        linux = os.path.isdir(os.path.join(proc, "self"))
+        exe = os.readlink(os.path.join(proc, str(pid), "exe")) if linux else _ps(pid, "comm")
+        exe = exe[:-len(" (deleted)")] if exe.endswith(" (deleted)") else exe
+        exe = NPM_MOVED.sub(NPM_PKG + "/", exe)
+        exe = exe if linux or not os.path.isabs(exe) else os.path.realpath(exe)
+        if os.path.isabs(exe) and _is_claude(exe):
+            return exe
+        if linux:
+            with open(os.path.join(proc, str(pid), "cmdline"), "rb") as f:
+                argv = f.read(100_000).decode("utf-8", "replace").split("\0")
+        else:
+            argv = _ps(pid, "args").split()
+        for a in argv[1:4]:
+            if os.path.isabs(a) and NPM_PKG + "/" in _norm(os.path.realpath(a)):
+                return os.path.realpath(a)
+    except Exception:
+        pass
+    return None
+
+
+def _pid_reused(row, proc="/proc"):
+    """True when the process now under this row's pid is not the one the row was written for (Linux: its start time)."""
+    try:
+        want = str(row["procStart"])
+        with open(os.path.join(proc, str(row["pid"]), "stat")) as f:
+            return want.isdigit() and f.read().rsplit(")", 1)[1].split()[19] != want
+    except Exception:
+        return False
+
+
+def session_programs(program=None):
+    """Source (1): ([the program file of each running terminal session], how many could not be read, why or None).
+    A session in an editor or a desktop app runs that app's own copy, which is not this machine's install: not
+    counted. A list that cannot be read is never "no sessions"."""
+    program = program or program_of
+    if os.name == "nt":
+        return [], 0, None                    # no timer runs there: the person's own PATH answers
+    try:
+        names = sorted(os.listdir(pc.SESSIONS))
+    except FileNotFoundError:
+        return [], 0, None
+    except OSError as e:
+        return [], 1, f"Claude Code's list of running sessions could not be read ({type(e).__name__})"
+    progs, unread = [], 0
+    for n in names:
+        if not n.endswith(".json"):
+            continue
+        try:
+            with open(os.path.join(pc.SESSIONS, n)) as f:
+                row = json.load(f)
+            pid = int(row["pid"])
+        except FileNotFoundError:
+            continue                          # it ended between the listing and the read
+        except Exception:
+            unread += not n[:-5].isdigit() or pc.pid_alive(n[:-5])
+            continue
+        if not pc.pid_alive(pid) or _pid_reused(row) or row.get("kind") not in (None, "interactive") \
+                or row.get("entrypoint") not in (None, "cli"):
+            continue
+        p = program(pid)
+        if p:
+            progs.append(p)
+        elif pc.pid_alive(pid):
+            unread += 1
+    return progs, unread, (f"the program {unread} running session(s) execute could not be read" if unread else None)
+
+
+def kept_claude(path=None):
+    """Source (2): ("there", the claude setup kept, None), ("none", None, why) or ("unread", None, why)."""
+    path = path or KEPT_FILE
+    try:
+        with open(path) as f:
+            p = json.load(f)["path"]
+        if not isinstance(p, str) or not os.path.isabs(p):
+            raise ValueError
+    except FileNotFoundError:
+        return "none", None, "setup has not kept which claude your sessions start"
+    except Exception as e:
+        return "unread", None, f"the note setup keeps of which claude your sessions start could not be read ({type(e).__name__})"
+    if not os.path.exists(p):
+        return "none", None, "the claude setup kept a note of is no longer there"
+    return "there", p, None
+
+
+def _places(path_env=None):
+    """Where a claude can stand, as paths: each PATH folder, the one setup kept, and the usual folders."""
+    dirs = (path_env if path_env is not None else os.environ.get("PATH", os.defpath)).split(os.pathsep)
+    h = pc.HOME
+    dirs += [os.path.join(h, ".local", "bin"), os.path.join(pc.CLAUDE_DIR, "local"), os.path.join(h, ".npm-global", "bin"),
+             os.path.join(h, ".local", "share", "mise", "shims"), os.path.join(h, ".asdf", "shims"),
+             os.path.join(h, ".nix-profile", "bin"), *SYSTEM_PLACES]
+    out = []
+    for d in dirs:
+        p = shutil.which("claude", path=d) if d and os.path.isabs(d) else None
+        if p and p not in out:
+            out.append(p)
+    return out
+
+
+def _newest(reals, method):
+    return max(reals, key=lambda r: (os.path.exists(r), pc.vkey(version_from_path(r, method) or "0")))
+
+
+def find_install(path_env=None, programs=None):
+    """Which Claude Code this machine's sessions run (G6.19): {"path", "real", "key", "source": "sessions" | "setup" |
+    "path" | None, "running": [(key, real, sessions)], "others": [(path, real, key)], "why": when it could not be
+    told, "blocked": why no update may act on it, or None}. PATH_ENV: the PATH of a person's own session, as setup
+    reads it, standing in for what setup kept."""
+    progs, unread, why = programs or session_programs()
+    groups = {}
+    for p in progs:
+        groups.setdefault(install_key(p), []).append(p)
+    state, kept, kept_why = kept_claude()
+    own = shutil.which("claude", path=path_env) if path_env is not None or os.name == "nt" else None
+    places = ([own] if own else []) + ([kept] if kept else []) + _places(path_env)
+    # a group's path and version are its NEWEST session's: "mixed" names the groups whose sessions run several versions
+    mixed = sorted(k for k, v in groups.items() if len({version_from_path(r, k[0]) for r in v}) > 1)
+    running = sorted(((k, _newest(v, k[0]), len(v)) for k, v in groups.items()),
+                     key=lambda g: (-g[2], g[0]))
+    d = {"path": None, "real": None, "key": None, "source": None, "running": running, "mixed": mixed, "others": [],
+         "why": None, "blocked": None}
+    if running:
+        key, real, _ = running[0]
+        d.update(key=key, real=real, source="sessions")
+        if key[0] == "npm" and key[1].endswith("/lib" + NPM_PKG):
+            places.append(os.path.join(key[1][:-len("/lib" + NPM_PKG)], "bin", "claude"))
+        if key[0] == "native":
+            places.append(os.path.join(key[1][:-len("/.local/share/claude/versions")], ".local", "bin", "claude"))
+        link = next((p for p in places if os.path.exists(p) and install_key(os.path.realpath(p), p) == key), None)
+        if link:
+            d.update(path=link, real=os.path.realpath(link))
+        elif key[0] == "native":
+            try:
+                v = max((x for x in os.listdir(key[1]) if VER.fullmatch(x)), key=pc.vkey, default=None)
+            except OSError:
+                v = None
+            if v:
+                d.update(path=os.path.join(key[1], v), real=os.path.join(key[1], v))
+        elif key[0] != "npm" and os.path.exists(real):
+            d.update(path=real)
+    elif own or kept:
+        p = own or kept
+        d.update(path=p, real=os.path.realpath(p), key=install_key(os.path.realpath(p), p),
+                 source="path" if own and os.name == "nt" and path_env is None else "setup")
+    else:
+        d["why"] = f"{why or 'no session is running to read it from'}, and {kept_why or 'setup kept none'}"
+    seen = {d["key"]} | {k for k, _, _ in running}
+    for p in places:
+        r = os.path.realpath(p)
+        k = install_key(r, p)
+        if k not in seen and os.path.exists(p):
+            seen.add(k)
+            d["others"].append((p, r, k))
+    if len(running) > 1:
+        d["blocked"] = ("sessions here run more than one Claude Code ("
+                        + "; ".join(f"{n} run {_said(k, r, mixed=k in mixed)}" for k, r, n in running) + "), so nothing is updated")
+    elif why:
+        d["blocked"] = f"{why}, so which copy to update is not known"
+    elif d["why"]:
+        d["blocked"] = f"which Claude Code sessions here run could not be told: {d['why']}"
+    return d
+
+
+def _said(key, real, paths=True, mixed=False):
+    """REAL is the group's newest program; MIXED: its sessions run several versions, so no version is said of them all."""
+    v = version_from_path(real, key[0])
+    v = v and (f", its folder at {v}" if key[0] == "npm" else f" {v}")      # npm's folder can be newer than what runs
+    if mixed:
+        v = f", in more than one version, the newest among them{v or ' not read'}"
+    return (f"{NAMES.get(key[0], 'an install Pit Stop does not know')}" + (v or "")
+            + (f" ({real.replace(pc.HOME, '~')})" if paths else ""))
+
+
 def find_claude(path_env=None):
-    """(path on PATH, real path) of the claude a new session would start, or (None, None)."""
-    p = shutil.which("claude", path=path_env)
-    if not p:
-        for c in (os.path.join(pc.HOME, ".local", "bin", "claude"),):   # timers often run with a short PATH
-            if os.path.exists(c):
-                p = c
-                break
-    return (p, os.path.realpath(p)) if p else (None, None)
+    """(path, real path) of the Claude Code this machine's sessions run (find_install), or (None, None)."""
+    d = find_install(path_env)
+    return d["path"], d["real"]
 
 
 def tool_pin(method, folder=None, home=None):
@@ -269,17 +485,19 @@ def updater_state(method, env=None, settings=None):
     return "on"
 
 
-def machine(folder=None, now=None, fetch=None, path_env=None, run=None, allowed=None, write=True):
-    """Everything Pit Stop says about this machine's Claude Code, as a dict:
+def machine(folder=None, now=None, fetch=None, path_env=None, run=None, allowed=None, write=True, programs=None):
+    """Everything Pit Stop says about this machine's Claude Code, as a dict (PROGRAMS: session_programs(), when read):
     method, path, real, installed (what a new session starts), channel,
     released (newest on that channel) and released_seen, behind (bool),
     pin (file, value) for a version manager, who ("self", "manager", "pin",
-    "unknown"), update (the one command), updater, restart_ok."""
-    link, real = find_claude(path_env)
-    method = classify(real, link) if real else "unknown"
+    "unknown"), update (the one command), updater, restart_ok; source, running,
+    others, told, why and blocked as find_install() gives them (G6.19)."""
+    d = find_install(path_env, programs)
+    link, real = d["path"], d["real"]
+    method = d["key"][0] if d["key"] else "unknown"
     installed = None
     if real:
-        installed = version_from_path(real, method) or version_by_running(link, run)
+        installed = version_from_path(real, method) or (version_by_running(link, run) if link else None)
     if not installed and method == "native":
         installed = pc.newest_installed_version()
     chan = channel(method, real)
@@ -304,10 +522,14 @@ def machine(folder=None, now=None, fetch=None, path_env=None, run=None, allowed=
             wsl = "microsoft" in f.read().lower()
     except OSError:
         pass
-    restart_ok = method == "native" and _p.system() in ("Darwin", "Linux") and not wsl
+    restart_ok = (any(k[0] == "native" for k, _, _ in d["running"]) if d["running"] else method == "native") and _p.system() in ("Darwin", "Linux") and not wsl
     return {"method": method, "path": link, "real": real, "installed": installed, "channel": chan,
             "released": released, "released_seen": seen, "behind": behind, "pin": list(pin), "who": who,
-            "update": cmd, "updater": updater_state(method), "restart_ok": restart_ok, "admin": admin}
+            "update": cmd, "updater": updater_state(method), "restart_ok": restart_ok, "admin": admin,
+            "key": list(d["key"] or []), "source": d["source"], "told": d["source"] is not None, "why": d["why"],
+            "mark": list(update_mark()), "blocked": d["blocked"], "running": [[list(k), r, n] for k, r, n in d["running"]],
+            "mixed": [list(k) for k in d["mixed"]],     # "running" holds each group's newest; these run several versions
+            "others": [[p, r, list(k)] for p, r, k in d["others"]]}
 
 
 def held_by_owner(cfg=None):
@@ -345,25 +567,33 @@ def update_plan(m, cfg=None, which=shutil.which, env=None, settings=None):
     owner's word (hold_claude_version, or Claude Code's updater switched off). Pure but for CFG
     and WHICH. The helper runs it (restart.json "claude_updates": "auto"); running sessions keep
     their version until their restart, which the helper does at a break."""
+    if m.get("told") is False:            # G6.19: never a copy guessed from a PATH
+        return None, m.get("blocked")
     if not m.get("behind"):
         return None, "current" if m.get("released") else "newest release not known (check off or offline)"
     held = held_by_owner(cfg) or switched_off_by_owner(env, settings)
     if held:
         return None, held
+    if m.get("blocked"):
+        return None, m["blocked"]
+    if takes_native_away(m):
+        return None, f"it has a native install beside it, and {TAKES_AWAY}; a person chooses which one stays"
     method, rel = m.get("method"), m.get("released")
     if m.get("admin") or method in ("apt", "dnf", "apk"):
         return None, "needs an administrator; Pit Stop never uses sudo"
     if method in ("native", "npm"):
         if (m.get("updater") or "").startswith("off"):
             return None, f"its owner switched Claude Code's updates {m['updater']}"
-        prog = m.get("path") or which("claude")
+        prog = m.get("path")              # never `which`: the PATH can hold a copy no session runs (G6.19)
         return ([prog, "update"], None) if prog else (None, "no claude program found")
     if method == "homebrew":
-        brew = which("brew")
+        cask_at = re.search(r"^(.*)/(?:Caskroom|Cellar)/", _norm(m.get("real")))   # that install's own brew
+        brew = os.path.join(cask_at.group(1), "bin", "brew") if cask_at else which("brew")
+        brew = brew if brew and (not cask_at or os.path.exists(brew)) else None
         cask = "claude-code@latest" if m.get("channel") == "latest" else "claude-code"
-        return ([brew, "upgrade", "--cask", cask], None) if brew else (None, "brew not found on PATH")
+        return ([brew, "upgrade", "--cask", cask], None) if brew else (None, "its brew was not found")
     if method == "mise":
-        mise = which("mise") or (m.get("real") if os.path.basename(m.get("real") or "") == "mise" else None)
+        mise = (m.get("real") if os.path.basename(m.get("real") or "") == "mise" else None) or which("mise")
         if not mise:
             return None, "mise not found on PATH"
         f, v = (m.get("pin") or [None, None])[:2]
@@ -397,11 +627,13 @@ def behind_for(m, now=None, path=None, write=True):
                 pass
         return None
     since = row.get("since") if isinstance(row.get("since"), (int, float)) else None
+    if row.get("of") and m.get("key") and row["of"] != m["key"]:
+        since = None                      # the count was another install's (G6.19)
     if since is None:
         since = now
         if write:
             try:
-                pc.write_json_atomic(path, {"since": now, "installed": m.get("installed")}, mode=0o644)
+                pc.write_json_atomic(path, {"since": now, "installed": m.get("installed"), "of": m.get("key")}, mode=0o644)
             except OSError:
                 pass
     return max(0, now - since)
@@ -411,12 +643,15 @@ def describe(m, now=None, paths=True):
     """Plain lines about M (from machine()) for a person; the last line says what to do, when anything.
     PATHS False: no file paths (a page to show others: a project's own pin file names the project)."""
     now = time.time() if now is None else now
-    name = {"native": "Anthropic's native installer", "npm": "npm", "homebrew": "Homebrew", "winget": "WinGet",
-            "apt": "apt", "dnf": "dnf", "apk": "apk", "mise": "mise", "asdf": "asdf", "nix": "nix"}.get(m["method"])
+    name = NAMES.get(m["method"])
     out = [f"Claude Code here: {m['installed'] or 'version unknown'}"
            + (f", installed with {name}" if name else ", installed in a way Pit Stop does not know")
            + (f" ({m['real'].replace(pc.HOME, '~')})" if m.get("real") and paths else "" if m.get("real")
               else " (no claude found on PATH)")]
+    if m.get("told") is False:
+        out = [f"Claude Code here: could not be told which one your sessions run: {m['why']}. "
+               f"Run /pit-stop setup from one of your sessions"]
+    out += disagreement(m, paths)
     if m["released"]:
         out.append(f"Newest on the {m['channel']} channel: {m['released']}"
                    + (" (this machine has it)" if not m["behind"] and m.get("installed") else ""))   # G6.20
@@ -431,8 +666,100 @@ def describe(m, now=None, paths=True):
                "Claude Code's own updater is " + m["updater"] if m["who"] == "self" else
                f"{name or 'its package manager'} updates it, not Claude Code")
         out.append(f"BEHIND: {why}" + (f"; Pit Stop has known of {m['released']} for {hours(age)}" if age and age >= 3600 else "")
-                   + (f". To move it: {m['update']}" if m["update"] else ""))
+                   + (f". To move it: {mover(m, paths)}" if m["update"] else ""))
+    return out + mark_lines(m, now, paths)
+
+
+TAKES_AWAY = "Claude Code's own update of an npm copy can remove the native install's claude command"
+
+
+def takes_native_away(m):
+    """True for an npm copy with a native install beside it. Seen 2026-11-30 (Claude Code 2.1.280 and 2.1.332, stock
+    Linux, by hand, no Pit Stop): with installMethod "global" on record, `claude update` of the npm copy removed
+    ~/.local/bin/claude. Pit Stop never runs that."""
+    return m.get("method") == "npm" and any(k[0] == "native" for _, _, k in m.get("others") or [])
+
+
+def mover(m, paths=True):
+    """The one command that moves M. With another claude here, `claude update` says which copy it means (G6.19)."""
+    if m["update"] == "claude update" and paths and m.get("path") and (m.get("others") or len(m.get("running") or []) > 1):
+        return f"{m['path'].replace(pc.HOME, '~')} update" + (
+            f" (there is a native install too: {TAKES_AWAY}, so choose first which one stays)" if takes_native_away(m)
+            else "")
+    return m["update"]
+
+
+def disagreement(m, paths=True):
+    """The lines that name every other install, and say so when they disagree (G6.19): none is chosen in silence."""
+    run, out = m.get("running") or [], []
+    if len(run) > 1:
+        out.append("Sessions here run more than one Claude Code: "
+                   + "; ".join(f"{n} session(s) run {_said(k, r, paths, list(k) in (m.get('mixed') or []))}" for k, r, n in run)
+                   + ". Pit Stop updates none of them until they run one")
+    elif m.get("blocked") and m.get("told"):
+        out.append(f"{m['blocked'][0].upper()}{m['blocked'][1:]}")
+    for p, r, k in m.get("others") or []:
+        v = version_from_path(r, k[0])
+        out.append(f"Another Claude Code is here: {NAMES.get(k[0], 'an install Pit Stop does not know')}"
+                   + (f" {v}" if v else "") + (f" ({p.replace(pc.HOME, '~')})" if paths else "")
+                   + ("; no session runs it" if m.get("source") == "sessions" and not (m.get("blocked") and len(run) < 2)
+                      else "; whether a session runs it is not known" if m.get("told") is False or m.get("blocked")
+                      else "; it is not the one setup found in your own session" if m.get("source") == "setup" else ""))
     return out
+
+
+MARK_SAYS = {"native": "native", "npm-global": "npm", "npm-local": "npm"}      # its updaters, in its own words
+
+
+def update_mark(path=None):
+    """G6.21 (row P98): Claude Code's own record of its last update attempt, read and never changed: ("none", None) when
+    it has none, ("success", None), ("failed", {"at", "by", "to", "code"}) or ("unread", why). Its form is Claude
+    Code's (read from 2.1.333: timestamp, path, outcome success or failed, version_to, error_code); any other form is
+    "unread", never a success."""
+    path = path or os.path.join(pc.CLAUDE_DIR, ".last-update-result.json")
+    try:
+        with open(path) as f:
+            d = json.load(f)
+    except FileNotFoundError:
+        return "none", None
+    except Exception as e:
+        return "unread", f"it could not be read ({type(e).__name__})"
+    if not isinstance(d, dict) or d.get("outcome") not in ("success", "failed"):
+        return "unread", "it has a form this Pit Stop does not know"
+    if d["outcome"] == "success":
+        return "success", None
+    at = None
+    try:
+        import calendar
+        at = calendar.timegm(time.strptime(str(d.get("timestamp"))[:19], "%Y-%m-%dT%H:%M:%S"))
+    except ValueError:
+        pass
+    to, code = str(d.get("version_to") or ""), str(d.get("error_code") or "")
+    return "failed", {"at": at, "by": MARK_SAYS.get(d.get("path") if isinstance(d.get("path"), str) else ""),
+                      "to": to if VER.fullmatch(to) else None,
+                      "code": code if re.fullmatch(r"[A-Za-z0-9_.-]{1,60}", code) else None}
+
+
+def mark_lines(m, now=None, paths=True):
+    """The line about a failed update attempt on record: stale, real with the one step, or not told (G6.21)."""
+    said, d = m.get("mark") or ("none", None)
+    if said == "unread":
+        return [f"Claude Code's record of its last update attempt: {d}, so whether one failed is not known"]
+    if said != "failed":
+        return []
+    now = time.time() if now is None else now
+    parts = [hours(now - d["at"]) + " ago" if d["at"] and now >= d["at"] else "", f"by its {d['by']} updater" if d["by"] else "",
+             f"to {d['to']}" if d["to"] else "", d["code"] or ""]
+    parts = ", ".join(x for x in parts if x)
+    out = "Claude Code's record says its last update attempt failed" + (f" ({parts})" if parts else "")
+    if m.get("told") is False or not m.get("installed"):
+        return [out + ". Whether it matters could not be told: which Claude Code your sessions run is not known"]
+    if not m.get("released"):
+        return [out + ". Whether it matters could not be told: the newest release is not known here"]
+    if m.get("behind"):
+        return [out + ". It is REAL: the Claude Code here is behind the newest release"
+                + (f". To move it: {mover(m, paths)}" if m.get("update") else "")]
+    return [out + ". It is stale: the Claude Code here is on the newest version. Nothing to do"]
 
 
 def hours(sec):

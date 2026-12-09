@@ -23,8 +23,8 @@ say "python --version:  $(python --version 2>&1 | head -1 | cut -c1-90)"
 # the same probe line the hooks use
 P=python3; python3 -I -c pass </dev/null >/dev/null 2>&1 || P=python
 say "the probe picks: $P -> $("$P" -I -c 'import sys; print(sys.version.split()[0], sys.executable)' 2>&1 | head -1)"
-"$P" -I -c 'import sys; sys.exit(0 if sys.version_info >= (3, 10) else 1)' 2>/dev/null
-check "a Python 3.10+ is reachable through the probe" 0 $?
+"$P" -I -c 'import sys; sys.exit(0 if sys.version_info >= (3, 9) else 1)' 2>/dev/null
+check "a Python 3.9+ is reachable through the probe" 0 $?
 
 # transcripts and the hook command lines, written with the Python the probe picked
 "$P" -I - "$ROOT" "$T" <<'PY'

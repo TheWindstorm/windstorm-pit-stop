@@ -11,11 +11,64 @@ and the line says which test or line stopped it.
   python3 -I scripts/release_check.py [REPO]
   python3 -I scripts/release_check.py --tag [--remote NAME] [REPO]
 """
+import sys
+if sys.version_info < (3, 9):   # row P66: the floor, read before anything else; the file parses on 3.6
+    sys.exit("Pit Stop: this Python is %d.%d.%d, and Pit Stop needs 3.9 or newer; it did nothing." % sys.version_info[:3])
+# UTF-8 pipes before anything is read or said: on Windows the code page is not UTF-8. Claude Code's JSON comes in as
+# UTF-8 everywhere; a byte that is not UTF-8 becomes U+FFFD in that one string (a path then names no file), so the
+# hook still says what it must instead of stopping silently at the read.
+for _io in ((sys.stdout, sys.stderr, sys.stdin) if sys.platform == "win32" else (sys.stdin,)):
+    try:
+        _io.reconfigure(encoding="utf-8", errors="replace")
+    except Exception:   # noqa: BLE001  no stream (pythonw), or not a text stream: nothing to set
+        pass
+import os  # noqa: E402  (the guard below needs it before the other imports)
+# A reader that stops reading (`| head`, a closed hook pipe) never changes how a run ends: a write or flush that
+# finds it gone (BrokenPipeError; OSError EINVAL on Windows) points that stream at the null device and the run goes
+# on, so it ends with its own exit code, no traceback, and Python's own flush at exit finds nothing to fail on.
+class _ToAReaderThatMayStop:
+    def __init__(self, stream):
+        self._stream = stream
+
+    def _gone(self, e):
+        if not isinstance(e, BrokenPipeError) and getattr(e, "errno", None) not in (32, 22):   # EPIPE, EINVAL
+            raise e
+        try:
+            null = os.open(os.devnull, os.O_WRONLY)
+            os.dup2(null, self._stream.fileno())
+            os.close(null)
+        except (OSError, ValueError, AttributeError):
+            pass
+
+    def write(self, text):
+        try:
+            return self._stream.write(text)
+        except OSError as e:
+            self._gone(e)
+            return len(text)
+
+    def flush(self):
+        try:
+            self._stream.flush()
+        except OSError as e:
+            self._gone(e)
+
+    def __getattr__(self, name):
+        return getattr(self._stream, name)
+
+
+for _name in ("stdout", "stderr"):
+    if getattr(sys, _name, None) is None:                  # closed before the run: a reader already gone
+        try:
+            setattr(sys, _name, open(os.devnull, "w", encoding="utf-8"))
+        except OSError:
+            continue
+    if not hasattr(getattr(sys, _name), "_stream"):
+        setattr(sys, _name, _ToAReaderThatMayStop(getattr(sys, _name)))
 import json
 import os
 import re
 import subprocess
-import sys
 sys.dont_write_bytecode = True   # rule 23: no __pycache__ beside the plugin's code (G12.9)
 os.umask(os.umask(0) | 0o022)   # rule 28: nothing we make has group or other write (G12.12)
 

@@ -19,12 +19,54 @@ try:
 except (ImportError, KeyError):
     REAL_HOME = os.path.realpath(os.path.expanduser("~"))
 os.environ.setdefault("PYTHONUSERBASE", site.getuserbase())   # the runner's own pytest stays importable in a child
-REAL_TMUX = sorted({os.path.join(d, f"tmux-{os.getuid()}") for d in ("/tmp", os.environ.get("TMUX_TMPDIR") or "/tmp")})
-_SESSION_TMP = tempfile.mkdtemp(prefix="pitstop-tests-")
-os.environ.update(HOME=os.path.join(_SESSION_TMP, "home"), CLAUDE_CONFIG_DIR=os.path.join(_SESSION_TMP, "home", ".claude"),
+_UID = os.getuid() if hasattr(os, "getuid") else "windows"   # Windows has no uid and no tmux: the name is only a path
+# Real paths throughout: on macOS /tmp and /var are links into /private, and every path the guard checks is real.
+REAL_TMUX = sorted({os.path.realpath(os.path.join(d, f"tmux-{_UID}"))
+                    for d in ("/tmp", os.environ.get("TMUX_TMPDIR") or "/tmp")})
+
+
+def _run_root():
+    r"""Where the run's own folder is made. On Windows the temporary folder sits inside the home (AppData\Local\Temp),
+    and code that looks in each folder above its own (a version pin file) would reach the real home from there. So on
+    Windows the run's folder is made OUTSIDE the home: GitHub's runner folder (RUNNER_TEMP) when there is one, else the
+    folder named by PITSTOP_TEST_ROOT, else <system drive>\pitstop-tests. Elsewhere: the usual temporary folder."""
+    if sys.platform != "win32":
+        return None
+    for root in (os.environ.get("RUNNER_TEMP"), os.environ.get("PITSTOP_TEST_ROOT"),
+                 os.path.join((os.environ.get("SystemDrive") or "C:") + os.sep, "pitstop-tests")):
+        if root and not os.path.realpath(root).lower().startswith(REAL_HOME.lower() + os.sep) \
+                and os.path.realpath(root).lower() != REAL_HOME.lower():
+            os.makedirs(root, exist_ok=True)
+            return root
+    raise pytest.UsageError("no folder outside the home for the run: set PITSTOP_TEST_ROOT to one")
+
+
+_SESSION_TMP = tempfile.mkdtemp(prefix="pitstop-tests-", dir=_run_root())
+
+
+def pytest_report_header(config):
+    from _hookshell import posix_sh
+    return [f"the run's own folder (home, Claude folder, tmux folder, temporary files): {_SESSION_TMP}",
+            f"the shell the hook-command tests run the hook line with: {posix_sh() or 'none found (those tests skip)'}"]
+os.environ.update(HOME=os.path.join(_SESSION_TMP, "home"), USERPROFILE=os.path.join(_SESSION_TMP, "home"),
+                  APPDATA=os.path.join(_SESSION_TMP, "home", "AppData", "Roaming"),
+                  LOCALAPPDATA=os.path.join(_SESSION_TMP, "home", "AppData", "Local"), CLAUDE_CONFIG_DIR=os.path.join(_SESSION_TMP, "home", ".claude"),
                   TMUX_TMPDIR=os.path.join(_SESSION_TMP, "tmux"))
 for _k in ("XDG_RUNTIME_DIR", "DBUS_SESSION_BUS_ADDRESS", "TMUX", "TMUX_PANE"):
     os.environ.pop(_k, None)
+# Windows keeps its temporary folder inside the home (AppData\Local\Temp): the run's own temporary files, pytest's
+# included, go inside the run's folder instead, so none of them is made in the real home.
+_RUN_TEMP = os.path.join(_SESSION_TMP, "tmp")
+os.makedirs(_RUN_TEMP)
+os.environ.update(TEMP=_RUN_TEMP, TMP=_RUN_TEMP, TMPDIR=_RUN_TEMP)
+tempfile.tempdir = _RUN_TEMP
+# Apple's Python (/usr/bin/python3), run without -I, writes the bytecode of what it imports under the account's
+# ~/Library/Caches/com.apple.python, which is the real home (seen on a Mac test account: the suite's home guard counted
+# it). Every child this run starts, and this process from here on, keeps its bytecode in the run's own folder instead.
+# Pit Stop itself runs with -I, which reads no PYTHON* variable: this is the suite's, not the product's.
+_PYC = os.path.join(_SESSION_TMP, "pycache")
+os.environ["PYTHONPYCACHEPREFIX"] = _PYC
+sys.pycache_prefix = _PYC
 os.makedirs(os.environ["HOME"])
 os.makedirs(os.environ["TMUX_TMPDIR"])
 _SYSTEM = ("tmux", "claude", "crontab", "systemctl", "loginctl", "launchctl")
@@ -86,10 +128,10 @@ def _audit(event, args):
         home, tdir = env.get("HOME"), env.get("TMUX_TMPDIR")
         if not home or os.path.realpath(home) == REAL_HOME:
             _seen["hits"].append(f"a child with {'no HOME' if not home else 'the real HOME'}: {' '.join(argv)[:100]}")
-        if not tdir or any(os.path.join(os.path.realpath(tdir), f"tmux-{os.getuid()}") == r for r in REAL_TMUX):
+        if not tdir or any(os.path.join(os.path.realpath(tdir), f"tmux-{_UID}") == r for r in REAL_TMUX):
             _seen["hits"].append(f"a child that would look in the real tmux folder (TMUX_TMPDIR "
                                  f"{'not set' if not tdir else tdir}): {' '.join(argv)[:100]}")
-        temp = [os.path.realpath(tempfile.gettempdir()), "/tmp", _SESSION_TMP]
+        temp = [os.path.realpath(x) for x in (tempfile.gettempdir(), "/tmp", _SESSION_TMP)]
         if argv and os.path.basename(argv[0]) in _SYSTEM:
             found = shutil.which(argv[0], path=env.get("PATH"))
             if found and not _under(found, temp):
@@ -101,6 +143,22 @@ def _audit(event, args):
 
 
 sys.addaudithook(_audit)
+
+if sys.platform == "win32":
+    # On Windows, os.kill(pid, 0) and os.kill(pid, CTRL_C_EVENT) send a Ctrl+C to the processes on the console, the
+    # suite's own run among them (issue #201). The suite never sends one: such a call fails the test that made it,
+    # with that reason, and the code under test sees the call refused.
+    _real_kill = os.kill
+
+    def _no_console_signal(pid, sig):
+        import signal as _signal
+        if sig in (0, getattr(_signal, "CTRL_C_EVENT", 0), getattr(_signal, "CTRL_BREAK_EVENT", 1)):
+            _seen["hits"].append(f"os.kill({pid}, {sig}) on Windows: a console Ctrl+C, not a question about a process "
+                                 "(issue #201); refused")
+            raise OSError(f"os.kill({pid}, {sig}) refused on Windows by the suite (issue #201)")
+        return _real_kill(pid, sig)
+
+    os.kill = _no_console_signal
 
 
 def _guard_says(hits):
