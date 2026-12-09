@@ -6202,7 +6202,8 @@ def test_G4_48_status_says_when_the_helpers_last_run_failed(tmp_path, monkeypatc
     for mod, k, v in ((pc, "live_sessions", lambda *a, **k: ([], "registry")), (pc, "newest_local_version", lambda: "2.1.322"),
                       (ny, "machine_now", lambda now, write: (None, None)), (ny, "open_now", lambda: []),
                       (rab, "panes", lambda: {}), (rab, "herdr_targets", lambda cfg: {}), (ny, "_rab", lambda: rab),
-                      (ny.time, "sleep", lambda s: slept.append(s))):
+                      (ny.time, "sleep", lambda s: slept.append(s)),
+                      (ny, "login_items_now", lambda: [])):     # the Mac's Login Items block is G12.64's own test
         monkeypatch.setattr(mod, k, v)
     slept, told, darwin = [], [], system == "Darwin"
     good, bad = (_print(), _print(code="1")) if darwin else (_show(), _show("failed", "exit-code"))
@@ -8481,7 +8482,7 @@ def test_G12_48_the_launch_agent_and_its_lines_hold_each_value_whole(tmp_path, m
     assert su.install_timer(5, True) is True
     job = plistlib.loads((agents / "ai.thewindstorm.pit-stop-restart.plist").read_bytes())
     assert job["ProgramArguments"] == [py, "-I", binp, "--live"] and job["EnvironmentVariables"] == {"PATH": path}, job
-    lines = [capsys.readouterr().out.split("load it with: ", 1)[1].strip(),
+    lines = [capsys.readouterr().out.split("load it with: ", 1)[1].split("\n", 1)[0].strip(),   # its own line only
              su.fleet_stop_line("stopped", su.LAUNCHD_LABEL, False, True).split("Start it with: ", 1)[1]]
     (agents / "ai.thewindstorm.pit-stop-restart.plist").write_text("<plist>a person's own job</plist>\n")
     lines += [l.split("To switch it off: ", 1)[1] for l in su.undo(ledger=str(tmp_path / "none.json"),
