@@ -230,7 +230,16 @@ def collect(days=14, now=None, sessions=None):
                        "saving_tokens_day": sum(s.get("saving_tokens_day") or 0 for s in stats)},
             "pitstop": {"auto_tune": cfg.get("auto_tune") is True, "fleet": pc.fleet_active()},
             "machine": machine_info(now), "older_install": older_install(os.getcwd()),
-            "registry": registry_lines()}
+            "registry": registry_lines(), "login_items": login_items_now()}
+
+
+def login_items_now():
+    """G12.64 (row P130): setup's Login Items block on a Mac where setup's launch agent is there; [] elsewhere."""
+    try:
+        import setup as su
+        return su.login_items_lines()
+    except Exception:
+        return []
 
 
 def machine_info(now):
@@ -335,6 +344,8 @@ def render_text(d, cmp_lines):
              if d["pitstop"]["fleet"] else "- sessions behind: type /restart in each at a break (or set up fleet mode, for tmux)")]
     if waiting:
         out.append("- sessions waiting on you: only you can answer them")
+    if d.get("login_items"):          # G12.64
+        out += ["", *d["login_items"]]
     if cmp_lines:
         out += [""] + cmp_lines
     return "\n".join(out) + "\n"
@@ -398,6 +409,9 @@ def render_html(d, cmp_lines, share=False):
     sent = ("Pit Stop asked Anthropic's download server for the newest version number; like any web request, "
             "it reached Anthropic's server from your IP address; nothing else about you or your sessions was sent"
             if m.get("released") and release_asked() else "nothing about you or your sessions was sent anywhere")
+    li = d.get("login_items") or []          # G12.64: the same block, its lines as written
+    logins = ("<div class='card'><h2>" + e(li[0].rstrip(":")) + "</h2><ul>" + "".join(f"<li>{e(x.strip())}</li>" for x in li[1:])
+              + "</ul></div>") if li else ""
     since = ("<div class='card'><h2>Since your first checkup</h2><ul>" + "".join(f"<li>{e(x[2:])}</li>" for x in cmp_lines[1:])
              + "</ul></div>") if cmp_lines else ""
     return f"""<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
@@ -417,6 +431,7 @@ your sessions on this computer only · counts and times, never what was said · 
 {mach}
 {'<div class="card"><h2>Waiting on you</h2><ul>' + people + '</ul></div>' if people else ''}
 {'<div class="card"><h2>Behind the newest Claude Code (' + e(d['newest'] or '') + ')</h2><ul>' + behind + '</ul></div>' if behind else ''}
+{logins}
 <div class="card"><h2>By project</h2><table><tr><th>Project</th><th>Refreshes</th><th>Mid-task</th><th>Re-reads after</th>
 <th>Window now</th><th>Fitted</th><th>Modelled saving</th></tr>{''.join(rows)}</table>{saving}</div>
 <p class="mut">Made by Windstorm Pit Stop (github.com/TheWindstorm/windstorm-pit-stop). Pit Stop is an independent plugin. It is not made or

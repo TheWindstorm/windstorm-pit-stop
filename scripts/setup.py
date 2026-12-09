@@ -752,6 +752,31 @@ def own_command(*extra):
     return " ".join([shlex.quote(sys.executable), "-I", shlex.quote(os.path.abspath(__file__)), *extra])
 
 
+def login_items_block():
+    """G12.64 (row P130): on a Mac, the one numbered block about fleet mode's timer in Login Items, command first.
+    Its words are the row's: macOS 13 lists the timer under the Python program's name ("python3", seen on macOS 13.7.8
+    Intel 2026-12-06), from an unidentified developer; switching that row off did not stop fleet mode there (seen once,
+    2026-12-06: the job loaded at the next login and ran). Whether the switch is on is not read: on macOS 13.7.8
+    SMAppService.statusForLegacyURL answered 1 (Enabled) with the row on and with it off (read 2026-12-09), and
+    macOS's own record is read only by sfltool (every account's items, as root), which Pit Stop never runs."""
+    return ["On this Mac, fleet mode's timer in Login Items:",
+            f"  1. To stop fleet mode, run: {own_command('--undo')}",
+            "  2. macOS lists fleet mode's timer in Login Items under the Python program's name (\"python3\" on macOS 13), "
+            "from an unidentified developer.",
+            "  3. On macOS 13 switching that entry off did not stop fleet mode (seen once), and on other macOS versions "
+            "this has not been read.",
+            "  4. Pit Stop could not read whether macOS lets its timer run. Look in System Settings > General > Login "
+            "Items, at the row \"python3\" (as macOS 13 showed it), and turn it on if it is off."]
+
+
+def login_items_lines():
+    """The block for status and the checkup: on a Mac where setup's launch agent file is there and is Pit Stop's."""
+    try:
+        return login_items_block() if platform.system() == "Darwin" and os.path.isfile(PLIST) and ours(PLIST) else []
+    except Exception:
+        return []
+
+
 def command_read_back(darwin, wrote_now):
     """G12.49: after the timer reads active, the command its service holds, read from systemd or launchd itself and
     compared argument by argument with the launcher setup wrote. (state, said, step, notes): state "running" (it is
@@ -886,6 +911,7 @@ def install_timer(interval, apply):
                     print(f"    written; launchd's job {ended}, so it was not taken off: nothing was cut. When the run "
                           f"has ended, run this setup again (it then finds the job not in a run and loads this file "
                           f"itself): {setup_again()}")
+                    print("\n".join("    " + x for x in login_items_block()))
                     return True
                 run(["launchctl", "bootout", job])
                 for _ in range(20):          # bootout is not done when it returns: wait until launchd lets go
@@ -905,6 +931,7 @@ def install_timer(interval, apply):
                       f"launchctl bootout {job}, then launchctl bootstrap gui/{os.getuid()} {shlex.quote(PLIST)}")
             else:
                 print(f"    written; load it with: launchctl bootstrap gui/{os.getuid()} {shlex.quote(PLIST)}")
+        print("\n".join("    " + x for x in login_items_block()))   # G12.64: in the plan and after the load
         return True
     svc, tmr = os.path.join(UNIT_DIR, "pit-stop-restart.service"), os.path.join(UNIT_DIR, "pit-stop-restart.timer")
     print(f"  timer: {tmr} (systemd user timer, every {interval} min)")

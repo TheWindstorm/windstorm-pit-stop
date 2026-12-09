@@ -150,6 +150,15 @@ def last_run_now(tries=5):
         return "unread", None
 
 
+def login_items_now():
+    """G12.64 (row P130): setup's Login Items block on a Mac where setup's launch agent is there; [] elsewhere."""
+    try:
+        import setup as su
+        return su.login_items_lines()
+    except Exception:
+        return []
+
+
 def last_run_lines(d):
     """What status says of it: nothing for a run that ended well, or where there is none to read."""
     got, look = d.get("last_run") or (None, None)
@@ -376,6 +385,8 @@ def render(d, now):
     run_said = last_run_lines(d)      # G4.48
     if run_said:
         out += ["", *run_said]
+    if d.get("login_items"):          # G12.64
+        out += ["", *d["login_items"]]
     if d.get("machine"):
         import install_method as im
         out += ["", f"This machine's Claude Code is behind the newest release (for {hours(d['machine_behind_s'])}):"]
@@ -431,7 +442,7 @@ def render(d, now):
     if not (d["waiting"] or d["stuck"] or d.get("machine") or d.get("open") or d.get("helper_stop") or d.get("by_hand")
             or d.get("no_python")
             or d.get("trust") or d.get("untrusted") or d.get("norestart") or d.get("machine_two") or d.get("tunes")
-            or d.get("off_allow") or (d.get("last_run") or (None,))[0] == "failed"):
+            or d.get("off_allow") or d.get("login_items") or (d.get("last_run") or (None,))[0] == "failed"):
         out += ["", "Nothing else here needs you." if run_said else "Nothing needs you."]
     return "\n".join(out) + "\n"
 
@@ -610,6 +621,7 @@ def main():
         d = collect(sessions, newest, now, panes, m, mb, herdr=herdr, open_=open_now())
         d["unread"] = pc.UNREAD_PIDS   # W2
         d["last_run"] = last_run_now()
+        d["login_items"] = login_items_now()   # G12.64
     sys.stdout.write(render(d, now))
     return 0
 

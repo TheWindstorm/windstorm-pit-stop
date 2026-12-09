@@ -6008,6 +6008,82 @@ def test_G12_36_setup_prints_no_command_the_same_refusal_refuses(tmp_path, monke
     assert "asked launchd to load it" in launchd(0)
 
 
+def test_G12_64_on_a_mac_setup_names_the_login_items_entry(tmp_path, monkeypatch, capsys):
+    """Row P130 (seen 2026-12-06 on a macOS 13.7.8 Intel test account: Login Items lists fleet mode's timer as
+    "python3", from an unidentified developer; with that row switched off the job loaded at the next login and ran;
+    read 2026-12-09: SMAppService.statusForLegacyURL answered 1 (Enabled) with the row on and off, so the switch is not
+    read). Setup, in its plan and after it loads the launch agent, and status and the checkup on a Mac, print one
+    numbered block, the stop command first, every line as the row words it; never "on" or "off" as read."""
+    h = _undo_home(tmp_path, monkeypatch)
+    su = h["su"]
+    want = ["On this Mac, fleet mode's timer in Login Items:",
+            f"  1. To stop fleet mode, run: {su.own_command('--undo')}",
+            "  2. macOS lists fleet mode's timer in Login Items under the Python program's name (\"python3\" on macOS 13), "
+            "from an unidentified developer.",
+            "  3. On macOS 13 switching that entry off did not stop fleet mode (seen once), and on other macOS versions "
+            "this has not been read.",
+            "  4. Pit Stop could not read whether macOS lets its timer run. Look in System Settings > General > Login "
+            "Items, at the row \"python3\" (as macOS 13 showed it), and turn it on if it is off."]
+    assert su.login_items_block() == want
+    assert "--undo" in want[1] and want[1].index("run: ") < len(want[1]) - len(su.own_command("--undo"))   # command first, whole
+    for x in want:
+        assert not re.search(r"(?<!if it )\b(is|was) (switched )?(on|off)\b", x), x   # the switch's state never said as read
+    monkeypatch.setattr(su.platform, "system", lambda: "Darwin")
+    R = subprocess.CompletedProcess
+    monkeypatch.setattr(su, "run", lambda cmd, timeout=30, env=None: R(cmd, 0 if cmd[:2] == ["launchctl", "bootstrap"]
+                                                                       else 113, "", "Bad request.\n"))
+
+    def block_in(out):
+        lines = out.splitlines()
+        at = lines.index("    " + want[0])
+        assert lines[at:at + len(want)] == ["    " + x for x in want], lines[at:at + len(want)]
+        assert out.count(want[0]) == 1
+        return at
+    capsys.readouterr()
+    assert su.install_timer(5, False) is True                                  # the plan: before it loads anything
+    plan = capsys.readouterr().out
+    block_in(plan)
+    assert not os.path.exists(su.PLIST)
+    assert su.install_timer(5, True) is True                                   # after the load
+    out = capsys.readouterr().out
+    assert block_in(out) > out.splitlines().index("    written; asked launchd to load it")
+    # status and the checkup: on a Mac where setup's launch agent file is there and is Pit Stop's
+    assert su.login_items_lines() == want
+    monkeypatch.setattr(su, "ours", lambda f: False)
+    assert su.login_items_lines() == []                                        # not Pit Stop's file: nothing said
+    monkeypatch.setattr(su, "ours", lambda f: True)
+    monkeypatch.setattr(su.platform, "system", lambda: "Linux")
+    assert su.login_items_lines() == []
+    monkeypatch.setattr(su.platform, "system", lambda: "Darwin")
+    os.remove(su.PLIST)
+    assert su.login_items_lines() == []                                        # no launch agent: nothing to say
+    open(su.PLIST, "w").write("x")
+    import needs_you as ny
+    now = calendar.timegm((2026, 12, 9, 14, 0, 0))
+    monkeypatch.setattr(ny.pc, "live_sessions", lambda *a, **k: ([], None))      # status as /pit-stop status runs it
+    monkeypatch.setattr(ny.pc, "newest_local_version", lambda *a, **k: "2.1.322")
+    real_rab = ny._rab()
+    monkeypatch.setattr(real_rab, "panes", lambda *a, **k: None)
+    monkeypatch.setattr(real_rab, "herdr_targets", lambda *a, **k: None)
+    monkeypatch.setattr(ny, "machine_now", lambda now, write=False: (None, None))
+    monkeypatch.setattr(ny, "open_now", lambda: [])
+    monkeypatch.setattr(ny, "last_run_now", lambda tries=5: (None, None))
+    monkeypatch.setattr(ny.sys, "argv", ["needs_you.py"])
+    capsys.readouterr()
+    assert ny.main() == 0
+    text = capsys.readouterr().out.splitlines()
+    at = text.index(want[0])
+    assert text[at:at + len(want)] == want and "Nothing needs you." not in text
+    pc2, ck, proj = _checkup(tmp_path, monkeypatch)
+    dc = ck.collect(14, now, [])
+    assert dc["login_items"] == want
+    txt = ck.render_text(dc, []).splitlines()
+    at = txt.index(want[0])
+    assert txt[at:at + len(want)] == want
+    page = ck.render_html(dc, [])
+    assert html.escape(want[0].rstrip(":")) in page and all(html.escape(x.strip()) in page for x in want[1:])
+
+
 def test_G2_32_no_fleet_tune_inside_a_oneshot_run(tmp_path, monkeypatch):
     """Row P60 (seen 2026-11-25 on a stock guest: a person's own oneshot unit; four tunes started, none left its stamp).
     Inside such a run, whatever the unit's name, no tune starts and the log says why once a day."""
