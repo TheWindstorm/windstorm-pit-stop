@@ -2326,6 +2326,20 @@
    "moved_by_person": ""
   },
   {
+   "id": "P173",
+   "codon": "G4.78",
+   "issue": 252,
+   "owner": "maintainer",
+   "first_ship_in": "0.6.5",
+   "ship_in": "0.6.5",
+   "seen": "2026-12-09, Pit Stop 0.6.4's helper, on one Linux desktop with many sessions: a session whose re-arm list held only scheduled tasks (4 made with CronCreate, 2 recurring and 2 one-shot) and no background commands was restarted by the helper from Claude Code 2.1.336 onto 2.1.340, same conversation; 10 seconds later the helper typed the jobs note (the short form, 208 characters, naming the list file), which says the background jobs it stopped for the restart are down and to start them again now. After the restart its scheduled-task list held the same 4 tasks, none twice, and it started none again. Seen once. That scheduled tasks survived is a sighting at 2.1.340, not a fact of Claude Code. Read in the code at 0.6.4: both places that type the jobs note after a restart say every listed job is down, and the helper cannot read a session's scheduled tasks. Not seen: a session that started a surviving task a second time.",
+   "promise": "The jobs note after a restart never says a listed job is down, and never says one is still running or survived: it says the listed jobs may have stopped, and asks the session to compare the list with its own scheduled tasks (CronList) and running background tasks and start only what is missing. Every form of the note (the list carried, the file named, the short form) says this, within the note limit; its other sentences stay as they are, P102's sentence while P102 holds it.",
+   "test": "test_G4_78_the_jobs_note_asks_for_only_what_is_missing",
+   "proven": "",
+   "moved_why": "",
+   "moved_by_person": ""
+  },
+  {
    "id": "P164",
    "codon": "G9.15",
    "issue": 237,
