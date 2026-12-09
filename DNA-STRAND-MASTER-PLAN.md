@@ -333,7 +333,7 @@ The helper `scripts/restart_at_break.py` types `/compact`, `/restart` or a short
 
 **G4.42 The input box is found by its frame (open).** A status line under the input box that starts with the prompt mark is never read as the box. Proof: `test_G4_42_a_status_line_with_the_prompt_mark_is_not_the_box`.
 
-**G4.43 tmux that cannot be asked is said, never read as no panes (open).** Proof: `test_G4_43_tmux_that_cannot_be_asked_is_said`.
+**G4.43 tmux that cannot be asked is said, never read as no panes or as missing (open).** Proof: `test_G4_43_tmux_that_cannot_be_asked_is_said`.
 
 **G4.44 The helper's own programs get an environment it builds (open).** Proof: `test_G4_44_the_helpers_programs_get_a_built_environment`.
 
@@ -396,6 +396,8 @@ The helper `scripts/restart_at_break.py` types `/compact`, `/restart` or a short
 **G4.73 On a case-blind disk a held folder is held in any case (open).** The deny_paths reading in `scripts/pitstop_common.py` asks the disk, in the entry's own folder, whether it is case-blind (never the system's name); there an entry and a folder that differ only in case name the same folder, and on a case-sensitive disk another case is another folder. Row P128. Proof: `test_G4_73_a_held_folder_is_held_in_any_case_where_the_disk_is_case_blind`.
 
 **G4.74 On Windows folder trust reads Claude Code's own key form (open).** `folder_trust()` in `scripts/pitstop_common.py` compares folders in the form Claude Code writes them in its account file on Windows (read on a Windows machine first) and walks up to the drive's root. A precondition for the fleet helper on Windows. Row P141. Proof: `test_G4_74_on_windows_folder_trust_reads_claude_codes_own_key_form`.
+
+**G4.75 Silent background jobs are named and never hold without end (open).** A session behind because of background jobs: a job that has printed nothing for a set time is named on status with its age, its silence and the one step; where the person has said so, the helper restarts a session whose every job is that silent, its re-arm list kept. Design waits for the maintainer's word. Row P170. Proof: `test_G4_75_silent_jobs_are_named_and_never_hold_without_end`.
 
 ### G5 Hook reload
 
@@ -566,6 +568,10 @@ Pit Stop keeps a short list, `~/.claude/pit-stop/needs-you.md`, of what only a p
 **G8.16 Status never shows a Python error as the person's line.** `scripts/needs_you.py` says on Windows that the write-access check is not checked there (it reads Unix permission bits); elsewhere a failed check is named by its kind, with a line to report it, never by Python's own text. Row P140. Proof: `test_G8_16_status_never_shows_a_python_error_as_the_persons_line`.
 
 **G8.17 On Windows each session to restart by hand has its own two lines (open).** `scripts/needs_you.py` on Windows gives each session it lists to restart by hand the PowerShell lines `Set-Location '<folder>'` and `claude --resume <session id>`, from that session's own record, the folder's single quotes doubled; never `--continue`, which takes the folder's newest conversation. Row P157. Proof: `test_G8_17_on_windows_each_session_to_restart_by_hand_has_its_own_two_lines`.
+
+**G8.18 Reasons say when they were read (open).** `scripts/needs_you.py` and status: when the restart helper's timer or launch agent is not running, or its last run is older than twice its interval, the first line is `The restart helper has not run since <time>: nothing below is current`, and each listed reason carries the time it was read. Row P168. Proof: `test_G8_18_reasons_say_when_they_were_read`.
+
+**G8.19 A held helper says who, why and when (open).** Status and the checkup say first that the restart helper's timer or launch agent is stopped and since when; a hold record any guard can write (who, why, since, read-again time) is said with it, and past its read-again time with the helper still stopped, the hold is said overdue. Pit Stop starts nothing on it. Row P169. Proof: `test_G8_19_a_held_helper_says_who_why_and_when`.
 
 ### G9 Checkup
 
