@@ -1,6 +1,6 @@
 # Changelog
 
-## 0.6.4 (2026-12-07)
+## 0.6.4 (2026-12-09)
 0.6.4 is the Windows release: each fix under Windows below was seen on Windows (a Windows 11 laptop, a Windows test account or a stock Windows CI runner) or read in the code there. Fleet mode stays off on Windows, and Pit Stop says so in its own words.
 
 Windows:
