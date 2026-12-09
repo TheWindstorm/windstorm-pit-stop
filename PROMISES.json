@@ -2238,6 +2238,21 @@
    "filed": ""
   },
   {
+   "id": "P167",
+   "codon": "G8.7",
+   "issue": 243,
+   "owner": "maintainer",
+   "first_ship_in": "0.6.5",
+   "ship_in": "0.6.5",
+   "seen": "2026-12-05 to 2026-12-09, read once a day on a Linux machine with a mise install of Claude Code, Pit Stop 0.6.3, its status file written near midday each day. The machine fell behind once and its record kept that start time, which was right. \"This machine's Claude Code is behind the newest release (for N days)\" said 4, 5, 6, 6 and 8 days when 3.5, 4.5, 5.5, 6.5 and 7.5 days had passed. The count is made by `hours()`, one copy in each of `scripts/needs_you.py`, `scripts/checkup.py` and `scripts/install_method.py`, and it rounds to the nearest unit: it can say up to half a day (or half an hour) more than has passed, and, by the hour the file is written, stand still one day and move two the next. Nothing false about the machine was said.",
+   "promise": "A \"for N\" or \"N ago\" count that status, the checkup or the install read says never says more than has passed: it is the whole hours that have passed, or from 72 hours on the whole days. One shared function in `scripts/pitstop_common.py` makes every such count.",
+   "test": "",
+   "proven": "",
+   "moved_why": "",
+   "moved_by_person": "",
+   "filed": "By the maintainer's word, 2026-12-09: a count rounded to the nearest unit, as a person reads one; it holds no release date. It goes into 0.6.5 only if it is built before that release's final head is called, otherwise 0.6.6."
+  },
+  {
    "id": "P164",
    "codon": "G9.15",
    "issue": 237,
