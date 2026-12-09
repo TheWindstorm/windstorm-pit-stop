@@ -1834,7 +1834,7 @@
    "first_ship_in": "0.6.5",
    "ship_in": "0.6.5",
    "seen": "2026-12-04, read in Claude Code 2.1.336's own code: /restart (alias /update) is offered only on macOS or Linux, with a terminal on both sides, the native install and a server setting on; on native Windows it is not offered; a /restart not typed at the prompt is refused. Not yet seen on Windows.",
-   "promise": "At each new Claude Code version the maintainer reads /restart's platform gate again; when Claude Code offers /restart on Windows, fleet mode's Windows words change in the next release and a way to type it there is planned, with its own sighting on a Windows test account before it ships. Until then the row stays open.",
+   "promise": "At each new Claude Code version the maintainer checks again whether /restart is offered on Windows, by a sighting on a Windows test account or in Anthropic's published notes, since from 2.1.339 its code cannot be read (P171); when Claude Code offers /restart on Windows, fleet mode's Windows words change in the next release and a way to type it there is planned, with its own sighting on a Windows test account before it ships. Until then the row stays open.",
    "test": "",
    "proven": "",
    "moved_why": "",
@@ -2296,6 +2296,20 @@
    "moved_why": "",
    "moved_by_person": "",
    "filed": ""
+  },
+  {
+   "id": "P171",
+   "codon": "G4.76",
+   "issue": 247,
+   "owner": "maintainer",
+   "first_ship_in": "0.6.5",
+   "ship_in": "0.6.5",
+   "seen": "2026-12-09, on a Linux machine, the day 0.6.4 was tagged: /restart's platform gate was read again for the newest Claude Code. The gate's function was found in 2.1.337's native program, which carries readable JavaScript, and not in 2.1.340's. From 2.1.339 or earlier, after 2.1.337, the native program is about 295 MB against 428 MB, holds far fewer occurrences of `function ` and of the word macos, and the gate's function is not found; 2.1.338 was not on that disk. The npm package of 2.1.340 holds only a native wrapper. So reading Claude Code's code, the maintainer's road to settle what it does, is closed from that version.",
+   "promise": "Where Claude Code's code cannot be read, a claim about what it does rests on a sighting (a test account, a stock machine, a scratch home) or on Anthropic's published notes, and Pit Stop's words name which, with the version seen. A claim read in an older version's code names that version and says nothing of newer ones. The open rows whose re-read leaned on reading Claude Code's code move to a sighting: P129 (whether /restart is offered on Windows, at each version), P139 (the version fleet mode's Windows words name) and P128 (a session's folder taken from its process's working folder, read in 2.1.336's code). Words already shipped that name the version read stay as they are until a release touches them.",
+   "test": "test_G4_76_a_claim_about_claude_code_names_its_road",
+   "proven": "",
+   "moved_why": "",
+   "moved_by_person": ""
   },
   {
    "id": "P164",

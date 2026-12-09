@@ -399,6 +399,8 @@ The helper `scripts/restart_at_break.py` types `/compact`, `/restart` or a short
 
 **G4.75 Silent background jobs are named and never hold without end (open).** A session behind because of background jobs: a job that has printed nothing for a set time is named on status with its age, its silence and the one step; where the person has said so, the helper asks a session whose every job is that silent to stop them (typed where no turn comes) and restarts it, its re-arm list kept; the question names each job by its Claude Code task id, age and silence, with the program's name and at most two words of its command. The helper ends no job. Design waits for the maintainer's word. Row P170. Proof: `test_G4_75_silent_jobs_are_named_and_never_hold_without_end`.
 
+**G4.76 A claim about Claude Code names its road (open).** From Claude Code 2.1.339 its native program carries no readable JavaScript, so what it does is settled by a sighting (a test account, a stock machine, a scratch home) or by Anthropic's published notes, and Pit Stop's words name which, with the version seen; a claim read in an older version's code names that version and says nothing of newer ones. P129's re-read at each version moves to a sighting; P139's Windows words and P128's working-folder claim name the version read. Row P171. Proof: `test_G4_76_a_claim_about_claude_code_names_its_road`.
+
 ### G5 Hook reload
 
 With `reload_plugins: true` in `restart.json`, the helper types `/reload-plugins` (no turn starts) into a session whose Pit Stop hooks are missing or of the wrong hook generation, at a break, and confirms it from the screen.
