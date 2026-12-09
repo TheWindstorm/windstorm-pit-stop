@@ -397,7 +397,7 @@ The helper `scripts/restart_at_break.py` types `/compact`, `/restart` or a short
 
 **G4.74 On Windows folder trust reads Claude Code's own key form (open).** `folder_trust()` in `scripts/pitstop_common.py` compares folders in the form Claude Code writes them in its account file on Windows (read on a Windows machine first) and walks up to the drive's root. A precondition for the fleet helper on Windows. Row P141. Proof: `test_G4_74_on_windows_folder_trust_reads_claude_codes_own_key_form`.
 
-**G4.75 Silent background jobs are named and never hold without end (open).** A session behind because of background jobs: a job that has printed nothing for a set time is named on status with its age, its silence and the one step; where the person has said so, the helper restarts a session whose every job is that silent, its re-arm list kept. Design waits for the maintainer's word. Row P170. Proof: `test_G4_75_silent_jobs_are_named_and_never_hold_without_end`.
+**G4.75 Silent background jobs are named and never hold without end (open).** A session behind because of background jobs: a job that has printed nothing for a set time is named on status with its age, its silence and the one step; where the person has said so, the helper asks a session whose every job is that silent to stop them (typed where no turn comes) and restarts it, its re-arm list kept; the question names each job by its Claude Code task id, age and silence, with the program's name and at most two words of its command. The helper ends no job. Design waits for the maintainer's word. Row P170. Proof: `test_G4_75_silent_jobs_are_named_and_never_hold_without_end`.
 
 ### G5 Hook reload
 
