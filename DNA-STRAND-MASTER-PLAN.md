@@ -405,6 +405,7 @@ The helper `scripts/restart_at_break.py` types `/compact`, `/restart` or a short
 
 **G4.77 Every typed note logs whether it went in (open).** After each note `scripts/restart_at_break.py` types into a session (the question, the jobs note after a restart, the jobs note when no restart is coming), `restart.log` gets one line that says whether it went in; no line before the attempt says the note was sent. Same family as G4.67, which covers the question typed into a session whose hooks are not loaded. Row P172. Proof: `test_G4_77_every_typed_note_logs_whether_it_went_in`.
 **G4.78 The jobs note asks for only what is missing (open).** After a restart the note never says a listed job is down, still running or survived: it says the jobs may have stopped and asks the session to compare its list with its own scheduled and background tasks and start only what is missing, in every form, within the note limit. Row P173. Proof: `test_G4_78_the_jobs_note_asks_for_only_what_is_missing`.
+**G4.79 A session that stopped its jobs goes first (open).** The helper restarts sessions that stopped their jobs before any other, in the order they stopped; the ask is not left while a restart hold is in place or while the session stands further back than the next 30 minutes of runs can reach; status names a session stopped longer, with the reason. Row P174. Proof: `test_G4_79_a_session_that_stopped_its_jobs_goes_first`.
 
 ### G5 Hook reload
 
