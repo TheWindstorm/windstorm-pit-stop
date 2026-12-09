@@ -760,7 +760,7 @@ def login_items_block():
     SMAppService.statusForLegacyURL answered 1 (Enabled) with the row on and with it off (read 2026-12-09), and
     macOS's own record is read only by sfltool (every account's items, as root), which Pit Stop never runs."""
     return ["On this Mac, fleet mode's timer in Login Items:",
-            f"  1. To stop fleet mode, run: {own_command('--undo')}",
+            f"  1. To stop fleet mode (this takes away all of Pit Stop's setup), run: {own_command('--undo')}",
             "  2. macOS lists fleet mode's timer in Login Items under the Python program's name (\"python3\" on macOS 13), "
             "from an unidentified developer.",
             "  3. On macOS 13 switching that entry off did not stop fleet mode (seen once), and on other macOS versions "
@@ -770,11 +770,9 @@ def login_items_block():
 
 
 def login_items_lines():
-    """The block for status and the checkup: on a Mac where setup's launch agent file is there and is Pit Stop's."""
-    try:
-        return login_items_block() if platform.system() == "Darwin" and os.path.isfile(PLIST) and ours(PLIST) else []
-    except Exception:
-        return []
+    """The block for status and the checkup: on a Mac where setup's launch agent file is there and is Pit Stop's.
+    A read that fails raises: the caller says so (an error is never an absence)."""
+    return login_items_block() if platform.system() == "Darwin" and os.path.isfile(PLIST) and ours(PLIST) else []
 
 
 def command_read_back(darwin, wrote_now):

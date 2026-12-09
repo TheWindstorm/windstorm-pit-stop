@@ -151,12 +151,15 @@ def last_run_now(tries=5):
 
 
 def login_items_now():
-    """G12.64 (row P130): setup's Login Items block on a Mac where setup's launch agent is there; [] elsewhere."""
+    """G12.64 (row P130): setup's Login Items block on a Mac where setup's launch agent is there; [] elsewhere. On a
+    Mac a read that fails is said in one line, with the error's class: an error is never an absence."""
     try:
         import setup as su
         return su.login_items_lines()
-    except Exception:
-        return []
+    except Exception as e:
+        if sys.platform != "darwin":
+            return []
+        return pc.login_items_unread(e)
 
 
 def last_run_lines(d):
@@ -442,8 +445,8 @@ def render(d, now):
     if not (d["waiting"] or d["stuck"] or d.get("machine") or d.get("open") or d.get("helper_stop") or d.get("by_hand")
             or d.get("no_python")
             or d.get("trust") or d.get("untrusted") or d.get("norestart") or d.get("machine_two") or d.get("tunes")
-            or d.get("off_allow") or d.get("login_items") or (d.get("last_run") or (None,))[0] == "failed"):
-        out += ["", "Nothing else here needs you." if run_said else "Nothing needs you."]
+            or d.get("off_allow") or (d.get("last_run") or (None,))[0] == "failed"):
+        out += ["", "Nothing else here needs you." if run_said or d.get("login_items") else "Nothing needs you."]
     return "\n".join(out) + "\n"
 
 

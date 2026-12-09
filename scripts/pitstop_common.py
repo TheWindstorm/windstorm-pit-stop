@@ -887,6 +887,12 @@ def plugin_root(claude_dir=None):
     return None
 
 
+def login_items_unread(e):
+    """G12.64 (row P130): the one line status and the checkup say on a Mac when reading setup's Login Items block
+    failed, with the error's class (an error is never an absence)."""
+    return [f"Pit Stop could not read whether fleet mode's timer is set up on this Mac ({type(e).__name__})."]
+
+
 def fleet_active(max_age=3600):
     """True when the restart helper has run in the last hour (fleet mode is on)."""
     try:

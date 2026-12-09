@@ -6017,7 +6017,7 @@ def test_G12_64_on_a_mac_setup_names_the_login_items_entry(tmp_path, monkeypatch
     h = _undo_home(tmp_path, monkeypatch)
     su = h["su"]
     want = ["On this Mac, fleet mode's timer in Login Items:",
-            f"  1. To stop fleet mode, run: {su.own_command('--undo')}",
+            f"  1. To stop fleet mode (this takes away all of Pit Stop's setup), run: {su.own_command('--undo')}",
             "  2. macOS lists fleet mode's timer in Login Items under the Python program's name (\"python3\" on macOS 13), "
             "from an unidentified developer.",
             "  3. On macOS 13 switching that entry off did not stop fleet mode (seen once), and on other macOS versions "
@@ -6074,6 +6074,24 @@ def test_G12_64_on_a_mac_setup_names_the_login_items_entry(tmp_path, monkeypatch
     text = capsys.readouterr().out.splitlines()
     at = text.index(want[0])
     assert text[at:at + len(want)] == want and "Nothing needs you." not in text
+    assert text[at + len(want):] == ["", "Nothing else here needs you."]      # the block alone never holds it back
+    # a read that fails is said, with the error's class, and is never an absence (on a Mac); elsewhere nothing
+    real_lines = su.login_items_lines
+
+    def boom():
+        raise PermissionError("denied")
+    monkeypatch.setattr(su, "login_items_lines", boom)
+    monkeypatch.setattr(ny.sys, "platform", "darwin")
+    capsys.readouterr()
+    assert ny.main() == 0
+    text = capsys.readouterr().out.splitlines()
+    err = "Pit Stop could not read whether fleet mode's timer is set up on this Mac (PermissionError)."
+    assert err in text and "Nothing needs you." not in text and text[-1] == "Nothing else here needs you.", text
+    assert want[0] not in text
+    monkeypatch.setattr(ny.sys, "platform", "linux")
+    assert ny.login_items_now() == []
+    monkeypatch.setattr(ny.sys, "platform", "darwin")
+    monkeypatch.setattr(su, "login_items_lines", real_lines)
     pc2, ck, proj = _checkup(tmp_path, monkeypatch)
     dc = ck.collect(14, now, [])
     assert dc["login_items"] == want
@@ -6082,6 +6100,11 @@ def test_G12_64_on_a_mac_setup_names_the_login_items_entry(tmp_path, monkeypatch
     assert txt[at:at + len(want)] == want
     page = ck.render_html(dc, [])
     assert html.escape(want[0].rstrip(":")) in page and all(html.escape(x.strip()) in page for x in want[1:])
+    monkeypatch.setattr(su, "login_items_lines", boom)
+    monkeypatch.setattr(ck.sys, "platform", "darwin")
+    assert ck.login_items_now() == [err]
+    monkeypatch.setattr(ck.sys, "platform", "linux")
+    assert ck.login_items_now() == []
 
 
 def test_G2_32_no_fleet_tune_inside_a_oneshot_run(tmp_path, monkeypatch):

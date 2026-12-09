@@ -234,12 +234,15 @@ def collect(days=14, now=None, sessions=None):
 
 
 def login_items_now():
-    """G12.64 (row P130): setup's Login Items block on a Mac where setup's launch agent is there; [] elsewhere."""
+    """G12.64 (row P130): setup's Login Items block on a Mac where setup's launch agent is there; [] elsewhere. On a
+    Mac a read that fails is said in one line, with the error's class: an error is never an absence."""
     try:
         import setup as su
         return su.login_items_lines()
-    except Exception:
-        return []
+    except Exception as e:
+        if sys.platform != "darwin":
+            return []
+        return pc.login_items_unread(e)
 
 
 def machine_info(now):
