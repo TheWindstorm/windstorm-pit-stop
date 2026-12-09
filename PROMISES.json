@@ -1856,7 +1856,7 @@
   },
   {
    "id": "P131",
-   "codon": "G1.21",
+   "codon": "G1.23",
    "issue": 209,
    "owner": "maintainer",
    "first_ship_in": "0.6.5",
