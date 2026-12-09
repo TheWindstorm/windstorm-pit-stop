@@ -401,6 +401,8 @@ The helper `scripts/restart_at_break.py` types `/compact`, `/restart` or a short
 
 **G4.76 A claim about Claude Code names its road (open).** From Claude Code 2.1.339 its native program carries no readable JavaScript, so what it does is settled by a sighting (a test account, a stock machine, a scratch home) or by Anthropic's published notes, and Pit Stop's words name which, with the version seen; a claim read in an older version's code names that version and says nothing of newer ones. P129's re-read at each version moves to a sighting; P139's Windows words and P128's working-folder claim name the version read. Row P171. Proof: `test_G4_76_a_claim_about_claude_code_names_its_road`.
 
+**G4.77 Every typed note logs whether it went in (open).** After each note `scripts/restart_at_break.py` types into a session (the question, the jobs note after a restart, the jobs note when no restart is coming), `restart.log` gets one line that says whether it went in; no line before the attempt says the note was sent. Same family as G4.67, which covers the question typed into a session whose hooks are not loaded. Row P172. Proof: `test_G4_77_every_typed_note_logs_whether_it_went_in`.
+
 ### G5 Hook reload
 
 With `reload_plugins: true` in `restart.json`, the helper types `/reload-plugins` (no turn starts) into a session whose Pit Stop hooks are missing or of the wrong hook generation, at a break, and confirms it from the screen.

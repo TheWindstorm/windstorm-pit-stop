@@ -2312,6 +2312,20 @@
    "moved_by_person": ""
   },
   {
+   "id": "P172",
+   "codon": "G4.77",
+   "issue": 250,
+   "owner": "maintainer",
+   "first_ship_in": "0.6.5",
+   "ship_in": "0.6.5",
+   "seen": "2026-12-09, 0.6.4, on one Linux desktop with many sessions: after a restart the log said 'N job(s) to start again' and nothing more; the note had gone in 10 seconds later, shown only by the jobs list's new file name, and a reader took the log to mean it had not. Read in the code at 0.6.4: when no restart is coming, the log says 'telling it to start its jobs again' before the note is typed and nothing after, sent or not.",
+   "promise": "Every note the helper types into a session (the question, the jobs note after a restart, the jobs note when no restart is coming) leaves one log line after the attempt that says whether it went in, and nothing in the log says a note was sent before it was.",
+   "test": "test_G4_77_every_typed_note_logs_whether_it_went_in",
+   "proven": "",
+   "moved_why": "",
+   "moved_by_person": ""
+  },
+  {
    "id": "P164",
    "codon": "G9.15",
    "issue": 237,
