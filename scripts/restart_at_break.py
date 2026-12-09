@@ -789,6 +789,31 @@ def ask_time(sid, typedf, now):
     return max(times) if times else None
 
 
+def stopped_at(s, now):
+    """When this session stopped its jobs for a restart (its re-arm list's time, written after its ask), or None.
+    Never raises: a session that cannot be read has not stopped."""
+    try:
+        sid = pc.safe_id(s.get("sessionId"))
+        if not s.get("name") or not sid:
+            return None
+        key = lane_key(s["name"], sid)
+        okf = os.path.join(BASE, "ok", key)
+        typedf = os.path.join(BASE, "state", key + ".asked")
+        consented, age, _ = consent_state(okf, ask_time(sid, typedf, now), now)
+        return now - age if consented else None
+    except Exception:
+        return None
+
+
+def walk_order(sessions, now):
+    """G4.79: the sessions that stopped their jobs for a restart first, in the order they stopped, then by name;
+    then every other session by name. With max_per_run 1 a name order alone kept one that stopped waiting 22 runs."""
+    def key(s):
+        t = stopped_at(s, now)
+        return (0, t, s.get("name") or "") if t is not None else (1, 0, s.get("name") or "")
+    return sorted(sessions, key=key)
+
+
 def consent_state(okf, asked_at, now):
     """(consented, age, stale) for a session's re-arm list. The list counts only
     if it was written AFTER the session was asked; one with no ask on record, or
@@ -2078,7 +2103,7 @@ def main():
         trust_sweep(now, set(tty_map.values()))   # G4.51: such a session is not in the live list, so its pane is read from its record
     except Exception as e:
         log(f"folder-trust records: skip: error {type(e).__name__}: {str(e)[:120]}")
-    for s in sorted(sessions, key=lambda x: x["name"]):
+    for s in walk_order(sessions, now):
         try:
             target = tty_map.get(pid_tty(s.get("pid")) or "") or hmap.get(s.get("sessionId") or "")
             if not target or not s["name"] or not s.get("version") or not s.get("sessionId"):

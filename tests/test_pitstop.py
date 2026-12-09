@@ -10107,3 +10107,40 @@ def test_G12_71_a_memory_index_an_older_pit_stop_wrote_in_the_code_page_is_writt
         code, out = run(*args)
         assert code == 1 and out.splitlines()[-1].startswith("Memory index: MEMORY.md is not UTF-8; nothing changed"), out
         assert sha(mi.read_bytes()) == sha(mixed) and [p.name for p in tmp_path.iterdir()] == ["MEMORY.md"], args
+
+
+def test_G4_79_a_session_that_stopped_its_jobs_goes_first(tmp_path, monkeypatch):
+    """Seen 2026-12-09 (P174): a session that wrote its re-arm list and stopped its jobs waited 22 runs while every
+    restart went to a session with an earlier name. (1) A session that has stopped its jobs for a restart is walked
+    before any that has not, in the order they stopped (the re-arm list's time), then by name."""
+    rab = _rab(tmp_path, monkeypatch)
+    import pitstop_common as pc
+    monkeypatch.setattr(sys, "argv", ["x"])
+    now = time.time()
+    names = ["Alpha", "Bravo", "Charlie", "Delta", "Echo"]
+    sessions = [{"name": n, "sessionId": f"s{i}", "pid": 1000 + i, "version": "2.1.1", "cwd": str(tmp_path),
+                 "status": "idle"} for i, n in enumerate(names)]
+    monkeypatch.setattr(pc, "newest_installed_version", lambda: "2.1.2")
+    monkeypatch.setattr(pc, "live_sessions", lambda: (sessions, None))
+    monkeypatch.setattr(rab, "panes", lambda: {f"tty{i}": f"%{i}" for i in range(len(names))})
+    monkeypatch.setattr(rab, "pid_tty", lambda pid: f"tty{pid - 1000}")
+    monkeypatch.setattr(rab, "trust_sweep", lambda *a, **k: None)
+    monkeypatch.setattr(rab, "maybe_reload", lambda *a, **k: None)
+    monkeypatch.setattr(rab, "leave_status", lambda *a, **k: None)
+    for k in ("claude_updates", "plugin_updates", "reload_plugins"):
+        rab.CFG[k] = None
+    walked = []
+    monkeypatch.setattr(rab, "handle", lambda s, *a, **k: walked.append(s["name"]))
+    asks, ok = tmp_path / "asks", os.path.join(rab.BASE, "ok")
+    monkeypatch.setattr(pc, "ASKS", str(asks))
+    asks.mkdir(parents=True)
+    os.makedirs(ok, exist_ok=True)
+    # Echo stopped first (3 h ago), then Charlie (1 h ago); Bravo's list is older than its ask: left over, not stopped
+    for name, sid, asked, wrote in (("Echo", "s4", 4, 3), ("Charlie", "s2", 2, 1), ("Bravo", "s1", 1, 5)):
+        (asks / f"{sid}.json").write_text(json.dumps({"at": now - asked * 3600}))
+        f = os.path.join(ok, rab.lane_key(name, sid))
+        with open(f, "w") as fh:
+            fh.write("a watcher\n")
+        os.utime(f, (now - wrote * 3600, now - wrote * 3600))
+    rab.main()
+    assert walked == ["Echo", "Charlie", "Alpha", "Bravo", "Delta"], walked
