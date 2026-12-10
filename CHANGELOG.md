@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased (0.6.5)
+
+The fleet helper:
+- **A session that stopped its jobs goes first, and a restart hold** (G4.79, row P174; tested, not yet seen on a machine). A session that stopped its background jobs for a restart is restarted before any that has not, in the order they stopped. The ask about jobs is not left, or typed, while more sessions stand ahead of it than the helper can restart in the next 30 minutes (`run_every_min` in `restart.json`, which `setup --fleet` writes beside its own timer, else that timer's interval; when neither can be read, one run). A file `~/.claude/pit-stop/restart/hold`, written by a person or another tool with the reason on its first line, stops every restart and every typed line, and the Stop hook hands over no ask; a hold file that cannot be read is still a hold, and it has no timeout. A session still running the 0.6.4 Stop hook can hand over an ask that was left before a hold began; during a hold the helper leaves no new ask. The needs-you list names the hold with its age, and each session whose jobs stay stopped, with why.
+
 ## 0.6.4 (2026-12-09)
 0.6.4 is the Windows release: each fix under Windows below was seen on Windows (a Windows 11 laptop, a Windows test account or a stock Windows CI runner) or read in the code there. Fleet mode stays off on Windows, and Pit Stop says so in its own words.
 
