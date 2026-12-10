@@ -1933,8 +1933,10 @@ def undo(ledger=None, run_cmd=None, word=False):
                 if isinstance(prof, dict) and prof.get("window") else box.get("set"))
         now_pts = folder_points(f)
         if isinstance(mine, dict) and any(str(now_pts.get(k)) != str(mine.get(k)) for k in (pc.WINDOW_ENV, pc.IDLE_ENV)):
+            said = ["not set in this folder now" if now_pts.get(k) is None else now_pts.get(k)   # G13.7: never None
+                    for k in (pc.WINDOW_ENV, pc.IDLE_ENV)]
             out.append(foreign(f"5. {home(f)}: window and idle point left as you set them since "
-                               f"({now_pts.get(pc.WINDOW_ENV)}, {now_pts.get(pc.IDLE_ENV)})"))
+                               f"({said[0]}, {said[1]})"))
             continue
 
         def put_pts(d, pts=pts):

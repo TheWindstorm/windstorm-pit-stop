@@ -5587,6 +5587,27 @@ def test_G8_11_one_status_file_per_machine(tmp_path, monkeypatch):
     assert pc.state_name_is_ours("status.json")
 
 
+def test_G13_7_undo_says_a_point_not_set_now_in_words(tmp_path, monkeypatch, capsys):
+    """Seen 2026-12-10 on a stock guest with 0.6.4: undo printed "left as you set them since (None, None)" for a folder
+    whose settings file held neither point after it was changed by hand. A point not set now is said in words."""
+    h = _undo_home(tmp_path, monkeypatch)
+    pc, su, local = h["pc"], h["su"], h["local"]
+    monkeypatch.setattr(sys, "argv", ["setup.py", "--apply"])
+    assert su.main() == 0
+    loc = json.load(open(local))
+    assert loc["env"][pc.IDLE_ENV]                                       # the premise: setup tuned this folder
+    loc["env"].pop(pc.WINDOW_ENV, None)
+    loc["env"].pop(pc.IDLE_ENV, None)
+    with open(local, "w") as f:
+        json.dump(loc, f)
+    capsys.readouterr()
+    monkeypatch.setattr(sys, "argv", ["setup.py", "--undo"])
+    assert su.main() == 0
+    line = next(x for x in capsys.readouterr().out.splitlines() if "left as you set them since" in x)
+    assert line.endswith("left as you set them since (not set in this folder now, not set in this folder now)"), line
+    assert "None" not in line and json.load(open(local)) == loc
+
+
 def test_G12_7_setup_undo_puts_back_what_apply_changed(tmp_path, monkeypatch, capsys):
     """Seen 2026-11-22: after claude plugin uninstall, autoUpdate true, config.json and checkup/ stayed.
     setup --undo puts back what --apply and --fleet changed, step by step, and names what it leaves."""

@@ -829,6 +829,8 @@ Every install, not only fleet mode, moves to a new Pit Stop release by itself an
 
 **G13.6 The checkup names a catalog entry that is gone (open).** Where setup's record says it set a marketplace entry's `autoUpdate` and the entry is gone, the checkup says so, that removing and adding the marketplace drops it, and names /pit-stop setup to set it again; it changes nothing. Row P186. Proof: `test_G13_6_the_checkup_names_a_catalog_entry_that_is_gone`.
 
+**G13.7 Undo says a point not set in a folder now in words (open).** Where undo's step 5 leaves a folder's window and idle point as the person set them since, each one no longer set in that folder's `.claude/settings.local.json` is said as "not set in this folder now", never as a program value such as None. Row P193. Proof: `test_G13_7_undo_says_a_point_not_set_now_in_words`.
+
 ### G14 Agent install file (open)
 
 An agent in any harness, told "add Windstorm Pit Stop", can do it from one file.

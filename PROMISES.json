@@ -2620,6 +2620,20 @@
    "moved_why": "",
    "moved_by_person": "",
    "filed": "By the maintainer's word, 2026-12-03: Herdr with no tmux waits for a real report."
+  },
+  {
+   "id": "P193",
+   "codon": "G13.7",
+   "issue": 272,
+   "owner": "maintainer",
+   "first_ship_in": "0.6.5",
+   "ship_in": "0.6.5",
+   "seen": "2026-12-10, a stock Ubuntu 24.04 guest, Pit Stop 0.6.4 with Claude Code 2.1.341: `/pit-stop setup --undo` printed \"5. ~/work: window and idle point left as you set them since (None, None)\" for a folder whose settings file held neither of the two points after it was changed by hand. The program's own value None reaches the person (`scripts/setup.py` line 1815 in 0.6.4's code).",
+   "promise": "Where undo says a folder's window and idle point were left as the person set them since, each one not set in that folder now is said as \"not set in this folder now\", never as a program value such as None.",
+   "test": "test_G13_7_undo_says_a_point_not_set_now_in_words",
+   "proven": "",
+   "moved_why": "",
+   "moved_by_person": ""
   }
  ],
  "declined": []
