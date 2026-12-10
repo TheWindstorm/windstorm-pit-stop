@@ -8226,6 +8226,13 @@ def test_G12_24_a_group_number_the_system_refuses_is_said_and_the_walk_goes_on(m
 FIXED_VERSION_FOLDER = re.compile(r"plugins/cache/[^\s<>\"']+/\d+\.\d+\.\d+")   # a path into ONE version folder
 
 
+def _same_python(written):
+    """Whether WRITTEN names the Python running this suite. Both sides are normalized: a suite started through a path
+    with '..' in it (../venv/bin/python) holds that path in sys.executable as typed, while setup, run by it as a child,
+    reads its own sys.executable without the '..' and writes that. Seen on a fresh clone of v0.6.4, 2026-12-10."""
+    return os.path.normpath(written) == os.path.normpath(sys.executable)
+
+
 def test_G12_23_nothing_setup_writes_names_a_plugin_cache_folder(tmp_path, monkeypatch):
     """Family rule 29, NOTHING OF OURS NAMES A PLUGIN CACHE VERSION FOLDER: Claude Code's documentation says it removes a
     plugin's old version folder 14 days after an update. Read here, every file `setup --fleet --apply` writes (the
@@ -8256,7 +8263,9 @@ def test_G12_23_nothing_setup_writes_names_a_plugin_cache_folder(tmp_path, monke
             assert "plugins/cache" not in text, f
         assert not FIXED_VERSION_FOLDER.search(text) and str(ROOT) not in text, f
     exec_line = [l for l in (unit_dir / "pit-stop-restart.service").read_text().splitlines() if l.startswith("ExecStart=")]
-    assert exec_line == [f'ExecStart="{sys.executable}" -I "{home}/.claude/pit-stop/bin/pit-stop-restart" --live'], exec_line
+    assert len(exec_line) == 1 and exec_line[0].startswith('ExecStart="'), exec_line
+    py, rest = exec_line[0][len('ExecStart="'):].split('"', 1)
+    assert _same_python(py) and rest == f' -I "{home}/.claude/pit-stop/bin/pit-stop-restart" --live', exec_line
     # the macOS job file, written in-process with the platform said to be Darwin
     sys.path.insert(0, os.path.join(ROOT, "scripts"))
     import setup as su
@@ -8517,13 +8526,13 @@ def test_G12_48_a_value_setup_writes_into_a_timer_file_is_held_whole(tmp_path, c
     assert len(start) == 1 and len(envs) == 1, unit
     words = systemd_words(start[0])
     read = [systemd_unescape(words[0], False)] + [systemd_unescape(w, True) for w in words[1:]]
-    assert read == [sys.executable, "-I", launcher, "--live"], (start[0], read)
+    assert _same_python(read[0]) and read[1:] == ["-I", launcher, "--live"], (start[0], read)
     assert [systemd_unescape(w, False) for w in systemd_words(envs[0])] == [f"PATH={want_path}"], envs[0]
     shown = [l.split("First look at what it would do: ", 1)[1] for l in (plan.stdout + r.stdout).splitlines()
              if "First look at what it would do: " in l]
     assert len(shown) == 2 and "fleet mode is set up" in r.stdout, plan.stdout[-1200:] + r.stdout[-1200:] + r.stderr[-800:]
     for s in shown:
-        assert shlex.split(s) == [sys.executable, "-I", launcher], s
+        assert _same_python(shlex.split(s)[0]) and shlex.split(s)[1:] == ["-I", launcher], s
 
 
 @pytest.mark.parametrize("c", P74_CHARS + ("".join(P74_CHARS),), ids=lambda c: "all" if len(c) > 1 else f"U+{ord(c):04X}")
