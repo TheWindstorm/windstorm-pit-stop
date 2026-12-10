@@ -11768,6 +11768,7 @@ def test_G2_39_a_window_set_at_the_start_is_said(tmp_path, monkeypatch):
     monkeypatch.setattr(pc, "live_sessions", lambda use_cli=True: ([], "registry"))
     monkeypatch.setattr(pc, "newest_local_version", lambda: "2.1.341")
     monkeypatch.delenv("CLAUDE_CODE_SESSION_ID", raising=False)
+    monkeypatch.setenv("CLAUDECODE", "1")   # run inside a Claude Code session
 
     def said(value):
         if value is None:
@@ -11785,6 +11786,10 @@ def test_G2_39_a_window_set_at_the_start_is_said(tmp_path, monkeypatch):
     assert len(lines) == 1, lines
     assert "400K" in lines[0] and "200K" in lines[0] and pc.WINDOW_ENV in lines[0], lines
     assert said("200000") == [] and said(None) == [] and said("lots") == []
+    # run by hand from a plain terminal whose shell exports the value: no session is there, nothing is said
+    monkeypatch.delenv("CLAUDECODE", raising=False)
+    assert said("400000") == []
+    monkeypatch.setenv("CLAUDECODE", "1")
     # a lane's own profile is what Pit Stop gives that session: read by the session's id
     lane = os.path.join(pc.LANES, pc.safe_id("s-39") + ".json")
     os.makedirs(pc.LANES, exist_ok=True)

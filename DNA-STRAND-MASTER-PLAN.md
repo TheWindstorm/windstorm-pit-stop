@@ -208,7 +208,7 @@ An automatic compaction is held by a PreCompact hook until the session reaches a
 
 **G2.38 The launcher's, the helper's and the tune's logs rotate (open).** `log()` in `scripts/restart_at_break.py`, `note()` in `scripts/launcher.py` and `append_log()` in `scripts/pitstop_common.py` rename a log over 5,000,000 bytes to `<name>.1` before they write, so one old file is kept. Proof: `test_G2_38_three_logs_rotate`.
 
-**G2.39 The window in force is said where the session's start set another (open).** When a hook or a command run in the session finds `CLAUDE_CODE_AUTO_COMPACT_WINDOW` in its own environment (a value passed with `--settings` puts it there) and it is not the window `points()` gives, the checkup prints both numbers, says that the session's start set the first, and writes nothing. Unset or equal: silent. Row P120. Proof: `test_G2_39_a_window_set_at_the_start_is_said`.
+**G2.39 The window in force is said where the session's start set another.** When the checkup, run inside a Claude Code session (`CLAUDE_CODE_SESSION_ID` or `CLAUDECODE` set), finds `CLAUDE_CODE_AUTO_COMPACT_WINDOW` in its own environment (`--settings` puts it there) and it is not the window `points()` gives, it prints both numbers, says the session's start set the first, and writes nothing. Unset, not a number, equal, or outside a session: silent. Row P120. Proof: `test_G2_39_a_window_set_at_the_start_is_said`.
 
 **G2.40 On Windows a live session is never said gone.** Where the running program of a session cannot be read on Windows, the status list says it is not read there yet and gives Windows's step (end it at a break, start it again with `claude --resume`), never "no such process". Row P133. Proof: `test_G2_40_on_windows_a_live_session_is_never_said_gone`.
 

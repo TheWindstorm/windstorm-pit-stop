@@ -193,8 +193,12 @@ def start_window(folder, environ=None):
     """G2.39: the window this session's start set (CLAUDE_CODE_AUTO_COMPACT_WINDOW in the checkup's own
     environment: a value passed with --settings, or a host program's launch environment, puts it there) when
     it is not the one Pit Stop gives this session (its lane profile, then the folder's). Unset, not a number,
-    or equal: None. Reads only; writes nothing."""
+    or equal: None. Only inside a Claude Code session (CLAUDE_CODE_SESSION_ID or CLAUDECODE set): a checkup run
+    by hand from a terminal whose shell exports the value has no session to speak of, and says nothing.
+    Reads only; writes nothing."""
     env = os.environ if environ is None else environ
+    if not (env.get("CLAUDE_CODE_SESSION_ID") or env.get("CLAUDECODE")):
+        return None
     v = str(env.get(pc.WINDOW_ENV) or "").strip()
     if not v.isdigit() or int(v) <= 0:
         return None
