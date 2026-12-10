@@ -67,7 +67,7 @@ Tell them plainly:
 - Its log (`~/.claude/pit-stop/restart/restart.log`) says why each session was skipped.
 
 ## The hooks (on when the plugin is enabled)
-- `hooks/precompact_wait_for_break.py` holds AUTOMATIC compaction while a tool call is in flight or its result is not yet answered; it first waits up to 1 s for the transcript to stop growing. It never blocks a manual `/compact`, allows anything at or above the ceiling, and allows on any error. When an automatic compaction goes ahead it prints a keep-list for the summary. Log, counts only: `~/.claude/pit-stop/precompact.log`.
+- `hooks/precompact_wait_for_break.py` holds AUTOMATIC compaction while a tool call is in flight or its result is not yet answered. Claude Code can write that result a moment after it asks, so the hook first waits until the session's file has been still for 0.2 s (at most 1 s); a result written later than that can still be missed (seen once: 0.15 s). It never blocks a manual `/compact`, allows anything at or above the ceiling, and allows on any error. When an automatic compaction goes ahead it prints a keep-list for the summary. Log, counts only: `~/.claude/pit-stop/precompact.log`.
 - `hooks/session_start.py` adds a three-line checklist after a compaction, and starts the daily tune in the background when it is switched on.
 - `hooks/stop_pit_stop.py` hands over a waiting background-jobs ask once, or shows the user one line when an update is waiting and fleet mode is not running.
 - `hooks/stop_pit_stop.py` also shows the person one line, once, a week after the first checkup.

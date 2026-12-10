@@ -10351,40 +10351,58 @@ def test_G12_69_a_persons_file_keeps_its_own_line_ends(tmp_path, monkeypatch, ca
         assert len(baks) == 1 and baks[0].read_bytes() == planted, kind
 
 
-# P131 (issue 209): what the compaction hook holds, said as it is in 0.6.5 (it waits up to 1 s for the transcript to
-# settle, G1.23). (file, old words that must not come back, words now). The olds: the first promise of the next break,
-# and 0.6.4's "due to be fixed in 0.6.5" sentence.
+# P131 (issue 209): what the compaction hook holds, said as it is in 0.6.5 (it waits until the transcript is still
+# for 0.2 s, at most 1 s, G1.23; a result written later can be missed). (file, old words that must not come back,
+# words now). The olds: the first promise of the next break, 0.6.4's "due to be fixed in 0.6.5" sentence, and the
+# first 0.6.5 sentence that said "holds" with no limit (README and SKILL's hook line; the short places keep the
+# short form).
 P131_SAID = (
     ("README.md",
      ("Pit Stop waits for the break. On the machine we measured, it moved 34 refreshes off the middle of "
       "work in one day.",
       "Pit Stop holds it while a tool call is in flight (it can still let one run just after a tool "
       "result; 0.6.5 is due to fix that). On the machine we measured, it held 34 refreshes that came in "
-      "the middle of work, in one day.",),
-     "Pit Stop holds it while a tool call is in flight or its result is not yet answered; it first waits "
-     "up to a second for a line Claude Code is still writing. On the machine we measured, it held 34 "
-     "refreshes that came in the middle of work, in one day."),
+      "the middle of work, in one day.",
+      "Pit Stop holds it while a tool call is in flight or its result is not yet answered; it first waits "
+      "up to a second for a line Claude Code is still writing. On the machine we measured, it held 34 "
+      "refreshes that came in the middle of work, in one day.",),
+     "Pit Stop holds it while a tool call is in flight or its result is not yet answered. Claude Code can "
+     "write that result a moment after it asks, so the hook first waits until the session's file has been "
+     "still for 0.2 s (at most 1 s); a result written later than that can still be missed (seen once: "
+     "0.15 s). On the machine we measured, it held 34 refreshes that came in the middle of work, in one "
+     "day."),
     ("README.md",
      ("if the session is in the middle of a task, Pit Stop holds that to the next break, which can be a "
       "little past 500K, never past the ceiling.",
       "if the session is in the middle of a task, Pit Stop holds it while a tool call is in flight and "
       "lets it run at the next break, which can be a little past 500K, never past the ceiling. It can let "
-      "one run just after a tool result, before the model has answered it; 0.6.5 is due to fix that.",),
+      "one run just after a tool result, before the model has answered it; 0.6.5 is due to fix that.",
+      "if the session is in the middle of a task, Pit Stop holds it while a tool call is in flight and "
+      "lets it run at the next break, which can be a little past 500K, never past the ceiling. Before it "
+      "judges, it waits up to a second for a line Claude Code is still writing.",),
      "if the session is in the middle of a task, Pit Stop holds it while a tool call is in flight and "
      "lets it run at the next break, which can be a little past 500K, never past the ceiling. Before it "
-     "judges, it waits up to a second for a line Claude Code is still writing."),
+     "judges, the hook waits until the session's file has been still for 0.2 s (at most 1 s); a tool "
+     "result written later than that can still be missed."),
     ("README.md",
      ("Pit Stop's hook holds that until the next break, up to a ceiling.",
       "Pit Stop's hook holds that while a tool call is in flight, up to a ceiling; it can let one run just "
-      "after a tool result (due to be fixed in 0.6.5).",),
+      "after a tool result (due to be fixed in 0.6.5).",
+      "Pit Stop's hook holds that while a tool call is in flight or its result is not yet answered, up to "
+      "a ceiling.",),
      "Pit Stop's hook holds that while a tool call is in flight or its result is not yet answered, up to "
-     "a ceiling."),
+     "a ceiling; a result written after its short wait (until the file is still for 0.2 s, at most 1 s) "
+     "can be missed."),
     ("README.md",
      ("Holds *automatic* compaction while a tool call is in flight, and lets it run at the next break.",
       "Holds *automatic* compaction while a tool call is in flight. It can let one run just after a tool "
-      "result, before the model has answered it; 0.6.5 is due to fix that.",),
-     "Holds *automatic* compaction while a tool call is in flight or its result is not yet answered, "
-     "after waiting up to a second for a line Claude Code is still writing."),
+      "result, before the model has answered it; 0.6.5 is due to fix that.",
+      "Holds *automatic* compaction while a tool call is in flight or its result is not yet answered, "
+      "after waiting up to a second for a line Claude Code is still writing.",),
+     "Holds *automatic* compaction while a tool call is in flight or its result is not yet answered. "
+     "Claude Code can write that result a moment after it asks, so the hook first waits until the "
+     "session's file has been still for 0.2 s (at most 1 s); a result written later than that can still "
+     "be missed (seen once: 0.15 s)."),
     ("skills/pit-stop/SKILL.md",
      ("The hook holds that compaction until the next break, up to a ceiling.",
       "The hook holds that compaction while a tool call is in flight, up to a ceiling; it can let one run "
@@ -10394,9 +10412,13 @@ P131_SAID = (
     ("skills/pit-stop/SKILL.md",
      ("holds AUTOMATIC compaction while a tool call is in flight and lets it run at the next break.",
       "holds AUTOMATIC compaction while a tool call is in flight; it can let one run just after a tool "
-      "result, before the model has answered it (due to be fixed in 0.6.5).",),
-     "holds AUTOMATIC compaction while a tool call is in flight or its result is not yet answered; it "
-     "first waits up to 1 s for the transcript to stop growing."),
+      "result, before the model has answered it (due to be fixed in 0.6.5).",
+      "holds AUTOMATIC compaction while a tool call is in flight or its result is not yet answered; it "
+      "first waits up to 1 s for the transcript to stop growing.",),
+     "holds AUTOMATIC compaction while a tool call is in flight or its result is not yet answered. Claude "
+     "Code can write that result a moment after it asks, so the hook first waits until the session's file "
+     "has been still for 0.2 s (at most 1 s); a result written later than that can still be missed (seen "
+     "once: 0.15 s)."),
     (".claude-plugin/plugin.json",
      ("compaction held until a break",),
      "automatic compaction held while a tool call is in flight"),
@@ -10430,7 +10452,8 @@ def _p131_wrong(texts):
 def test_G1_21_words_say_only_what_the_hook_holds():
     """P131 (issue 209, seen on a Linux machine's sessions over two weeks): the hook can let an automatic compaction run
     just after a tool result, before the model has answered it, so no sentence promised the next break; 0.6.5 waits up to
-    1 s for a line still being written (G1.23), and the sentences say that, never "due to be fixed". Each sentence of now is said once and no old one is back. Planted: each old sentence put back in place of its
+    1 s for a line still being written (G1.23); the README and the skill's hook line say that limit, never "due to be fixed"
+    and never "holds" with no limit. Each sentence of now is said once and no old one is back. Planted: each old sentence put back in place of its
     sentence of now, one at a time, is refused, so the check is not blind."""
     texts = {f: open(os.path.join(ROOT, f), encoding="utf-8").read() for f in {p[0] for p in P131_SAID}}
     assert _p131_wrong(texts) == [], _p131_wrong(texts)
