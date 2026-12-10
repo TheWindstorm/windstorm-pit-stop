@@ -885,7 +885,7 @@ def test_G11_2_stop_hook_hands_over_the_ask_once(tmp_path):
 def test_G7_5_stop_hook_update_line_once_per_version(tmp_path):
     versions = tmp_path / "home" / ".local" / "share" / "claude" / "versions"
     versions.mkdir(parents=True)
-    (versions / "2.1.322").write_text("")
+    (versions / "2.1.322").write_bytes(_elf64(4096))   # G4.70: a whole program file
     sessions = tmp_path / "cfg" / "sessions"
     sessions.mkdir(parents=True)
     (sessions / "1.json").write_text(json.dumps({"sessionId": "sess-2", "pid": os.getpid(), "version": "2.1.319"}))
@@ -2912,7 +2912,7 @@ def _needs(tmp_path, monkeypatch, cfg=None, made=True):
     monkeypatch.setattr(ny, "OUT", os.path.join(pc.STATE_DIR, "needs-you.md"))
     vers = tmp_path / "versions"
     vers.mkdir(exist_ok=True)
-    (vers / "2.1.322").write_text("")
+    (vers / "2.1.322").write_bytes(_elf64(4096))   # G4.70: a whole program file
     monkeypatch.setattr(pc, "VERSIONS", str(vers))
     return pc, rab, ny
 
@@ -3137,7 +3137,7 @@ def test_G8_2_needs_you_behind_since_is_when_the_session_fell_behind_not_the_new
     now = time.time()
     for v, age in (("2.1.310", 9 * 86400), ("2.1.321", 3 * 86400), ("2.1.322", 2 * 3600)):   # 322 landed 2 hours ago
         f = os.path.join(pc.VERSIONS, v)
-        open(f, "w").close()
+        open(f, "wb").write(_elf64(4096))   # G4.70: a whole program file
         os.utime(f, (now - age, now - age))
     sessions = [_s("Far", version="2.1.300", status="shell", now=now), _s("Near", version="2.1.321", now=now)]
     d = ny.collect(sessions, "2.1.322", now)
@@ -4300,7 +4300,7 @@ def _checkup(tmp_path, monkeypatch):
     import checkup as ck
     vers = tmp_path / "versions"
     vers.mkdir(exist_ok=True)
-    (vers / "2.1.322").write_text("")
+    (vers / "2.1.322").write_bytes(_elf64(4096))   # G4.70: a whole program file
     monkeypatch.setattr(pc, "VERSIONS", str(vers))
     monkeypatch.setattr(pc, "CONFIG", str(tmp_path / "config.json"))
     monkeypatch.setattr(ck, "DIR", str(tmp_path / "state" / "checkup"))
@@ -4765,7 +4765,7 @@ def test_G6_19_a_group_in_several_versions_is_not_said_to_run_one(tmp_path, monk
     for d in (vers, pkg):
         d.mkdir(parents=True)
     for v in ("2.1.319", "2.1.332", "2.1.333"):
-        (vers / v).write_text("")
+        (vers / v).write_bytes(_elf64(4096))   # G4.70: a whole program file
     (pkg / "package.json").write_text(json.dumps({"version": "2.1.280"}))
     (pkg / "cli.js").write_text("")
     for k, v in (("HOME", str(home)), ("VERSIONS", str(vers))):
@@ -9714,7 +9714,7 @@ def test_G3_14_a_line_into_a_reader_that_stopped_ends_with_its_own_code(tmp_path
     stderr (the floor's own line)."""
     home, cfg = tmp_path / "home", tmp_path / "cfg"
     (home / ".local" / "share" / "claude" / "versions").mkdir(parents=True)
-    (home / ".local" / "share" / "claude" / "versions" / "2.1.322").write_text("")
+    (home / ".local" / "share" / "claude" / "versions" / "2.1.322").write_bytes(_elf64(4096))
     (cfg / "sessions").mkdir(parents=True)
     (cfg / "sessions" / "1.json").write_text(json.dumps({"sessionId": "s-up", "pid": os.getpid(), "version": "2.1.319"}))
     (tmp_path / "not-a-repository").mkdir()
@@ -10398,3 +10398,108 @@ def test_G4_77_every_typed_note_logs_whether_it_went_in(tmp_path, monkeypatch):
         start = len(open(rab.LOG).read().splitlines()) if os.path.exists(rab.LOG) else 0
         rab.handle(_sess(), "2.1.322", "pane", now, {"restart": 0, "compact": 0})
         check(rab, seen, start, result)
+
+
+def _elf64(size, sh_end=None, load_end=None):
+    """A made-up 64-bit ELF of SIZE bytes whose section table ends at SH_END and one PT_LOAD at LOAD_END (as Claude
+    Code's native program: on 2.1.339 to 2.1.341 its section table ends at the file's last byte)."""
+    import struct
+    sh_end = size if sh_end is None else sh_end
+    load_end = size - 64 if load_end is None else load_end
+    shentsize, shnum = 64, 4
+    h = bytearray(64)
+    h[:6] = b"\x7fELF\x02\x01"
+    struct.pack_into("<QQ", h, 0x20, 64, sh_end - shentsize * shnum)
+    struct.pack_into("<HHHH", h, 0x36, 56, 1, shentsize, shnum)
+    ph = struct.pack("<IIQQQQQQ", 1, 5, 0, 0, 0, load_end, load_end, 4096)
+    body = bytes(h) + ph
+    return body + b"\0" * max(0, size - len(body))
+
+
+def _macho_fat(size, arch_ends):
+    import struct
+    out = struct.pack(">II", 0xCAFEBABE, len(arch_ends))
+    for end in arch_ends:
+        out += struct.pack(">IIIII", 7, 3, 4096, end - 4096, 12)
+    return out + b"\0" * max(0, size - len(out))
+
+
+def _macho64(size, seg_end):
+    import struct
+    seg = struct.pack("<II16sQQQQiiII", 0x19, 72, b"__TEXT", 0, seg_end, 0, seg_end, 5, 5, 0, 0)
+    head = struct.pack("<IiiIIIII", 0xFEEDFACF, 7, 3, 2, 1, len(seg), 0, 0)
+    out = head + seg
+    return out + b"\0" * max(0, size - len(out))
+
+
+def _pe(size, raw_end):
+    import struct
+    mz = bytearray(64)
+    mz[:2] = b"MZ"
+    struct.pack_into("<I", mz, 0x3C, 64)
+    coff = b"PE\0\0" + struct.pack("<HHIIIHH", 0x8664, 1, 0, 0, 0, 0, 0)
+    sec = struct.pack("<8sIIIIIIHHI", b".text", 0, 0, raw_end - 512, 512, 0, 0, 0, 0, 0)
+    out = bytes(mz) + coff + sec
+    return out + b"\0" * max(0, size - len(out))
+
+
+def test_G4_70_a_version_counts_only_when_whole(tmp_path, monkeypatch):
+    """Seen 2026-12-01 (P125): a 0-byte file with the new version's name stood about 14.5 s before the whole program
+    was renamed over it, and the helper counted the version by its name. A version counts as installed only when its
+    file is whole; three answers: whole, not whole, could not be read; on the last two it is not counted, nothing is
+    restarted toward it, and the helper's log says so."""
+    import pitstop_common as pc
+    v = tmp_path / "versions"
+    v.mkdir()
+    monkeypatch.setattr(pc, "VERSIONS", str(v))
+    cases = {"2.1.1": (_elf64(9000), "whole"),
+             "2.1.2": (b"", "not whole"),                                   # the sighting: the name before the file
+             "2.1.3": (_elf64(9000)[:5000], "not whole"),                   # cut short: its section table is past the end
+             "2.1.4": (_elf64(9000, load_end=12000), "not whole"),          # a part it loads lies past the end
+             "2.1.5": (_macho_fat(20000, [12000, 20000]), "whole"),
+             "2.1.6": (_macho_fat(20000, [12000, 30000]), "not whole"),
+             "2.1.7": (_macho64(9000, 8000), "whole"),
+             "2.1.8": (_macho64(9000, 12000), "not whole"),
+             "2.1.9": (b"#!/bin/sh\necho hi\n", "could not be read")}       # no program form known: never counted
+    for name, (data, _) in cases.items():
+        (v / name).write_bytes(data)
+    (v / "2.1.10").mkdir()                                                  # a folder by that name: not a program file
+    for name, (_, want) in cases.items():
+        got, why = pc.version_file_state(str(v / name))
+        assert got == want and why, (name, got, why)
+    for data, want in ((_pe(4096, 4096), "whole"), (_pe(4096, 8192), "not whole")):   # Windows' program form
+        (tmp_path / "pe").write_bytes(data)
+        assert pc.version_file_state(str(tmp_path / "pe"))[0] == want, want
+    assert pc.version_file_state(str(v / "2.1.10"))[0] == "could not be read"
+    if os.name != "nt" and os.geteuid() != 0:
+        (v / "2.1.11").write_bytes(_elf64(9000))
+        os.chmod(v / "2.1.11", 0)
+        try:
+            assert pc.version_file_state(str(v / "2.1.11"))[0] == "could not be read"
+        finally:
+            os.chmod(v / "2.1.11", 0o600)
+            (v / "2.1.11").unlink()
+    assert pc.newest_installed_version() == "2.1.7"                         # the newest WHOLE one
+    skipped = pc.versions_not_counted()
+    assert [s[0] for s in skipped] == ["2.1.10", "2.1.9", "2.1.8"], skipped   # only those above the newest counted
+    assert all(s[1] in ("not whole", "could not be read") and s[2] for s in skipped), skipped
+
+    # the helper restarts nobody toward a version that is not whole, and its log says which one and why
+    rab = _rab(tmp_path, monkeypatch)
+    monkeypatch.setattr(rab.pc, "VERSIONS", str(v))
+    logged = []
+    monkeypatch.setattr(rab, "log", lambda m: logged.append(m))
+    monkeypatch.setattr(sys, "argv", ["x"])
+    sessions = [{"name": "Lane", "sessionId": "s1", "pid": 1000, "version": "2.1.7", "cwd": str(tmp_path),
+                 "status": "idle"}]
+    monkeypatch.setattr(rab.pc, "live_sessions", lambda: (sessions, None))
+    monkeypatch.setattr(rab, "panes", lambda: {"tty0": "%0"})
+    monkeypatch.setattr(rab, "pid_tty", lambda pid: "tty0")
+    monkeypatch.setattr(rab, "trust_sweep", lambda *a, **k: None)
+    monkeypatch.setattr(rab, "maybe_reload", lambda *a, **k: None)
+    monkeypatch.setattr(rab, "leave_status", lambda *a, **k: None)
+    seen = []
+    monkeypatch.setattr(rab, "handle", lambda s, newest, *a, **k: seen.append(newest))
+    rab.main()
+    assert seen == ["2.1.7"], seen
+    assert any("2.1.8" in m and "not whole" in m and "not counted" in m for m in logged), logged

@@ -2120,6 +2120,9 @@ def main():
             else f"--not-before: {int(wait) + 1}s too early; nothing done")
         return
     newest = pc.newest_installed_version()   # restarts type /restart, which needs Anthropic's native install
+    for v, answer, why in pc.versions_not_counted():   # G4.70: a name alone is not a version
+        log(f"Claude Code {v}: its file is {answer} ({why}); not counted, no session is restarted toward it"
+            + (f"; the newest counted is {newest}" if newest else ""))
     if not newest:   # npm, Homebrew, WinGet, mise, ...: everything else still runs (0.5.1 stopped here)
         log("no native Claude Code install (~/.local/share/claude/versions): no restarts this run; "
             "holds, reloads, the needs-you list and tuning still run")
