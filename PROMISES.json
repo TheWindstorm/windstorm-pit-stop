@@ -1757,7 +1757,8 @@
    "test": "test_G4_69_a_stall_while_typing_is_read_again",
    "proven": "",
    "moved_why": "",
-   "moved_by_person": ""
+   "moved_by_person": "",
+   "filed": "By the maintainer's word, 2026-12-10: waits for a real report. Built and tested; tmux stalls happen in ordinary use, but one landing between the helper's text and its Enter was seen only with a stall steered in a container."
   },
   {
    "id": "P122",
@@ -1926,7 +1927,8 @@
    "test": "",
    "proven": "",
    "moved_why": "",
-   "moved_by_person": ""
+   "moved_by_person": "",
+   "filed": "By the maintainer's word, 2026-12-10: waits for a real report. Seen only in a reading of the code; it needs a home copied from Linux or macOS onto Windows."
   },
   {
    "id": "P144",
@@ -1940,7 +1942,8 @@
    "test": "",
    "proven": "",
    "moved_why": "",
-   "moved_by_person": ""
+   "moved_by_person": "",
+   "filed": "By the maintainer's word, 2026-12-10: waits for a real report. Seen only in a reading of the code; the launcher runs only under fleet mode's timer, which is not on Windows."
   },
   {
    "id": "P145",
@@ -2010,7 +2013,8 @@
    "test": "",
    "proven": "",
    "moved_why": "",
-   "moved_by_person": ""
+   "moved_by_person": "",
+   "filed": "By the maintainer's word, 2026-12-10: waits for a real report. Seen only in a reading of the code; it needs a file that is not JSON or not UTF-8."
   },
   {
    "id": "P150",
@@ -2166,7 +2170,8 @@
    "test": "test_G6_36_on_windows_a_time_limit_ends_the_whole_tree",
    "proven": "",
    "moved_why": "",
-   "moved_by_person": ""
+   "moved_by_person": "",
+   "filed": "By the maintainer's word, 2026-12-10: waits for a real report. Seen only with a planted program whose children hang."
   },
   {
    "id": "P155",
@@ -2411,7 +2416,8 @@
    "test": "",
    "proven": "",
    "moved_why": "",
-   "moved_by_person": ""
+   "moved_by_person": "",
+   "filed": "By the maintainer's word, 2026-12-10: waits for a real report. Seen only in a reading of the code."
   },
   {
    "id": "P178",
@@ -2439,7 +2445,8 @@
    "test": "test_G13_5_undo_says_a_gone_catalog_entry_is_gone",
    "proven": "",
    "moved_why": "",
-   "moved_by_person": ""
+   "moved_by_person": "",
+   "filed": "By the maintainer's word, 2026-12-10: waits for a real report. Built and tested; seen only in a reading of the code, and it needs the catalog entry removed and added again between setup and undo."
   },
   {
    "id": "P180",
