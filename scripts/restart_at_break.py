@@ -538,6 +538,15 @@ def mismatch_wait(n, cfg):
     return min(cfg["mismatch_backoff"] * 2 ** max(n - 1, 0), cfg["mismatch_backoff_max"])
 
 
+TYPED_WHY = {"mismatch": "the input box read back other text; Enter not pressed", "busy": "the session was busy",
+             "too-long": "too long for the input box"}
+
+
+def typed_said(note, sent, how):
+    """G4.77 (row P172): the one log line after a typed note, saying whether it went in."""
+    return f"{note}: went in" if sent else f"{note}: did not go in ({TYPED_WHY.get(how, how or 'not sent')})"
+
+
 def note_typing(mmf, sent, why, now):
     """Keep the mismatch count for one session: +1 on a mismatch, cleared on a send."""
     if not LIVE:
@@ -992,9 +1001,9 @@ def handle_ask(s, key, target, ver, newest, okf, l, now):
         if LIVE and not sent:
             unmark_ask(askf, now)
     note_typing(os.path.join(BASE, "state", key + ".mismatch"), sent, how, now)
-    if sent and hooked and LIVE:
-        log(f"{name}: {ver}->{newest} background jobs: no turn ended since the ask was left "
-            f"{int(now - float(a['at']))}s ago; typed it")
+    log(f"{name}: {ver}->{newest} " + (f"no turn ended since the ask was left {int(now - float(a['at']))}s ago; "
+                                        if hooked else "its hooks are not loaded; ")
+        + typed_said("the background-jobs question", sent, how))
     if sent and LIVE:
         stamp(typedf, now)
 
@@ -1234,13 +1243,13 @@ def tell_rearm(target, okf, mmf, head, tail, now):
     typing mismatch the next try names the file instead of carrying the list
     (a list can hold text the input box shows differently)."""
     if not input_empty(target) or screen_busy(target):
-        return False
+        return False, "box"
     text = rearm_note(head, rearm_list(okf), tail, f"{okf}.done-{int(now)}", inline=not os.path.exists(mmf))
     sent, how = type_line(target, text)
     note_typing(mmf, sent, how, now)
     if sent:
         archive(okf, "done", now)
-    return sent
+    return sent, how
 
 
 def reload_due(l, cfg):
@@ -1437,12 +1446,13 @@ def handle(s, newest, target, now, counts):
                 log(f"{tag} skip: it is on {ver} with {len(jobs)} job(s) to start again; it is working, next run")
                 return
             else:
-                sent = tell_rearm(target, okf, mmf, (
+                sent, how = tell_rearm(target, okf, mmf, (
                     f"[AUTOMATED pit-stop restart, not your user] You are now on Claude Code {ver}; same conversation. "
                     f"The background jobs you stopped for the restart are down: start them again now"),
                     ". Scheduled session crons survive a restart. No reply needed.", now)
-                log(f"{tag} told to start its {len(jobs)} job(s) again" if sent else
-                    f"{tag} skip: {len(jobs)} job(s) to start again, but its input box is not free; next run")
+                log(f"{tag} skip: {len(jobs)} job(s) to start again, but its input box is not free; next run"
+                    if how == "box" else f"{tag} {len(jobs)} job(s) to start again; "
+                    + typed_said("the note to start its jobs again", sent, how))
                 if not sent:
                     return
             if LIVE:  # the restart is over: its ask and stamps are history
@@ -1527,10 +1537,11 @@ def handle(s, newest, target, now, counts):
         return
     if action == "rearm":
         jobs = rearm_list(okf)
-        log(f"{tag} {why}: telling it to start its jobs again")
-        tell_rearm(target, okf, mmf, (
+        sent, how = tell_rearm(target, okf, mmf, (
             "[AUTOMATED pit-stop restart, not your user] The restart you listed your background jobs for is not "
             "happening for now. Start again any you stopped"), ". No reply needed.", now)
+        log(f"{tag} {why}: {len(jobs)} job(s) to start again, but its input box is not free; next run" if how == "box"
+            else f"{tag} {why}; " + typed_said("the note to start its jobs again", sent, how))
         return
     if action == "compact":
         if counts["compact"] >= CFG["max_per_run"]:
@@ -1605,11 +1616,12 @@ def handle(s, newest, target, now, counts):
         + (f"; {len(jobs)} job(s) to start again" if jobs else "; nothing typed after (no re-arm list)"))
     if jobs:  # only now is a note worth a turn: its watchers are down until it starts them
         time.sleep(10)
-        if not tell_rearm(target, okf, mmf, (
-                f"[AUTOMATED pit-stop restart, not your user] You were restarted at {ts()} onto Claude Code {newest} "
-                f"(was {ver}); same conversation. The background jobs you stopped for it are down: start them again "
-                f"now"), ". Scheduled session crons survive a restart. No reply needed.", time.time()):
-            log(f"{name}: its prompt was not ready for the start-your-jobs note; the next run sends it")
+        sent, how = tell_rearm(target, okf, mmf, (
+            f"[AUTOMATED pit-stop restart, not your user] You were restarted at {ts()} onto Claude Code {newest} "
+            f"(was {ver}); same conversation. The background jobs you stopped for it are down: start them again "
+            f"now"), ". Scheduled session crons survive a restart. No reply needed.", time.time())
+        log(f"{name}: its prompt was not ready for the start-your-jobs note; the next run sends it" if how == "box"
+            else f"{name}: " + typed_said("the note to start its jobs again", sent, how))
     else:
         archive(okf, "done", now)
     for f in (compf, typedf, os.path.join(pc.ASKS, sid + ".json")):

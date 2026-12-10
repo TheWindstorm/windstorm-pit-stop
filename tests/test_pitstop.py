@@ -1849,7 +1849,7 @@ def test_G4_53_a_folder_that_could_be_asked_about_is_not_restarted(tmp_path, mon
     rab, typed = _live(tmp_path / "jobs", monkeypatch, confirm=True)            # it stopped its jobs; no restart is coming
     monkeypatch.setattr(rab.pc, "folder_trust", lambda cwd: ("untrusted", None))
     told = []
-    monkeypatch.setattr(rab, "tell_rearm", lambda *a, **k: told.append(a) or True)
+    monkeypatch.setattr(rab, "tell_rearm", lambda *a, **k: told.append(a) or (True, ""))
     now = time.time()
     key = rab.lane_key("Lane One", rab.pc.safe_id("abcd1234-0000"))
     old = now - rab.CFG["consent_timeout"] - 100
@@ -10304,3 +10304,97 @@ def test_G4_79_setup_writes_the_run_interval_beside_its_timer(tmp_path, monkeypa
         out = go("--fleet", "--interval", "10", "--apply")
         if rj.exists():
             assert "run_every_min" not in json.loads(rj.read_text()), out
+
+
+def test_G4_77_every_typed_note_logs_whether_it_went_in(tmp_path, monkeypatch):
+    """Seen 2026-12-09 (P172): after a restart the log said 'N job(s) to start again' and nothing more, though the
+    note had gone in; when no restart was coming the log said 'telling it to start its jobs again' before the note
+    was typed and nothing after. Every note typed (the question, the jobs note after a restart, the jobs note when no
+    restart is coming) leaves one line after the attempt saying whether it went in; no line before says it was sent."""
+    import pitstop_common as pc
+    outcome = re.compile(r"(the background-jobs question|the note to start its jobs again): "
+                         r"(went in|did not go in \([^)]+\))$")
+    before = re.compile(r"telling it|told to|typed it|sent", re.I)
+
+    def watch(rab, result):
+        seen = {}
+
+        def fake(target, text):
+            if text.startswith("/"):            # /compact, /restart: typed as before; only notes are watched here
+                return True, ""
+            seen["at"] = len(open(rab.LOG).read().splitlines()) if os.path.exists(rab.LOG) else 0
+            return result
+        monkeypatch.setattr(rab, "type_line", fake)
+        return seen
+
+    def check(rab, seen, start, result):
+        lines = open(rab.LOG).read().splitlines()
+        assert "at" in seen, lines[start:]
+        assert not any(before.search(x) for x in lines[start:seen["at"]]), lines[start:seen["at"]]
+        after = [x for x in lines[seen["at"]:] if outcome.search(x)]
+        assert len(after) == 1, lines[seen["at"]:]
+        assert ("went in" in after[0]) == result[0], after
+        if not result[0]:
+            assert not any("went in" in x or before.search(x) for x in lines[seen["at"]:] if x != after[0]), lines
+
+    for result in ((True, ""), (False, "mismatch"), (False, "busy")):
+        tag = result[1] or "sent"
+        # (1) the question, typed where no turn ended for ask_fallback_after, hooked and not
+        for hooked in (True, False):
+            rab, typed = _live(tmp_path / f"q{tag}{hooked}", monkeypatch, ctx=60_000, idle=3 * 86400)
+            sid = "abcd1234-0000"
+            os.makedirs(pc.ASKS, exist_ok=True)
+            if hooked:
+                os.makedirs(pc.SEEN, exist_ok=True)
+                open(os.path.join(pc.SEEN, sid), "w").write("1 x")
+            now = time.time()
+            key = rab.lane_key("Lane One", sid)
+            json.dump({"newest": "2.1.322", "ver": "2.1.319", "okf": os.path.join(rab.BASE, "ok", key),
+                       "at": now - rab.CFG["ask_fallback_after"] - 5, "delivered": None, "first": now, "days": 0},
+                      open(os.path.join(pc.ASKS, sid + ".json"), "w"))
+            seen = watch(rab, result)
+            start = len(open(rab.LOG).read().splitlines()) if os.path.exists(rab.LOG) else 0
+            rab.handle(_sess(status="shell"), "2.1.322", "pane", now, {"restart": 0, "compact": 0})
+            check(rab, seen, start, result)
+        # (2) the jobs note after a restart: the session restarted onto the newest after writing its list
+        rab, typed = _live(tmp_path / f"r{tag}", monkeypatch, ctx=60_000, idle=90)
+        now = time.time()
+        key = rab.lane_key("Lane One", "abcd1234-0000")
+        okf = os.path.join(rab.BASE, "ok", key)
+        with open(okf, "w") as f:
+            f.write("inbox watcher: ./watch.sh\n")
+        os.utime(okf, (now - 600, now - 600))
+        seen = watch(rab, result)
+        start = len(open(rab.LOG).read().splitlines()) if os.path.exists(rab.LOG) else 0
+        rab.handle(_sess(version="2.1.322", started=(now - 60) * 1000), "2.1.322", "pane", now,
+                   {"restart": 0, "compact": 0})
+        check(rab, seen, start, result)
+        # (2b) the jobs note in the same run as the restart (P172's sighting)
+        rab, typed = _live(tmp_path / f"rr{tag}", monkeypatch, ctx=60_000, idle=90)
+        now = time.time()
+        sid = "abcd1234-0000"
+        key = rab.lane_key("Lane One", sid)
+        os.makedirs(pc.ASKS, exist_ok=True)
+        json.dump({"newest": "2.1.322", "ver": "2.1.319", "okf": os.path.join(rab.BASE, "ok", key), "at": now - 900,
+                   "delivered": now - 900, "first": now - 900, "days": 0}, open(os.path.join(pc.ASKS, sid + ".json"), "w"))
+        with open(os.path.join(rab.BASE, "ok", key), "w") as f:
+            f.write("inbox watcher: ./watch.sh\n")
+        seen = watch(rab, result)
+        start = len(open(rab.LOG).read().splitlines()) if os.path.exists(rab.LOG) else 0
+        rab.handle(_sess(status="idle"), "2.1.322", "pane", now, {"restart": 0, "compact": 0})
+        check(rab, seen, start, result)
+        # (3) the jobs note when no restart is coming (the folder is not trusted)
+        rab, typed = _live(tmp_path / f"n{tag}", monkeypatch)
+        monkeypatch.setattr(rab.pc, "folder_trust", lambda cwd: ("untrusted", None))
+        now = time.time()
+        key = rab.lane_key("Lane One", rab.pc.safe_id("abcd1234-0000"))
+        old = now - rab.CFG["consent_timeout"] - 100
+        for path, text in ((os.path.join(rab.BASE, "ok", key), "watcher: ./w.sh\n"),
+                           (os.path.join(rab.BASE, "state", key + ".asked"), str(old - 10))):
+            with open(path, "w") as h:
+                h.write(text)
+        os.utime(os.path.join(rab.BASE, "ok", key), (old, old))
+        seen = watch(rab, result)
+        start = len(open(rab.LOG).read().splitlines()) if os.path.exists(rab.LOG) else 0
+        rab.handle(_sess(), "2.1.322", "pane", now, {"restart": 0, "compact": 0})
+        check(rab, seen, start, result)
