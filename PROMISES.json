@@ -505,7 +505,7 @@
    "first_ship_in": "0.6.3",
    "ship_in": "0.6.4",
    "test": "test_G12_32_setups_steps_agree_on_whether_a_unit_is_ours",
-   "proven": "",
+   "proven": "2026-12-10, on a stock Ubuntu 24.04 guest (a throwaway VM), Pit Stop 0.6.4 installed from the public catalog and checked file by file against tag 2fa6557, Claude Code 2.1.332 and 2.1.341 not signed in, sessions in tmux: where Pit Stop's own timer was already in place, setup's step 6 said \"It is Pit Stop's own timer, written by setup: nothing to change there\" and never \"make its command\"; with a unit of another name scheduling the helper, the same step said \"make its command\".",
    "moved_why": "Renumbered on 2026-11-25: a cure release took the number 0.6.3; the day this row is due did not change.",
    "moved_by_person": ""
   },
@@ -534,7 +534,7 @@
    "seen": "2026-11-25, a stock Linux virtual machine, run by hand: a whole-home listing before setup --fleet --apply and after setup --undo differed by 7 entries. Left: Pit Stop's run history (its restart folder, events.log and restart.log, made by the timer's first pass; undo names that folder), and two backups of settings.json, one made by setup and one by undo, which undo's output does not name by path (it says only 'backed up first'). settings.json itself kept its bytes but not its mode: setup's rewrite made it 644 where the person had 664 (tighter, never more open). The claim that the listing after undo equals the one before holds only in a home where setup made everything; this home's settings.json was Claude Code's and the timer had run. An undo cut half way was not seen (it ended inside its first second).",
    "promise": "Undo names by its full path every file it leaves and every file it made on the way (each backup of settings.json among them), and a file it rewrote keeps the mode it had. After leaving, a person can find by name everything Pit Stop left; nothing more is deleted to make a listing equal, and history stays history.",
    "test": "test_G12_33_undo_names_by_path_everything_it_leaves",
-   "proven": "",
+   "proven": "2026-12-10, on a stock Ubuntu 24.04 guest (a throwaway VM), Pit Stop 0.6.4 installed from the public catalog and checked file by file against tag 2fa6557, Claude Code 2.1.332 and 2.1.341 not signed in, sessions in tmux: the kept-mode half, STEERED: settings.json and the folder's settings.local.json were set to mode 664 (the folder file written {} by the driver first). Setup and its undo rewrote both and both stayed 664, with no temporary file left and the bytes put back by undo; the backups setup made were 644.",
    "moved_why": "Renumbered on 2026-11-25: a cure release took the number 0.6.3; the day this row is due did not change.",
    "moved_by_person": ""
   },
@@ -548,7 +548,7 @@
    "seen": "2026-11-25, a stock Linux virtual machine, run by hand, one machine, once: on a home in the fleet's shape (an operator's own unit running the launcher copy, an existing restart.json of mode 664), setup --fleet --apply printed 'closed ~/.claude/pit-stop/restart.json: 664 -> 644' and, eleven lines later, step 5: 'restart.json: exists, left exactly as it is'. Its bytes were kept (sha256 the same before and after); its mode was not. Nothing was done wrong; the words disagree with each other.",
    "promise": "Setup's settings step says what it did to restart.json and nothing more: where the open-folder step changed the file's mode in the same run, step 5 says its settings were kept and does not say the file was left exactly as it was. A test runs setup on a restart.json with group write and reads both lines.",
    "test": "test_G12_34_setup_does_not_say_left_as_it_is_after_closing_a_mode",
-   "proven": "",
+   "proven": "2026-12-10, on a stock Ubuntu 24.04 guest (a throwaway VM), Pit Stop 0.6.4 installed from the public catalog and checked file by file against tag 2fa6557, Claude Code 2.1.332 and 2.1.341 not signed in, sessions in tmux: STEERED: restart.json was set to mode 664. Setup's plan said \"would close ~/.claude/pit-stop/restart.json: 664 -> 644\" and \"exists, its settings kept (only its mode would be changed, above)\"; --apply closed it to 644 with its bytes the same and said \"only its mode was changed, above\"; with the mode already 644, the line said \"exists, left exactly as it is\".",
    "moved_why": "Renumbered on 2026-11-25: a cure release took the number 0.6.3; the day this row is due did not change.",
    "moved_by_person": ""
   },
@@ -696,7 +696,7 @@
    "seen": "2026-11-25, read from the code of the 0.6.2 release, not seen on a machine: setup's tune now (its step 2) tunes the folder of every session running at that moment and the folder setup is run in, and does not read the `tune_folders` list in `~/.claude/pit-stop/config.json`; daily tuning does read it and leaves a folder the list leaves out alone (scripts/pitstop_common.py, tune_wanted; scripts/setup.py, step 2). So on a machine whose list leaves folders out, `/pit-stop setup` without `--no-tune-now` writes points into those folders.",
    "promise": "Setup's tune now tunes only the folders daily tuning would tune: a folder a `tune_folders` list leaves out is named as left out, and nothing is written there. A test holds it with a `config.json` that lists one of two running sessions' folders.",
    "test": "test_G2_31_setups_tune_now_leaves_out_what_tune_folders_leaves_out",
-   "proven": "",
+   "proven": "2026-12-10, on a stock Ubuntu 24.04 guest (a throwaway VM), Pit Stop 0.6.4 installed from the public catalog and checked file by file against tag 2fa6557, Claude Code 2.1.332 and 2.1.341 not signed in, sessions in tmux: with config.json's tune_folders listing another folder only, setup's tune now said \"~/work: left out: not in config.json's tune_folders list; nothing written\" and that folder's settings.local.json stayed absent; with both folders listed, the same step tuned it.",
    "moved_why": "Renumbered on 2026-11-25: a cure release took the number 0.6.3; the day this row is due did not change.",
    "moved_by_person": ""
   },
@@ -710,7 +710,7 @@
    "seen": "2026-11-25, read from the code of the 0.6.2 release and then seen on a stock Ubuntu 24.04 virtual machine: with `--no-auto-tune`, setup's step 1 printed `1. Tuning: left off (--no-auto-tune)` while `~/.claude/pit-stop/config.json` held `\"auto_tune\": true`, and that file kept the same bytes after the run (scripts/setup.py, step 1). So daily tuning stays on after that run, and the line says the opposite of what is in place.",
    "promise": "Setup's step 1 says what `config.json` holds after the run: with `--no-auto-tune`, that it left the setting as it is, and its value (on or off). A test holds it with a `config.json` that has `\"auto_tune\": true` and a run with `--no-auto-tune`.",
    "test": "test_G12_39_setups_tuning_line_says_what_config_json_holds",
-   "proven": "",
+   "proven": "2026-12-10, on a stock Ubuntu 24.04 guest (a throwaway VM), Pit Stop 0.6.4 installed from the public catalog and checked file by file against tag 2fa6557, Claude Code 2.1.332 and 2.1.341 not signed in, sessions in tmux: with config.json holding auto_tune true, `/pit-stop setup --no-auto-tune` said \"setting left as it is (--no-auto-tune): auto_tune true, so daily tuning stays ON\" in the plan and in --apply, and config.json's bytes were unchanged; with auto_tune false, the same line said \"daily tuning is off\".",
    "moved_why": "Renumbered on 2026-11-25: a cure release took the number 0.6.3; the day this row is due did not change.",
    "moved_by_person": ""
   },
@@ -724,7 +724,7 @@
    "seen": "2026-11-25, a stock Ubuntu 24.04 virtual machine, Pit Stop 0.6.1, the fleet helper run every 2 minutes by a systemd user unit the person wrote (`Type=oneshot`, its own name, running Pit Stop's launcher copy), four passes, each with a folder that had no history: each logged `tune started for ~/work-listed`, and none of the four tunes left its stamp or a line in `autotune.log`; the same tune run by hand stamped the folder and logged its line. So systemd ended each tune when the helper's run ended, as was seen on 2026-11-24 for Pit Stop's own unit (G2.28). 0.6.2 knows only its own unit by name (`scripts/restart_at_break.py`, under_service), so under a unit of the person's it still starts the tune and logs that it started. On another machine with such a unit, tunes started by the helper were seen to finish, read from that machine's log; why (a reading, not seen: its runs may last long enough for a tune with history to end first) waits for a tune with history to be cut or not cut on a guest. Nothing is written badly either way: a tune that is cut off writes nothing. Words changed 2026-12-01: what decides is not the unit's Type but whether systemd ends what the run started, so the cure reads the unit's KillMode (process or none keeps what the run started) and whether systemd itself started this run; a crontab line or a tmux pane inside a unit is not its own run.",
    "promise": "The helper says a tune started only when it was not started inside a systemd run that ends what it starts: under any systemd service whose own run this is and whose KillMode does not leave children alone (read from the process's own cgroup and from systemd), it starts no tune and says once a day why, as it does under its own unit. A test holds it with a cgroup naming another unit of that kind.",
    "test": "test_G2_32_no_fleet_tune_inside_a_oneshot_run",
-   "proven": "",
+   "proven": "2026-12-10, on a stock Ubuntu 24.04 guest (a throwaway VM), Pit Stop 0.6.4 installed from the public catalog and checked file by file against tag 2fa6557, Claude Code 2.1.332 and 2.1.341 not signed in, sessions in tmux: STEERED: the person's units were written by hand. A helper run inside four units that end what a run starts (oneshot and simple with KillMode control-group, one of them through a shell, and a oneshot with KillMode mixed) logged \"daily tune not started: this run is inside systemd's <unit>, which ends what a run starts when the run ends\" and left no stamp, once a day; inside a oneshot unit with KillMode=process, the tune started and left its stamp.",
    "moved_why": "Renumbered on 2026-11-25: a cure release took the number 0.6.3; the day this row is due did not change.",
    "moved_by_person": ""
   },
@@ -783,7 +783,7 @@
    "seen": "2026-11-25, a stock Ubuntu 24.04 virtual machine. An earlier setup (0.6.1) had switched the catalog's auto-update on and left a backup of `~/.claude/settings.json`. Then 0.6.2's `setup.py --fleet --apply --no-tune-now --no-auto-tune --no-self-update` ran, and its undo ledger held no record of the catalog entry. Then `setup.py --undo` printed `4. marketplace entry thewindstorm: put back as it was before setup in ~/.claude/settings.json (backed up first); Claude Code no longer updates Pit Stop by itself`, and settings.json changed. Undo found no record in its ledger and went to the newest `settings.json.bak-pitstop-*` that shows auto-update not on (`scripts/setup.py`, lines 950 to 962). Read in the code, not seen: where the backup it picks holds no entry for that catalog, undo takes the whole entry out of settings.json when the entry holds only its source and auto-update. Undo is new in 0.6.2; 0.6.1 has none.",
    "promise": "Undo puts the catalog entry back only when its own ledger records that setup changed it. A ledger that exists and holds no such record means that setup did not change the entry: undo leaves it and says so. The fallback to the settings backups stays only for a home with no ledger at all. A test holds both cases.",
    "test": "test_G12_42_undo_puts_the_catalog_entry_back_only_by_its_own_record",
-   "proven": "",
+   "proven": "2026-12-10, on a stock Ubuntu 24.04 guest (a throwaway VM), Pit Stop 0.6.4 installed from the public catalog and checked file by file against tag 2fa6557, Claude Code 2.1.332 and 2.1.341 not signed in, sessions in tmux: STEERED: setup-undo.json was removed after a first setup that switched autoUpdate on. The next setup's record held no marketplace key and its undo said \"no change to it in setup's record; left as it is (autoUpdate true)\", true staying; with the first record kept, undo put the entry back as it was before setup.",
    "moved_why": "Renumbered on 2026-11-25: a cure release took the number 0.6.3; the day this row is due did not change.",
    "moved_by_person": ""
   },
@@ -912,7 +912,7 @@
    "seen": "2026-11-25, on a macOS 13.7.8 (Intel) test account with no screen login, in a throwaway HOME, from the 0.6.2 tag's tree (9597d25) installed from a local catalog: `claude plugin marketplace add` wrote the catalog's entry in `~/.claude/settings.json` with only its `source` key. Setup then ran with `--fleet --no-tune-now --no-auto-tune --no-self-update`, plan and `--apply`: step 3 said \"Pit Stop's own updates: left as they are (--no-self-update)\", and it stopped at fleet mode (\"tmux is not installed or not on PATH: fleet mode needs it. Nothing done.\", exit 1); no backup of settings.json was made. 0.6.2's `setup.py --undo` then printed \"4. marketplace entry thewindstorm: left as you set it since (autoUpdate <not set>); setup wrote true\". Setup never wrote it. Read in `scripts/setup.py` at the tag's tree (undo's step 4): with no record of the entry in setup-undo.json, an entry whose autoUpdate is not true is always reported as \"setup wrote true\". Nothing is changed by that line; only its words are untrue. Not platform-bound.",
    "promise": "Undo's line for the catalog entry says what setup's record holds: where the record holds no change to the entry, it says that setup's record holds no change to it and that it is left as it is, never that setup wrote a value. Where the record holds the change, the line stays as it is. What undo does with the entry does not change. A test holds three worlds, the first two seen red first on the tag's code: (a) setup's record holds no change to the entry (setup ran with `--no-self-update`); (b) there is no record at all (undo run by a person who never ran setup); (c) the record holds the change and the person switched it off since, where the line stays as it is, because there it is true.",
    "test": "test_G12_47_undo_says_setup_wrote_the_entry_only_when_its_record_holds_it",
-   "proven": "",
+   "proven": "2026-12-10, on a stock Ubuntu 24.04 guest (a throwaway VM), Pit Stop 0.6.4 installed from the public catalog and checked file by file against tag 2fa6557, Claude Code 2.1.332 and 2.1.341 not signed in, sessions in tmux: STEERED: autoUpdate false was written on the catalog entry by hand, and setup-undo.json was removed to stand for a setup before 0.6.2. Setup said \"left OFF ... settings.json says autoUpdate false (your choice; change it there)\" and undo said \"no change to it in setup's record; left as it is (autoUpdate false)\", with and without a record, the file's bytes the same; where setup switched it on and the person set it false, undo said \"left as you set it since (autoUpdate false); setup wrote true\" and false stayed.",
    "moved_why": "Renumbered on 2026-11-25: a cure release took the number 0.6.3; the day this row is due did not change.",
    "moved_by_person": ""
   },
@@ -1127,7 +1127,7 @@
    "seen": "2026-11-26, on the same stock guest as row P86: while the timer 0.6.2's setup wrote failed at each of its runs (the helper's unit failed at its runs), `/pit-stop status` said \"Nothing needs you.\" Status does not read the helper's last run.",
    "promise": "AIM: status never says nothing needs the person while the timer or launch agent setup wrote failed at its last run; it names that the helper's last run failed and the one next step. LIMIT: only the timer or agent setup wrote is read; a read that cannot be made is said as that, never as a good run; none of the service manager's or the program's own words is printed. A test holds it, seen red first: a last run that failed, one that did not, and a read that cannot be made, each through status.",
    "test": "test_G4_48_status_says_when_the_helpers_last_run_failed",
-   "proven": "",
+   "proven": "2026-12-10, on a stock Ubuntu 24.04 guest (a throwaway VM), Pit Stop 0.6.4 installed from the public catalog and checked file by file against tag 2fa6557, Claude Code 2.1.332 and 2.1.341 not signed in, sessions in tmux: the systemd half, STEERED: setup's launcher was set to mode 000 for one run. The service run failed (Result=exit-code) and needs-you said \"The restart helper's last run failed:\" with \"To see why: systemctl --user status --no-pager pit-stop-restart.service\"; with no user bus, \"How the restart helper's last run ended could not be read:\"; with the mode put back, a run succeeded and no line named it.",
    "moved_why": "",
    "moved_by_person": ""
   },
@@ -1170,7 +1170,7 @@
    "seen": "2026-11-26, seen once, on a stock Ubuntu 24.04 guest with Claude Code 2.1.332: when 0.6.2's setup switched Pit Stop's own updates on, it rewrote `~/.claude/settings.json` from mode 664 to mode 644. 0.6.1's setup, on a second stock guest the next day, kept mode 664. Read in the code at 0.6.2 and at the 0.6.3 build: the write takes the file's mode and drops group and other write from it; it writes a temporary file beside the path and renames it over the path, so where the path is a symbolic link, the link is replaced by a plain file and the file it pointed to keeps its old content; the backup copy is made beside the link, from the content it pointed to. The same write is used for a folder's `settings.local.json` when tuning. Not tried on a machine: a linked settings file.",
    "promise": "AIM: a person's settings file that Pit Stop writes (the account's `settings.json`, a folder's `settings.local.json`) keeps its mode, and a symbolic link stays a link: the change is written to the file it points to, and the link is left as it is. A link whose target is not there is not written: the line says not changed and why, no file is made at the missing target, and the link stays. The line that names the backup copy says where it is. LIMIT: Pit Stop's own files keep the modes they have today; undo puts back the content it found, and the mode with it. A test holds it, seen red first: a file of mode 664 keeps 664; a linked file stays a link and its target holds the change; a link to a missing target is not written; each through setup's road, tuning's road and undo.",
    "test": "test_G12_54_a_settings_file_keeps_its_mode_and_a_link_stays_a_link",
-   "proven": "",
+   "proven": "2026-12-10, on a stock Ubuntu 24.04 guest (a throwaway VM), Pit Stop 0.6.4 installed from the public catalog and checked file by file against tag 2fa6557, Claude Code 2.1.332 and 2.1.341 not signed in, sessions in tmux: STEERED: both settings files were made links into another folder, then links to a file that is not there. Setup and undo wrote through the links (both stayed links, mode 664, the target's bytes changed and put back); with a missing target, setup said \"NOT changed: ... is a symbolic link to a file that is not there\" and \"refusing: ... not changed\", and made no file at the target.",
    "moved_why": "",
    "moved_by_person": ""
   },
@@ -1245,7 +1245,7 @@
    "promise": "A session that is behind, idle, and waiting for a turn to end so it can be handed the question about its background jobs does not wait without end. Once the question has waited ask_fallback_after with no turn ended, the fleet helper types it itself, under the same checks as for a session without Pit Stop's hooks (idle, an empty input box, no dialog on screen, a warm cache or a small context). While those checks keep it out, the needs-you list says the true reason, that the session has been idle N days and the question waits for its next turn, and the one step a person can take: send it any message.",
    "test": "test_G4_50_a_question_left_for_a_turn_that_never_comes_is_typed_or_said",
    "stand_in": "Claude Code (a stand-in session in a tmux pane: its screen, whether its turn ends, and what it does with a typed note)",
-   "proven": "",
+   "proven": "2026-12-10, on a stock Ubuntu 24.04 guest (a throwaway VM), Pit Stop 0.6.4 installed from the public catalog and checked file by file against tag 2fa6557, Claude Code 2.1.332 and 2.1.341 not signed in, sessions in tmux: STEERED: the Stop hook's stamp was written by the driver (no turn ends unsigned) and the newer program's file time set back four days. A session holding a background shell made by its own `!` line was asked by a note left for its Stop hook; while text sat in its box nothing was typed; after the box was cleared, the next run said \"no turn ended since the ask was left 100s ago; typed it\", the note was on screen, the asks file said typed and delivered, and later runs did not type it again (1 note in all).",
    "moved_why": "",
    "moved_by_person": ""
   },
@@ -1259,7 +1259,7 @@
    "seen": "Approved by the owner 2026-11-29. On a Linux desktop with many sessions, 13 of 102 running sessions were not on restart.json's allow_names, a list written by hand eleven days before; every session started since then was left out, and the needs-you list named them only as a sub-line under 'cannot be updated'. Setup writes an empty allow_names, which means every session, but nothing says so to a person whose file holds a list.",
    "promise": "When restart.json's allow_names holds a list and a running session in the helper's tmux server has not been on it for a day, the needs-you list leads with it: those sessions are not on the list, sessions started after it was written never join it by themselves, and an empty allow_names covers every session, with deny_names to leave one out. Setup --fleet says the same when it finds such a list. Pit Stop never edits the list itself.",
    "test": "test_G8_10_a_hand_written_allow_list_is_said_first",
-   "proven": "",
+   "proven": "2026-12-10, on a stock Ubuntu 24.04 guest (a throwaway VM), Pit Stop 0.6.4 installed from the public catalog and checked file by file against tag 2fa6557, Claude Code 2.1.332 and 2.1.341 not signed in, sessions in tmux: STEERED: the guest's clock was set 25 hours forward with `date -s`, after network time sync was switched off so the jump stood. With allow_names written by hand listing one session, setup said \"3 running session(s) are not on allow_names in restart.json: ... A list never grows by itself ...\", and after the jump needs-you listed them under \"Left out by a list written by hand:\" as its first section, restart.json's bytes the same; before the jump, and with allow_names [], no such section.",
    "moved_why": "",
    "moved_by_person": ""
   },
@@ -1273,7 +1273,7 @@
    "seen": "Approved by the owner 2026-11-29. Pit Stop covers every session by default once installed, but a person who wants one session left alone has to edit restart.json by hand: no command does it.",
    "promise": "A person can leave one session out of Pit Stop's restarts with one command, and take it back the same way: /pit-stop leave-out (and leave-in) run in that session adds its name to deny_names in restart.json, or takes it off, after a backup of the file. Only the person's command does this; no hook and no run of the helper edits the file.",
    "test": "test_G12_55_one_session_left_out_by_the_persons_word",
-   "proven": "",
+   "proven": "2026-12-10, on a stock Ubuntu 24.04 guest (a throwaway VM), Pit Stop 0.6.4 installed from the public catalog and checked file by file against tag 2fa6557, Claude Code 2.1.332 and 2.1.341 not signed in, sessions in tmux: `/pit-stop restart --leave-out` typed as a `!` line inside a real session said \"added to deny_names in restart.json (backed up first)\"; restart.json then held that session's name with its other keys and mode 640 unchanged, the helper's next run typed nothing into it, a SessionStart left the file's bytes the same, and the matching take-back line removed it; run outside a session, it said \"nothing changed: this does not run inside a session\" and the file's bytes stayed the same.",
    "moved_why": "",
    "moved_by_person": ""
   },
@@ -1359,7 +1359,7 @@
    "seen": "2026-11-29, a Linux desktop with many sessions whose fleet helper runs from a systemd timer unit made by hand before setup existed, under another name than the one setup installs. The helper's check for its own unit knows only setup's name, so every run started the fleet tune in the background, and the unit's end killed it within seconds, before it wrote its line or its stamp. The next run picked the same folder again: about 2,660 starts in nearly five days, every two minutes, and no other folder was reached by the fleet tune in that time. Folders were still tuned when a session started there. Run by hand, the same tune finished in seconds.",
    "promise": "The helper tells it runs inside a systemd unit that ends what it starts by the unit its own process is in, whatever that unit is named, and then starts no tune, as it does for setup's unit. A folder whose tune was started and left no line and no stamp is not picked again for a day, and the needs-you list says the tune did not finish, with the folder. Status says when the fleet tune has not finished one folder for a day.",
    "test": "test_G2_36_a_tune_cut_off_by_its_unit_is_said",
-   "proven": "",
+   "proven": "2026-12-10, on a stock Ubuntu 24.04 guest (a throwaway VM), Pit Stop 0.6.4 installed from the public catalog and checked file by file against tag 2fa6557, Claude Code 2.1.332 and 2.1.341 not signed in, sessions in tmux: STEERED: the person's units were written by hand, one autotune child was ended by its exact pid, and the tuned stamp's file time was set back 27 hours. Needs-you said \"The fleet tune has not finished one folder for 27 hours.\", and after the cut-off child, \"A tune the helper started did not finish (it left no line and no stamp; it is not started again for a day ...)\" with no new start in that run; started from a tmux pane or a crontab line, the tune ran.",
    "moved_why": "",
    "moved_by_person": ""
   },
@@ -1373,7 +1373,7 @@
    "seen": "2026-11-29, a Linux server on which all running sessions had been started from an npm install of Claude Code, and Anthropic's native install was then added while they ran. The fleet helper checks only that a native install exists on disk, so at its next run it typed /restart at a break into a session still running the npm build. That build has no /restart: the session answered \"Unknown command: /restart\", stayed on its old version, and the helper logged the restart as not confirmed. It would have done the same to every other idle session on the old build. The sessions were then restarted by hand onto the native install, and the helper worked from there.",
    "promise": "Before it types /restart, the helper reads the build the session itself is running (the program its process runs, not what is installed on disk). A session whose running build is not Anthropic's native install, or whose program file is gone, gets no keys: it is listed in the needs-you list as \"restart by hand once onto the native install\", with the session's name. Status counts these sessions. Nothing is typed into them.",
    "test": "test_G2_37_restart_only_into_a_native_build",
-   "proven": "",
+   "proven": "2026-12-10, on a stock Ubuntu 24.04 guest (a throwaway VM), Pit Stop 0.6.4 installed from the public catalog and checked file by file against tag 2fa6557, Claude Code 2.1.332 and 2.1.341 not signed in, sessions in tmux: the helper typed nothing (0 keys) into a session running the npm build (\"skip: it runs claude.exe, not Anthropic's native install\") or one whose program file was removed (\"its program file was removed since it started\"), and the needs-you list named both under \"Restart by hand once onto the native install\"; a native session in the same run got /restart typed.",
    "moved_why": "",
    "moved_by_person": ""
   },
@@ -1387,7 +1387,7 @@
    "seen": "2026-11-30, twice, each on a fresh stock Linux guest (Ubuntu 24.04, Claude Code 2.1.332, Pit Stop 0.6.3 from a catalog served inside the guest). `setup.py --fleet --apply --no-self-update` said \"Pit Stop's own updates: left as they are (--no-self-update)\", and the sum of settings.json did not change through the whole run. `setup.py --undo` then printed \"4. marketplace entry thewindstorm: left as you set it since (autoUpdate <not set>); setup wrote true\". Setup wrote no such value. The line is printed whenever the entry exists without autoUpdate true, whether or not setup's record holds a change to it. What undo does is right (it leaves the entry alone); only the line is false.",
    "promise": "Undo's line for the catalog entry says setup wrote autoUpdate true only when setup's record holds that change, or a backup shows it. With neither, the line says setup changed nothing there. What undo changes does not move.",
    "test": "test_G12_56_undo_catalog_line_from_the_record",
-   "proven": "",
+   "proven": "2026-12-10, on a stock Ubuntu 24.04 guest (a throwaway VM), Pit Stop 0.6.4 installed from the public catalog and checked file by file against tag 2fa6557, Claude Code 2.1.332 and 2.1.341 not signed in, sessions in tmux: with --no-self-update, setup left settings.json's bytes unchanged and undo's step 4 said \"no change to it in setup's record; left as it is (autoUpdate <not set>)\", never \"setup wrote\"; where setup had switched autoUpdate on and it was set false by hand, undo said \"left as you set it since (autoUpdate false); setup wrote true\".",
    "moved_why": "",
    "moved_by_person": ""
   },
@@ -1440,7 +1440,7 @@
    "owner": "maintainer",
    "first_ship_in": "0.6.4",
    "ship_in": "0.6.4",
-   "seen": "2026-12-01, read in the code and in a made session list: the list of sessions is keyed by session id, and a resumed session can leave its old row beside its new one. Read last, the dead row hid the live session from every list while the needs-you list said that nothing needs you. Released 0.6.3 does the same. Not seen on a real machine.",
+   "seen": "2026-12-01, read in the code and in a made session list: the list of sessions is keyed by session id, and a resumed session can leave its old row beside its new one. Read last, the dead row hid the live session from every list while the needs-you list said that nothing needs you. Released 0.6.3 does the same. Not seen on a real machine. 2026-12-10, on a stock Ubuntu 24.04 guest with Pit Stop 0.6.4: not made: on Claude Code 2.1.332 and 2.1.341, resuming the killed session removed its row, so two rows with one id did not stand.",
    "promise": "Of two rows with one session id, the row whose process runs is the session's, whichever file is read first.",
    "test": "test_G3_12_a_dead_row_never_hides_the_live_one",
    "proven": "",
@@ -1457,7 +1457,7 @@
    "seen": "2026-12-01, in a made home: a folder on deny_paths was not held when the session's folder was written through a symbolic link, or the entry was. Released 0.6.3 does the same. Not seen on a real machine.",
    "promise": "A session is held when its folder, as written or by its real path, starts with the entry as written or by the entry's real path. Nothing held before comes loose.",
    "test": "test_G4_63_a_held_folder_is_held_however_its_path_is_written",
-   "proven": "",
+   "proven": "2026-12-10, on a stock Ubuntu 24.04 guest (a throwaway VM), Pit Stop 0.6.4 installed from the public catalog and checked file by file against tag 2fa6557, Claude Code 2.1.332 and 2.1.341 not signed in, sessions in tmux: a session started in a folder written in deny_paths as its real path, and again as \"~/lnk\" (a link to it), got 0 keys, no restart.log line and no look stamp, its screen unchanged; with deny_paths empty, the next run typed /restart.",
    "moved_why": "",
    "moved_by_person": ""
   },
@@ -1542,7 +1542,7 @@
    "seen": "2026-12-01, read as drawn on Claude Code 2.1.332 and 2.1.333 on a stock Linux guest: with its search of earlier prompts open (Ctrl-R) the input box reads as empty and nothing reads as busy, so the fleet helper would type into a search a person left open. What Enter would do there was not tried and is not tried. The mark it is known by is Claude Code's own words and may change with a version: not seen on any other version. Released 0.6.3 reads that screen as empty too.",
    "promise": "With the search of earlier prompts open, a session is busy: the helper types nothing there and leaves it as it was.",
    "test": "test_G4_66_nothing_is_typed_into_a_search_of_earlier_prompts",
-   "proven": "",
+   "proven": "2026-12-10, on a stock Ubuntu 24.04 guest (a throwaway VM), Pit Stop 0.6.4 installed from the public catalog and checked file by file against tag 2fa6557, Claude Code 2.1.332 and 2.1.341 not signed in, sessions in tmux: with Claude Code's search of earlier prompts open, the helper typed nothing (0 keys, \"skip: a dialog or work on screen, or the pane is in tmux copy mode\"), the screen hash was unchanged and the search stayed open; after Esc, the next run typed /restart.",
    "moved_why": "",
    "moved_by_person": ""
   },
@@ -1556,7 +1556,7 @@
    "seen": "2026-12-01, read in the notes of a machine's operator: on a machine with many sessions, a session that ran an older copy of Claude Code was asked to restart three times by the fleet helper (about six hours apart), each time not confirmed, and the needs-you list said that nothing needs the person. The helper is 0.6.3's. Read in the code the same day: a session on the person's own deny list, in no pane the helper reaches, or on a machine where /restart does not work was called behind for less than a day, and the list could say nothing needs you, although a restart was typed into it and not confirmed; a session whose program is not native or is gone was named without the tries. Not seen by the maintainer on that machine, whose screens were not read.",
    "promise": "A session whose restart was typed and not confirmed is named in the needs-you list, with how many tries were made and the reason the helper will not type, whatever else holds it; the list never says that nothing needs the person while that stands. A next try is promised only where there is one.",
    "test": "test_G4_68_the_list_names_every_session_whose_restart_was_typed_and_not_confirmed",
-   "proven": "",
+   "proven": "2026-12-10, on a stock Ubuntu 24.04 guest (a throwaway VM), Pit Stop 0.6.4 installed from the public catalog and checked file by file against tag 2fa6557, Claude Code 2.1.332 and 2.1.341 not signed in, sessions in tmux: a session whose typed /restart was answered \"Unknown command: /restart\" and which is also left out by deny_names was named under \"Asked to restart and did not (end it and start it again yourself)\" with \"not on the list the helper may touch\"; with deny_names empty, the same line ended \"it is not typed again while this process runs\".",
    "moved_why": "",
    "moved_by_person": ""
   },
