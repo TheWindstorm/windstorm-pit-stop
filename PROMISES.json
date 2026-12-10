@@ -1739,8 +1739,8 @@
    "first_ship_in": "0.6.5",
    "ship_in": "0.6.5",
    "seen": "2026-12-01, seen on a stock Linux guest, Claude Code 2.1.333, no sign-in and no model: with a folder file at 200K, a value passed by --settings in the variable CLAUDE_CODE_AUTO_COMPACT_WINDOW, or set in the launch environment of a session started as from a desktop host program (steered), made the session run at 400K, and its own SessionStart hook saw that number; four other ways (a shell value, a user file, --autocompact, --settings with the autoCompactWindow key) left the folder's 200K. Pit Stop compares nothing with the session's environment, so its checkup would show the folder's number. No compaction was watched, and a real host program was not run.",
-   "promise": "When the window a session really runs with was set by the program it runs in, the checkup says both numbers and that the session's program set the first, and writes nothing.",
-   "test": "test_G2_39_a_window_a_host_set_is_said",
+   "promise": "When the window a session runs with was set at its start by a value passed with --settings (CLAUDE_CODE_AUTO_COMPACT_WINDOW), the checkup says both numbers and that the session's start set the first, and writes nothing.",
+   "test": "test_G2_39_a_window_set_at_the_start_is_said",
    "proven": "",
    "moved_why": "",
    "moved_by_person": ""
