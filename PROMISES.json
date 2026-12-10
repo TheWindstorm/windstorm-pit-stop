@@ -2446,7 +2446,7 @@
    "ship_in": "0.6.5",
    "seen": "2026-11-25 to 2026-12-03: a stock Ubuntu desktop has no git, and Claude Code's plugin install clones with it.",
    "promise": "The README says, word for word: \"You also need git: Claude Code's plugin install clones with it. A stock Ubuntu desktop has none: sudo apt install git, typed in a terminal of your own.\"",
-   "test": "",
+   "test": "test_G14_6_the_readme_says_git_is_needed",
    "proven": "",
    "moved_why": "",
    "moved_by_person": ""
@@ -2460,7 +2460,7 @@
    "ship_in": "0.6.5",
    "seen": "2026-12-03, three reboots of a fresh desktop: a person asked what brings sessions back after a reboot; the README does not say.",
    "promise": "The README says: \"Pit Stop works inside sessions; it has no part that runs at boot. To bring sessions back after a reboot, use [Windstorm Tardigrade](https://github.com/TheWindstorm/windstorm-tardigrade).\"",
-   "test": "",
+   "test": "test_G14_7_the_readme_says_what_brings_sessions_back_after_a_reboot",
    "proven": "",
    "moved_why": "",
    "moved_by_person": ""
@@ -2488,7 +2488,7 @@
    "ship_in": "0.6.5",
    "seen": "2026-12-10, read in 0.6.4's INSTALL-FOR-AGENTS.md (line 74): setup \"switches on daily tuning and Pit Stop's own updates\". The switch is the marketplace entry's `autoUpdate` and covers every plugin from that marketplace: seen on a fresh desktop on 2026-12-03, where a second plugin was updated by it. Row P64 says this in setup, undo and the README; this file was left out.",
    "promise": "INSTALL-FOR-AGENTS.md says the switch belongs to the marketplace entry and covers every plugin installed from that marketplace, in row P64's words.",
-   "test": "",
+   "test": "test_G12_74_install_for_agents_names_the_catalogs_switch",
    "proven": "",
    "moved_why": "",
    "moved_by_person": ""

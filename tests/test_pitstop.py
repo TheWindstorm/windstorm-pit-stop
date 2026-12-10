@@ -9561,6 +9561,43 @@ def test_G14_3_readme_links_the_agent_install_file():
     install = re.search(r"^## Install\n(.*?)(?=^## )", s, re.M | re.S).group(1)
     assert "(INSTALL-FOR-AGENTS.md)" in install
 
+
+GIT_SENTENCE = ("You also need git: Claude Code's plugin install clones with it. A stock Ubuntu desktop has none: "
+                "sudo apt install git, typed in a terminal of your own.")
+BOOT_SENTENCE = ("Pit Stop works inside sessions; it has no part that runs at boot. To bring sessions back after a reboot, "
+                 "use [Windstorm Tardigrade](https://github.com/TheWindstorm/windstorm-tardigrade).")
+
+
+def _readme_install():
+    with open(os.path.join(ROOT, "README.md"), encoding="utf-8") as f:
+        s = f.read()
+    return s, re.search(r"^## Install\n(.*?)(?=^## )", s, re.M | re.S).group(1)
+
+
+def test_G14_6_the_readme_says_git_is_needed():
+    """Row P180 (seen 2026-11-25 to 2026-12-03: a stock Ubuntu desktop has no git, and Claude Code's plugin install
+    clones with it): the Install section says so word for word, once, in a paragraph of its own."""
+    s, install = _readme_install()
+    assert s.count(GIT_SENTENCE) == 1 and ("\n\n" + GIT_SENTENCE + "\n\n") in install
+
+
+def test_G14_7_the_readme_says_what_brings_sessions_back_after_a_reboot():
+    """Row P181 (seen 2026-12-03 after three reboots of a fresh desktop: a person asked what brings sessions back): the
+    Install section says Pit Stop has no part that runs at boot and names Windstorm Tardigrade with its link, once."""
+    s, install = _readme_install()
+    assert s.count(BOOT_SENTENCE) == 1 and ("\n\n" + BOOT_SENTENCE + "\n\n") in install
+
+
+def test_G12_74_install_for_agents_names_the_catalogs_switch():
+    """Row P183 (read 2026-12-10 in 0.6.4's INSTALL-FOR-AGENTS.md: setup "switches on daily tuning and Pit Stop's own
+    updates"; the switch is the marketplace entry's autoUpdate, and a second plugin was seen updated by it): the file
+    says, in G12.43's words, that the setting belongs to the marketplace and covers every plugin installed from it, and
+    no line there calls it Pit Stop's own updates."""
+    with open(os.path.join(ROOT, "INSTALL-FOR-AGENTS.md"), encoding="utf-8") as f:
+        s = f.read()
+    assert "The setting belongs to that marketplace, so it covers every plugin the person installed from it" in s
+    assert "Pit Stop's own updates" not in s
+
 def test_G4_68_the_list_names_every_session_whose_restart_was_typed_and_not_confirmed(tmp_path, monkeypatch):
     """Row P119 (seen 2026-12-01 on a machine where a session's restart was typed three times and not confirmed: the
     needs-you list said that nothing needs you). Whatever else holds the session (the person's own deny list, no pane

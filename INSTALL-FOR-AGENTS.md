@@ -73,7 +73,9 @@ error suggests.
 
 ## 3. Setup is the person's choice
 
-Setup changes the person's settings: it switches on daily tuning and Pit Stop's own updates, and can offer fleet mode.
+Setup changes the person's settings: it switches on daily tuning and Claude Code's auto-update for the marketplace
+Pit Stop came from. The setting belongs to that marketplace, so it covers every plugin the person installed from it,
+not Pit Stop alone. Setup can also offer fleet mode.
 It shows a plan first and changes nothing until it is told to. Do not run setup's apply step yourself unless the
 person has read the plan and said yes.
 

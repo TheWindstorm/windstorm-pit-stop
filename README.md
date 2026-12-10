@@ -147,6 +147,10 @@ claude plugin install windstorm-pit-stop@thewindstorm
 
 Requirements: Claude Code, plus Python 3.9+ (standard library only) as `python3`, or as `python` where `python3` is not a real interpreter (Windows, where `python3` can be the Microsoft Store's app alias, which prints "Python was not found" even with Python installed, and exits 9009 where it is typed in PowerShell or cmd; seen to exit 49 in Git Bash, the shell the hooks run in: the hooks then run `python`, and so do the commands you type there, or `py -3` where the Python launcher is). The hook commands need a POSIX shell, which Claude Code uses on macOS, Linux and Windows with Git Bash. Fleet mode needs tmux on Linux or macOS, and Claude Code's `/restart`, which needs the native macOS or Linux install (not WSL or Windows) and a paid Claude plan.
 
+You also need git: Claude Code's plugin install clones with it. A stock Ubuntu desktop has none: sudo apt install git, typed in a terminal of your own.
+
+Pit Stop works inside sessions; it has no part that runs at boot. To bring sessions back after a reboot, use [Windstorm Tardigrade](https://github.com/TheWindstorm/windstorm-tardigrade).
+
 ## Two points, not one
 
 Claude Code compacts in two ways, and Pit Stop sets a point for each:
