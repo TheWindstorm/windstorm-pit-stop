@@ -956,7 +956,7 @@
    "promise": "A released tree's own suite is never red by design, neither in the run GitHub makes for the tag's push nor for a person who clones the tag and runs it: the pin is asked of every tree that comes after the tagged commit (a branch, a pull request, main's next commit), never of the tagged commit itself. The question is not switched off by a setting of the run alone: which commit the tree is comes from git, the tag's commit from the remote, and \"could not be read\" is a third answer, listed as not run here outside CI and a failure in CI. A test plants four trees: the tagged commit itself (passes); one commit after it without the pin (fails: a tag still waits for its pin); one commit after it with the pin (passes); a tree whose commit cannot be read. Seen red first on the 0.6.2 tests. Proven when a fresh clone of the pushed v0.6.4 tag runs the whole suite green with a road to GitHub and no login, once before the catalog's pin and once after it.",
    "test": "test_G7_12_a_released_trees_own_suite_is_never_red_by_design",
    "proven": "",
-   "moved_why": "Renumbered on 2026-11-25: a cure release took the number 0.6.3; the day this row is due did not change. Moved to 0.6.6 by rule 37 (MISS), by the maintainer's ruling of 2026-12-10: the before-the-pin half is seen in 0.6.5's tag window: a fresh clone right after the tag push, and again after the pin.",
+   "moved_why": "Renumbered on 2026-11-25: a cure release took the number 0.6.3; the day this row is due did not change. Moved to 0.6.6 by the maintainer's ruling of 2026-12-10 (a MISS row whose proof is not seen yet): the before-the-pin half is seen in 0.6.5's tag window: a fresh clone right after the tag push, and again after the pin.",
    "moved_by_person": ""
   },
   {
