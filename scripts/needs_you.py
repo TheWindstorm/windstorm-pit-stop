@@ -36,6 +36,8 @@ out. Standard library only.
 import sys
 if sys.version_info < (3, 9):   # row P66: the floor, read before anything else; the file parses on 3.6
     sys.exit("Pit Stop: this Python is %d.%d.%d, and Pit Stop needs 3.9 or newer; it did nothing." % sys.version_info[:3])
+import glob
+import json
 import os
 sys.dont_write_bytecode = True   # rule 23: no __pycache__ beside the plugin's code (G12.9)
 os.umask(os.umask(0) | 0o022)   # rule 28: nothing we make has group or other write (G12.12)
@@ -257,6 +259,34 @@ def stopped_why(s, sessions, newest, now):
     return f"{head}: {ahead} session(s) stand ahead of it, {said}"
 
 
+def lost_continues(rab, now):
+    """G4.82 (c): sessions restarted while they waited out a usage limit, until each has replied again."""
+    out = []
+    for f in sorted(glob.glob(os.path.join(rab.BASE, "state", "*.lost"))):
+        d = pc.read_json(f, None)
+        if not isinstance(d, dict) or not d.get("name"):
+            continue
+        try:
+            with open(d.get("transcript") or "", "rb") as h:
+                h.seek(0, 2)
+                h.seek(max(0, h.tell() - rab.LIMIT_TAIL))
+                rows = h.read().splitlines()
+        except OSError:
+            rows = []
+        replied = False
+        for line in rows:
+            try:
+                e = json.loads(line)
+            except ValueError:
+                continue
+            if isinstance(e, dict) and e.get("type") == "assistant" and not e.get("isApiErrorMessage") and \
+                    (rab.utc_ts(e.get("timestamp") or "") or 0) > (d.get("at") or 0):
+                replied = True
+        if not replied:
+            out.append((d["name"], d.get("reset") or "its reset"))
+    return out
+
+
 def collect(sessions, newest, now, panes=None, machine=None, machine_behind_s=None, herdr=None, open_=None):
     """OPEN_: open_now()'s lines (rule 28), when checked.
     PANES: the helper's map of terminal -> tmux pane, when it has one. With it,
@@ -369,6 +399,7 @@ def collect(sessions, newest, now, panes=None, machine=None, machine_behind_s=No
             "off_allow": [] if rab.CFG_STOP or not (panes or herdr) else off_allow_list(
                 sessions, cfg, lambda s: (panes or {}).get(rab.pid_tty(s.get("pid")) or "")
                 or (herdr or {}).get(s.get("sessionId") or ""), now),
+            "lost": lost_continues(rab, now),
             "tunes": rab.tunes_unfinished(now), "tunes_still": rab.tunes_stand_still(sessions, now),
             "trust": [(n, c, max(0, now - t)) for n, c, t in rab.trust_waits()]}
 
@@ -448,6 +479,10 @@ def render(d, now):
     if d.get("norestart"):
         out += ["", f"Asked to restart and did not ({_rab().NO_RESTART_STEP}):"]
         out += [f"- {n} (on {v}): {why}" for n, v, why in d["norestart"]]
+    if d.get("lost"):
+        out += ["", "Restarted while waiting out a usage limit (Claude Code cancels a session's own continue when it "
+                    "is restarted):"]
+        out += [f"- {_rab().lost_said(n, r)}: type a prompt there" for n, r in d["lost"]]
     if d.get("untrusted"):
         out += ["", "Not restarted, because Claude Code could ask whether the folder is trusted and the session would wait at "
                     "that question (the helper types no restart into these and never answers it or marks a folder trusted):"]
@@ -484,6 +519,7 @@ def render(d, now):
     if not (d["waiting"] or d["stuck"] or d.get("machine") or d.get("open") or d.get("helper_stop") or d.get("by_hand")
             or d.get("no_python")
             or d.get("trust") or d.get("untrusted") or d.get("norestart") or d.get("machine_two") or d.get("tunes")
+            or d.get("lost")
             or d.get("off_allow") or (d.get("last_run") or (None,))[0] == "failed" or d.get("not_read")):
         out += ["", "Nothing else here needs you." if run_said or d.get("login_items") else "Nothing needs you."]
     return "\n".join(out) + "\n"
@@ -511,6 +547,8 @@ def headline(d):
                                                                  else "once onto the native install"))
     if d.get("norestart"):
         parts.append(f"{len(d['norestart'])} did not restart when asked")
+    if d.get("lost"):
+        parts.append(f"{len(d['lost'])} restarted while waiting out a usage limit")
     if d.get("untrusted"):
         parts.append(f"{len(d['untrusted'])} not restarted: the folder-trust question could come up")
     stuck = [x for x in d["stuck"] if x[3] != NOT_LISTED]

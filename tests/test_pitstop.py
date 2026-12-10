@@ -11352,3 +11352,159 @@ def test_G4_70_a_version_counts_only_when_whole(tmp_path, monkeypatch):
     rab.main()
     assert seen == ["2.1.7"], seen
     assert any("2.1.8" in m and "not whole" in m and "not counted" in m for m in logged), logged
+
+
+def _limit_stop(path, at, resets, kind="seven_day", text="You've hit your weekly limit · resets 5am (America/New_York)"):
+    """One usage-limit stop as Claude Code 2.1.337, 2.1.340 and 2.1.341 write it into a session's transcript
+    (the keys the helper reads, with the values' types and the text of a real entry seen 2026-12-10)."""
+    info = {"status": "rejected", "rateLimitType": kind}
+    if resets is not None:
+        info["resetsAt"] = resets
+    row = {"type": "assistant", "timestamp": time.strftime("%Y-%m-%dT%H:%M:%S.000Z", time.gmtime(at)),
+           "isApiErrorMessage": True, "error": "rate_limit", "apiErrorParams": {"rate_limit_info": info},
+           "message": {"model": "<synthetic>", "role": "assistant", "content": [{"type": "text", "text": text}]},
+           "version": "2.1.341"}
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    with open(path, "a", encoding="utf-8") as f:
+        f.write(json.dumps(row) + "\n")
+
+
+def test_G4_82_no_restart_while_the_account_is_at_a_usage_limit(tmp_path, monkeypatch, capsys):
+    """Row P194 (seen 2026-12-10 on a Linux machine, Pit Stop 0.6.4, Claude Code 2.1.337 -> 2.1.341: the helper
+    restarted a session waiting out the weekly limit, and Claude Code cancelled the session's own continue at the
+    reset). The newest usage-limit stop in this machine's newest transcripts is read in three answers: at a limit
+    (its reset ahead) and could not tell restart no session, each said once by name; not at a limit goes on."""
+    rab = _rab(tmp_path, monkeypatch)
+    import pitstop_common as pc
+    now = time.time()
+    proj = os.path.join(pc.PROJECTS, "-work")
+    t = lambda n: os.path.join(proj, f"s{n}.jsonl")   # noqa: E731
+    assert rab.usage_limit(now)[0] == "not at a limit"                      # no transcripts at all
+    os.makedirs(proj, exist_ok=True)
+    with open(t(1), "w") as f:
+        f.write(json.dumps({"type": "assistant", "message": {"content": [{"type": "text", "text": "hi"}]}}) + "\n")
+    assert rab.usage_limit(now)[0] == "not at a limit"                      # replies, no stop
+    _limit_stop(t(2), now - 600, int(now - 60))                             # a stop whose reset has passed
+    assert rab.usage_limit(now)[0] == "not at a limit"
+    _limit_stop(t(3), now - 300, int(now + 3 * 3600))                       # a stop whose reset is ahead
+    answer, said = rab.usage_limit(now)
+    reset = time.strftime("%Y-%m-%dT%H:%MZ", time.gmtime(int(now + 3 * 3600)))
+    assert answer == "at a limit" and "weekly limit" in said and reset in said, said
+    _limit_stop(t(4), now - 200, int(now + 3600), kind="five_hour", text="You've hit your 5-hour limit · resets 2:10pm")
+    assert "5-hour limit" in rab.usage_limit(now)[1]                        # the newest stop names its limit
+    _limit_stop(t(5), now - 100, None)                                      # a stop with no reset Pit Stop can read
+    answer, said = rab.usage_limit(now)
+    assert answer == "could not tell" and "could not tell" in said, said
+    # in a run: no /restart is typed, and the run says why once
+    for answer in ("at a limit", "could not tell"):
+        rab2, typed = _live(tmp_path / answer.replace(" ", "-"), monkeypatch, ctx=50_000, idle=4000)
+        monkeypatch.setattr(rab2, "usage_limit", lambda now, a=answer: (a, f"the account: {a} (said)"))
+        rab2.LIMIT_HOLD = rab2.limit_hold(time.time())
+        capsys.readouterr()
+        rab2.handle(_sess(), "2.1.322", "pane", time.time(), {"restart": 0, "compact": 0})
+        out = capsys.readouterr().out
+        assert typed == [] and f"the account: {answer} (said)" in out and "/restart not typed" in out, out
+    rab3, typed = _live(tmp_path / "clear", monkeypatch, ctx=50_000, idle=4000)
+    monkeypatch.setattr(rab3, "usage_limit", lambda now: ("not at a limit", ""))
+    rab3.LIMIT_HOLD = rab3.limit_hold(time.time())
+    rab3.handle(_sess(), "2.1.322", "pane", time.time(), {"restart": 0, "compact": 0})
+    assert typed == ["/restart"], typed
+
+
+def test_G4_82_the_limit_read_reads_only_the_newest_transcripts(tmp_path, monkeypatch):
+    """P194, the maintainer's bound: the read opens at most LIMIT_TRANSCRIPTS transcripts, the newest by time written, and
+    of each only its last LIMIT_TAIL bytes; one it cannot read makes the answer "could not tell"."""
+    rab = _rab(tmp_path, monkeypatch)
+    import pitstop_common as pc
+    now = time.time()
+    proj = os.path.join(pc.PROJECTS, "-work")
+    assert 1 <= rab.LIMIT_TRANSCRIPTS <= 50 and rab.LIMIT_TAIL <= 4_000_000
+    old = os.path.join(proj, "old.jsonl")
+    _limit_stop(old, now - 900, int(now + 3600))                            # a stop ahead, in the OLDEST transcript
+    os.utime(old, (now - 900, now - 900))
+    for n in range(rab.LIMIT_TRANSCRIPTS):
+        p = os.path.join(proj, f"new{n}.jsonl")
+        with open(p, "w") as f:
+            f.write("{}\n")
+        os.utime(p, (now - n, now - n))
+    opened = []
+    real_open = open
+    monkeypatch.setattr("builtins.open", lambda f, *a, **k: (opened.append(str(f)), real_open(f, *a, **k))[1])
+    assert rab.usage_limit(now)[0] == "not at a limit"                      # the oldest is past the bound
+    monkeypatch.setattr("builtins.open", real_open)
+    assert old not in opened and len([o for o in opened if o.endswith(".jsonl")]) == rab.LIMIT_TRANSCRIPTS, opened
+    big = os.path.join(proj, "new0.jsonl")                                  # a stop further back than the tail
+    _limit_stop(big, now - 50, int(now + 3600))
+    with open(big, "a") as f:
+        f.write(("{}" + " " * 1000 + "\n") * (rab.LIMIT_TAIL // 1000 + 10))
+    os.utime(big, (now, now))
+    assert rab.usage_limit(now)[0] == "not at a limit"
+    if os.name != "nt" and os.geteuid() != 0:
+        bad = os.path.join(proj, "new1.jsonl")
+        os.chmod(bad, 0)
+        try:
+            assert rab.usage_limit(now)[0] == "could not tell"
+        finally:
+            os.chmod(bad, 0o644)
+
+
+def test_G4_82_a_screen_waiting_out_a_limit_gets_no_key(tmp_path, monkeypatch, capsys):
+    """P194 (b): a session whose screen shows it waiting out a usage limit, or the usage-limit options dialog, gets no
+    key (no /restart, no /compact, no note); the lines are those seen on a real screen 2026-12-10 (Claude Code 2.1.341).
+    Once the session has gone on (a reply below the line), the line no longer holds it."""
+    rab, typed = _live(tmp_path, monkeypatch, ctx=50_000, idle=4000)
+    monkeypatch.setattr(rab, "usage_limit", lambda now: ("not at a limit", ""))
+    rab.LIMIT_HOLD = rab.limit_hold(time.time())
+    waiting = ["∷ Usage limit reached · set to continue automatically at 5am", "", "❯ "]
+    dialog = ["❯ /rate-limit-options", "  What do you want to do?", "  ❯ 1. Stop and wait for limit to reset",
+              "    2. Wait here, then continue automatically at 5am", "    3. Switch to usage credits",
+              "  enter to confirm · esc to cancel"]
+    gone_on = waiting[:1] + ["● Nothing new since the last turn.", "", "❯ "]
+    for rows, held in ((waiting, True), (dialog, True), (gone_on, False)):
+        typed.clear()
+        monkeypatch.setattr(rab, "screen", lambda t, escapes=False, r=rows: r)
+        capsys.readouterr()
+        rab.handle(_sess(), "2.1.322", "pane", time.time(), {"restart": 0, "compact": 0})
+        out = capsys.readouterr().out
+        if held:
+            assert typed == [] and "waiting out a usage limit" in out, (rows, out)
+        else:
+            assert typed == ["/restart"], (rows, out)
+
+
+def test_G4_82_a_restart_that_lost_its_own_continue_is_said_where_a_person_looks(tmp_path, monkeypatch, capsys):
+    """P194 (c), the maintainer's ruling 2026-12-10: when a restart went ahead and the session's newest entry was a
+    usage-limit stop whose reset was still ahead (a screen read that missed it, or a limit that came between the read
+    and the key), the run logs it by name and the needs-you list says the session's own continue at the reset (in the
+    stop's own words) was lost, with the one step: type a prompt there. Nothing is typed for it: a note after the
+    restart would meet Claude Code's limit dialog (seen 2026-12-10). Once the session has replied again, it goes."""
+    rab, typed = _live(tmp_path, monkeypatch, ctx=50_000, idle=4000)
+    monkeypatch.setattr(rab, "usage_limit", lambda now: ("not at a limit", ""))
+    rab.LIMIT_HOLD = None
+    s, now = _sess(), time.time()
+    tp = rab.transcript_path(s)
+    _limit_stop(tp, now - 120, int(now + 3600))
+    capsys.readouterr()
+    rab.handle(s, "2.1.322", "pane", now, {"restart": 0, "compact": 0})
+    out = capsys.readouterr().out
+    assert typed == ["/restart"], out
+    said = "Lane One was restarted while it waited out a usage limit; its own continue at 5am (America/New_York) was lost"
+    assert said in out, out
+    import needs_you
+    importlib = __import__("importlib")
+    importlib.reload(needs_you)
+    text = needs_you.render(needs_you.collect([], "2.1.322", time.time()), time.time())
+    assert said + ": type a prompt there" in text and "Nothing needs you" not in text, text
+    assert "1 restarted while waiting out a usage limit" in needs_you.headline(needs_you.collect([], "2.1.322", time.time()))
+    with open(tp, "a") as f:                                                # it replied again: the line goes
+        f.write(json.dumps({"type": "assistant", "timestamp": time.strftime("%Y-%m-%dT%H:%M:%S.000Z",
+                            time.gmtime(time.time() + 5)), "message": {"content": [{"type": "text", "text": "ok"}]}})
+                + "\n")
+    assert said not in needs_you.render(needs_you.collect([], "2.1.322", time.time() + 10), time.time() + 10)
+    # the control: a newest entry that is a reply, not a stop, says nothing of a lost continue
+    rab2, typed2 = _live(tmp_path / "control", monkeypatch, ctx=50_000, idle=4000)
+    monkeypatch.setattr(rab2, "usage_limit", lambda now: ("not at a limit", ""))
+    rab2.LIMIT_HOLD = None
+    capsys.readouterr()
+    rab2.handle(_sess(), "2.1.322", "pane", time.time(), {"restart": 0, "compact": 0})
+    assert typed2 == ["/restart"] and "was lost" not in capsys.readouterr().out

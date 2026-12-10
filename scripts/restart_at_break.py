@@ -732,6 +732,119 @@ def utc_ts(s):
         return None
 
 
+LIMIT_TRANSCRIPTS = 20     # G4.82: at most this many transcripts are read for a usage-limit stop, the newest written
+LIMIT_TAIL = 1_000_000     # and of each only its last bytes: a session waiting out a limit has the stop near its end
+LIMIT_NAMES = {"five_hour": "5-hour limit", "seven_day": "weekly limit",
+               "seven_day_overage_included": "weekly limit for one model"}
+LIMIT_WAIT = re.compile(r"Usage limit reached|set to continue automatically|Stop and wait for limit to reset")
+REPLY_ROW = re.compile(r"^\s*[\u25cf\u23fa] ")    # a reply's first row on Claude Code's screen
+LIMIT_HOLD = None          # what usage_limit said this run when it was not "not at a limit": no session is restarted
+NO_LIMIT_READ = "could not tell whether the account is at a usage limit"
+
+
+def usage_limit(now):
+    """G4.82: the newest usage-limit stop in this machine's newest transcripts, in three answers: ("at a limit", said),
+    its reset still ahead; ("not at a limit", said); ("could not tell", said). A stop is the entry Claude Code
+    2.1.337, 2.1.340 and 2.1.341 were seen to write (2026-12-10): error "rate_limit" with
+    apiErrorParams.rate_limit_info.resetsAt (epoch seconds) and rateLimitType. Reads at most LIMIT_TRANSCRIPTS
+    files, the newest written, and of each its last LIMIT_TAIL bytes."""
+    root = pc.PROJECTS
+    try:
+        dirs = [os.path.join(root, d) for d in os.listdir(root)]
+        files = [os.path.join(d, f) for d in dirs if os.path.isdir(d) for f in os.listdir(d) if f.endswith(".jsonl")]
+    except FileNotFoundError:
+        return "not at a limit", "no transcripts"
+    except OSError as e:
+        return "could not tell", f"{NO_LIMIT_READ} (its transcripts could not be listed: {type(e).__name__})"
+
+    def written(p):
+        try:
+            return os.path.getmtime(p)
+        except OSError:
+            return 0
+    stops = []
+    for p in sorted(files, key=written, reverse=True)[:LIMIT_TRANSCRIPTS]:
+        try:
+            with open(p, "rb") as f:
+                f.seek(0, 2)
+                f.seek(max(0, f.tell() - LIMIT_TAIL))
+                tail = f.read()
+        except OSError as e:
+            return "could not tell", f"{NO_LIMIT_READ} (a transcript could not be read: {type(e).__name__})"
+        for line in tail.splitlines():
+            if b'"rate_limit"' not in line:
+                continue
+            try:
+                d = json.loads(line)
+            except ValueError:
+                continue
+            if not isinstance(d, dict) or d.get("error") != "rate_limit":
+                continue
+            info = (d.get("apiErrorParams") or {}).get("rate_limit_info") or {}
+            reset = info.get("resetsAt")
+            stops.append((utc_ts(d.get("timestamp") or "") or 0, reset if isinstance(reset, (int, float)) else None,
+                          info.get("rateLimitType")))
+    if not stops:
+        return "not at a limit", "no usage-limit stop in the newest transcripts"
+    stops.sort(key=lambda x: x[0], reverse=True)
+    if stops[0][1] is None:
+        return "could not tell", f"{NO_LIMIT_READ} (its newest stop gives no reset Pit Stop can read)"
+    ahead = [x for x in stops if x[1] is not None and x[1] > now]
+    if not ahead:
+        return "not at a limit", "the newest usage-limit stop has reset"
+    at, reset, kind = ahead[0]
+    name = LIMIT_NAMES.get(kind) or f"usage limit ({kind or 'kind not given'})"
+    return "at a limit", (f"the account is at its {name}, which resets {time.strftime('%Y-%m-%dT%H:%MZ', time.gmtime(reset))}"
+                          f" (Claude Code's own record of a stop, {int(max(0, now - at) // 60)} min ago)")
+
+
+def lost_continue(path, now):
+    """G4.82 (c): the reset, in the stop's own words, when the session's newest entry (a prompt or a reply) is a
+    usage-limit stop whose reset is still ahead: a restart now cancels the continue Claude Code set for it. Else None."""
+    try:
+        with open(path, "rb") as f:
+            f.seek(0, 2)
+            f.seek(max(0, f.tell() - LIMIT_TAIL))
+            tail = f.read()
+    except OSError:
+        return None
+    for line in reversed(tail.splitlines()):
+        try:
+            d = json.loads(line)
+        except ValueError:
+            continue
+        if not isinstance(d, dict) or d.get("type") not in ("user", "assistant"):
+            continue
+        reset = ((d.get("apiErrorParams") or {}).get("rate_limit_info") or {}).get("resetsAt")
+        if d.get("error") != "rate_limit" or not isinstance(reset, (int, float)) or reset <= now:
+            return None
+        text = " ".join(c.get("text") or "" for c in (d.get("message") or {}).get("content") or [] if isinstance(c, dict))
+        m = re.search(r"resets (.+?)\s*$", text)
+        return m.group(1) if m else time.strftime("%Y-%m-%dT%H:%MZ", time.gmtime(reset))
+    return None
+
+
+def lost_said(name, reset):
+    return f"{name} was restarted while it waited out a usage limit; its own continue at {reset} was lost"
+
+
+def limit_hold(now):
+    """What the run says when no session may be restarted for a usage limit, or None (G4.82)."""
+    try:
+        answer, said = usage_limit(now)
+    except Exception as e:   # noqa: BLE001 (a read that fails is "could not tell", never "not at a limit")
+        answer, said = "could not tell", f"{NO_LIMIT_READ} ({type(e).__name__})"
+    return None if answer == "not at a limit" else said
+
+
+def waiting_out_limit(rows):
+    """G4.82 (b): the screen shows the session waiting out a usage limit, or the usage-limit options dialog, with no
+    reply below that line (once it has gone on, the line no longer holds it). Pure, for tests."""
+    rows = [ANSI.sub("", r) for r in rows]
+    hits = [i for i, r in enumerate(rows) if LIMIT_WAIT.search(r)]
+    return bool(hits) and not any(REPLY_ROW.match(r) for r in rows[hits[-1] + 1:])
+
+
 def last_compact_age(path, tail_bytes=64_000_000, now=None):
     """Seconds since the transcript's last compaction, or None. Scans the raw
     bytes for the marker first (big transcripts), so only a few lines are parsed."""
@@ -1637,6 +1750,9 @@ def handle(s, newest, target, now, counts):
     if action in ("skip", "wait"):
         log(f"{tag} {action}: {why}")
         return
+    if waiting_out_limit(screen(target)):   # G4.82 (b): a restart here would cancel its own continue at the reset
+        log(f"{tag} skip: it is waiting out a usage limit (its screen says so); nothing typed")
+        return
     if action == "ask":
         handle_ask(s, key, target, ver, newest, okf, l, now)
         return
@@ -1680,6 +1796,9 @@ def handle(s, newest, target, now, counts):
                 stamp(compf, now)
         return
     # action == "restart"
+    if LIMIT_HOLD:   # G4.82: no session is restarted while the account is at a usage limit, or that cannot be told
+        log(f"{tag} skip: {LIMIT_HOLD}; /restart not typed")
+        return
     log(f"{tag} at a break: {why}")
     if counts["restart"] >= CFG["max_per_run"]:
         log(f"{name}: run limit reached; next run")
@@ -1698,6 +1817,7 @@ def handle(s, newest, target, now, counts):
         return
     was, sent = screen(target), False
     seen, denied = unknown_rows(was), len(refused_rows(was))
+    lost = lost_continue(transcript_path(s), now)   # G4.82 (c): read before the key, said after it
     try:
         sent, how = type_line(target, "/restart")
     finally:
@@ -1708,6 +1828,10 @@ def handle(s, newest, target, now, counts):
         return
     counts["restart"] += 1
     stamp(lastf, now)  # tried: whatever happens next, leave it alone for restart_cooldown
+    if lost:   # nothing typed for it: a note now would meet Claude Code's limit dialog; the needs-you list says it
+        log(f"{lost_said(name, lost)}: type a prompt there")
+        with open(os.path.join(st_dir, key + ".lost"), "w", encoding="utf-8") as f:
+            json.dump({"name": name, "at": now, "reset": lost, "transcript": transcript_path(s)}, f)
     time.sleep(6)
     refusal = refused_rows(screen(target))
     if len(refusal) > denied:                      # it can pass, so it is no try of the two: four in a row
@@ -2334,6 +2458,10 @@ def main():
         trust_sweep(now, set(tty_map.values()))   # G4.51: such a session is not in the live list, so its pane is read from its record
     except Exception as e:
         log(f"folder-trust records: skip: error {type(e).__name__}: {str(e)[:120]}")
+    global LIMIT_HOLD
+    LIMIT_HOLD = limit_hold(now)
+    if LIMIT_HOLD:
+        log(f"{LIMIT_HOLD}: no session is restarted this run")
     order = walk_order(sessions, now)
     AHEAD.clear()
     AHEAD.update(ahead_of(order, newest))
