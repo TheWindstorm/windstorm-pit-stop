@@ -2698,8 +2698,8 @@
    "first_ship_in": "0.6.5",
    "ship_in": "0.6.5",
    "seen": "2026-12-10, on a Linux machine whose Claude Code comes from mise, with 0.6.4's helper: the helper ran mise's upgrade, which exited 0 and moved Claude Code from 2.1.333 to 2.1.340, the newest version mise offered; the released version was 2.1.341. The helper's log said \"Claude Code update: FAILED (...): now 2.1.340\", with mise's own \"installed 1 tool\" as the line's tail, and its notice said the update to 2.1.341 failed. Seen once.",
-   "promise": "The update line and its notice say what happened. Exit 0 and the version moved but still below the released one: \"updated X -> Y; <method> offers nothing newer yet (released: Z)\", with no failure word and no failure notice. Exit 0 and the version unmoved: \"no newer version from <method> yet (now X, released Z)\", never FAILED. A non-zero exit: FAILED, as now. The version not readable after the run: \"could not read the version after the update\", never ok and never FAILED.",
-   "test": "",
+   "promise": "The update line and its notice say what happened. Exit 0 and the version moved but still below the released one: \"updated X -> Y (released: Z)\", with no failure word and no notice; what the install method offers is said only where it was read. Exit 0 and the version unmoved: \"<command> exited 0 but Claude Code is still X (released: Z)\", and the notice says \"Claude Code said it updated, but is still X while Z is released here\", once per method, X and Z (the line is logged every run, a new released version is told again, and a record of what was told that cannot be read counts as not told: the notice is shown and the line says the record could not be read); never FAILED and never \"nothing newer\". A non-zero exit: FAILED, as now. The version not readable after the run: \"could not read the version after the update\", never ok and never FAILED.",
+   "test": "test_G6_38_an_update_below_the_released_version_is_not_said_as_failed",
    "proven": "",
    "moved_why": "",
    "moved_by_person": ""

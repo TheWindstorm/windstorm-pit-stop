@@ -2196,11 +2196,38 @@ def update_claude_code(now, run=None, machine=None):
     after = im.machine(write=True)
     got = after.get("installed")
     prune = f"; {MISE_PRUNE_SAID}" if m.get("method") == "mise" and plan[1:2] == ["upgrade"] else ""
-    if ok and got and pc.vkey(got) >= pc.vkey(m.get("released") or "0.0.0"):
-        log(f"Claude Code update: {m.get('installed')} -> {got} ({m.get('method')}, {' '.join(plan[1:])}): ok{prune}")
+    was, rel, how = m.get("installed"), m.get("released"), m.get("method")
+    if ok and got and pc.vkey(got) >= pc.vkey(rel or "0.0.0"):
+        log(f"Claude Code update: {was} -> {got} ({how}, {' '.join(plan[1:])}): ok{prune}")
         return got
-    log(f"Claude Code update: FAILED ({m.get('method')}, {' '.join(plan)}): now {got}; {first}{prune}")
-    notify(f"pit-stop: Claude Code update to {m.get('released')} failed here ({m.get('method')}): {first}")
+    if ok and not got:   # G6.38 (row P197): the command ended well, but what it left cannot be read: neither ok nor failed
+        log(f"Claude Code update: ran ({how}, {' '.join(plan[1:])}, exit 0); could not read the version after the update "
+            f"(was {was}, released {rel}){prune}")
+        return None
+    if ok and was and pc.vkey(got) > pc.vkey(was):   # G6.38: moved, but still below the release; what the method offers is not read
+        log(f"Claude Code update: updated {was} -> {got} ({how}, {' '.join(plan[1:])}; released: {rel}){prune}")
+        return got
+    if ok:   # G6.38: exit 0 and nothing moved; neither a failure seen nor "nothing newer" known: say both numbers
+        cmd = " ".join([os.path.basename(plan[0])] + plan[1:])
+        toldf = os.path.join(BASE, "state", "claude-update-told.json")   # G6.38: told once per state, logged every run
+        state = {"method": how, "still": got, "released": rel}
+        told, why = pc.read_json_strict(toldf)   # a told-file that cannot be read is never "already told"
+        said = f"; could not read {toldf} ({why}), so the notice is shown" if why else ""
+        if told != state:
+            try:
+                pc.write_json_atomic(toldf, state)
+            except Exception as e:
+                said += f"; could not write {toldf} ({type(e).__name__})"
+                try:
+                    os.remove(toldf + ".tmp-pitstop")
+                except OSError:
+                    pass
+        log(f"Claude Code update: {cmd} exited 0 but Claude Code is still {got} (released: {rel}){prune}{said}")
+        if told != state:
+            notify(f"pit-stop: Claude Code said it updated, but is still {got} while {rel} is released here ({how})")
+        return None
+    log(f"Claude Code update: FAILED ({how}, {' '.join(plan)}): now {got}; {first}{prune}")
+    notify(f"pit-stop: Claude Code update to {rel} failed here ({how}): {first}")
     return None
 
 

@@ -515,7 +515,7 @@ Pit Stop tells which way Claude Code was installed on a machine, which version a
 
 **G6.37 The checkup counts version locks and who holds them (open).** On Linux the checkup prints one line: the locks folder, its file count, running Claude Code sessions holding a lock older than the installed version, the oldest, and ended sessions' locks. A reused process number counts as ended; an unreadable process list says "could not be read". One process-list read; no lock touched. Needs-you past 200 files (our number) or an ended lock. Needs: G9.1. Row P165. Proof: `test_G6_37_the_checkup_counts_version_locks_and_the_sessions_that_hold_them`.
 
-**G6.38 An update below the released version is not said as failed (open).** After the helper runs an update of Claude Code: exit 0 and the version moved but below the released one: "updated X -> Y; <method> offers nothing newer yet (released: Z)", no failure word or notice; exit 0, unmoved: "no newer version from <method> yet"; non-zero exit: FAILED; version unreadable after: "could not read the version after the update", neither ok nor FAILED. Row P197. Proof: `test_G6_38_an_update_below_the_released_version_is_not_said_as_failed`.
+**G6.38 An update below the released version is not said as failed (open).** Update exit 0: moved but below the release: "updated X -> Y (released: Z)", no notice; unmoved: "<command> exited 0 but Claude Code is still X (released: Z)" logged every run, a notice in those words once per (method, X, Z), unreadable record: shown; never FAILED or "nothing newer"; unreadable version: "could not read the version after the update". Non-zero exit: FAILED. Row P197. Proof: `test_G6_38_an_update_below_the_released_version_is_not_said_as_failed`.
 
 ### G7 Pit Stop keeps itself current
 

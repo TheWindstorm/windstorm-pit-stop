@@ -7043,11 +7043,12 @@ def test_G6_14_helper_updates_claude_code_live_and_dry(tmp_path, monkeypatch, ca
     assert rab.update_claude_code(60_000.0, run=lambda c, t: R(1), machine=m) is None
     assert notes and "failed" in notes[0]
     assert "Claude Code update: FAILED" in open(rab.LOG).read()
-    # the command says ok but the version did not move: still a failure, and a person is told
+    # the command says ok but the version did not move: both numbers said and a person told, not FAILED (G6.38)
     os.remove(stampf)
     notes.clear()
     assert rab.update_claude_code(70_000.0, run=lambda c, t: R(0), machine=m) is None
-    assert notes and "failed" in notes[0]
+    assert "claude update exited 0 but Claude Code is still 2.1.322 (released: 2.1.326)" in open(rab.LOG).read()
+    assert notes == ["pit-stop: Claude Code said it updated, but is still 2.1.322 while 2.1.326 is released here (native)"]
     # switched off: nothing at all
     rab.CFG["claude_updates"] = "off"
     assert rab.update_claude_code(99_000.0, run=lambda c, t: calls.append(c) or R(0), machine=m) is None
@@ -11799,3 +11800,86 @@ def test_G2_39_a_window_set_at_the_start_is_said(tmp_path, monkeypatch):
     assert said("400000") == []
     lines = said("700000")
     assert len(lines) == 1 and "700K" in lines[0] and "400K" in lines[0], lines
+
+
+def test_G6_38_an_update_below_the_released_version_is_not_said_as_failed(tmp_path, monkeypatch):
+    """G6.38 (P197): a planted mise for each case; the helper's log line and its notice say what happened.
+    rc 0 and moved below the released version: updated, both numbers, no failure word or notice; rc 0 and
+    unmoved: still X while Z is released, told in those words once per state (logged every run; an unreadable told-file is never "already told"), not FAILED; rc non-zero: FAILED and told;
+    version unreadable after the run: could not read it, neither ok nor FAILED."""
+    rab = _rab(tmp_path, monkeypatch)
+    import install_method as im
+    rab.CFG["claude_updates"] = "auto"
+    monkeypatch.setattr(rab, "LIVE", True)
+    os.makedirs(os.path.join(rab.BASE, "state"), exist_ok=True)
+    notes = []
+    monkeypatch.setattr(rab, "notify", lambda msg: notes.append(msg))
+    bindir = tmp_path / "bin"
+    bindir.mkdir()
+    mise = bindir / "mise"
+    now_file = tmp_path / "now"
+    mise.write_text("#!/bin/sh\n# planted mise: writes the version it leaves, prints its own words, exits as told\n"
+                    f"[ -n \"$NEWV\" ] && printf '%s' \"$NEWV\" > {now_file}\n"
+                    "echo \"mise 1/1 installed 1 tool in 1.0s\"\nexit ${RC:-0}\n")
+    mise.chmod(0o755)
+
+    def after(**k):
+        v = now_file.read_text() if now_file.exists() else ""
+        return _mach(method="mise", installed=v or None, released=rel["v"])
+
+    rel = {"v": "2.1.341"}
+    monkeypatch.setattr(im, "machine", after)
+
+    def case(rc, newv):
+        stampf = os.path.join(rab.BASE, "state", "claude-update.json")
+        if os.path.exists(stampf):
+            os.remove(stampf)
+        if now_file.exists():
+            now_file.unlink()
+        notes.clear()
+        monkeypatch.setenv("RC", str(rc))
+        monkeypatch.setenv("NEWV", newv)
+        open(rab.LOG, "w").close()
+        m = _mach(method="mise", installed="2.1.333", released=rel["v"], real=str(mise), pin=[None, "latest"])
+        got = rab.update_claude_code(80_000.0, machine=m)
+        line = [x for x in open(rab.LOG).read().splitlines() if "Claude Code update" in x]
+        assert len(line) == 1, line
+        return got, line[0], list(notes)
+
+    got, line, told = case(0, "2.1.340")          # moved, but mise offers nothing newer than 2.1.340
+    assert "FAILED" not in line and "failed" not in line.lower(), line
+    assert "updated 2.1.333 -> 2.1.340" in line and "released: 2.1.341" in line, line
+    assert "offers" not in line and told == [] and got == "2.1.340"   # what mise offers was not read: not said
+    got, line, told = case(0, "2.1.333")          # ran, exit 0, nothing moved: both numbers, told, not FAILED
+    assert "FAILED" not in line and "mise upgrade --no-prune claude exited 0 but Claude Code is still 2.1.333" in line, line
+    assert "released: 2.1.341" in line and "nothing newer" not in line and got is None
+    assert told == ["pit-stop: Claude Code said it updated, but is still 2.1.333 while 2.1.341 is released here (mise)"], told
+    got, line, told = case(1, "")                 # the update itself failed
+    assert "FAILED" in line and told and "failed" in told[0] and got is None
+    got, line, told = case(0, "")                 # the version cannot be read after the run
+    assert "could not read the version after the update" in line, line
+    assert "FAILED" not in line and ": ok" not in line and told == [] and got is None
+    # on a mise box the unmoved run repeats until mise catches up: logged every run, told once per
+    # (method, still X, released Z); a new released version is a new state and is told
+    got, line, told = case(0, "2.1.333")          # the same unmoved run again: the line, no second notice
+    assert "exited 0 but Claude Code is still 2.1.333 (released: 2.1.341)" in line and told == [], (line, told)
+    rel["v"] = "2.1.342"
+    got, line, told = case(0, "2.1.333")
+    assert told == ["pit-stop: Claude Code said it updated, but is still 2.1.333 while 2.1.342 is released here (mise)"], told
+    got, line, told = case(0, "2.1.333")
+    assert "released: 2.1.342" in line and told == [], (line, told)
+    # a told-file that cannot be read is never "already told": the notice is shown, the helper goes on, the line says so
+    toldf = os.path.join(rab.BASE, "state", "claude-update-told.json")
+    for bad in ("json", "folder"):
+        if os.path.isdir(toldf):
+            os.rmdir(toldf)
+        elif os.path.exists(toldf):
+            os.remove(toldf)
+        if bad == "json":
+            open(toldf, "w").write("{not json")
+        else:
+            os.mkdir(toldf)
+        got, line, told = case(0, "2.1.333")
+        assert told == ["pit-stop: Claude Code said it updated, but is still 2.1.333 while 2.1.342 is released here (mise)"], (bad, told)
+        assert "could not read" in line and "claude-update-told.json" in line and got is None, (bad, line)
+        assert not os.path.exists(toldf + ".tmp-pitstop"), bad
