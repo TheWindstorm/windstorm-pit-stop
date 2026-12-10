@@ -126,10 +126,41 @@ def version_from_path(real, method):
 _BY_RUNNING = {}
 
 
+def mise_version(path, folder=None, env=None):
+    """G6.35 (row P159): the version a mise claude at PATH starts, read from the names in mise's installs folder, with
+    nothing run: the pinned version when it is there, else the newest there that the pin allows ("latest", no pin, or a
+    prefix such as 2.1). None when that cannot be read so."""
+    env = os.environ if env is None else env
+    n = _norm(path)
+    i = n.lower().find("/mise/shims/")
+    if i >= 0:
+        data = n[:i + len("/mise")]
+    else:
+        data = env.get("MISE_DATA_DIR") or os.path.join(env.get("XDG_DATA_HOME") or os.path.join(pc.HOME, ".local", "share"), "mise")
+    have = []
+    for name in ("claude", "claude-code"):
+        d = os.path.join(data, "installs", name)
+        try:
+            have += [v for v in os.listdir(d) if VER.fullmatch(v) and os.path.isdir(os.path.join(d, v))
+                     and not os.path.islink(os.path.join(d, v))]
+        except OSError:
+            continue
+    pin = tool_pin("mise", folder)[1]
+    if pin and VER.fullmatch(pin):
+        return pin if pin in have else None
+    if pin and pin != "latest":
+        if not re.fullmatch(r"\d+(?:\.\d+)?", pin):
+            return None
+        have = [v for v in have if v.startswith(pin + ".")]
+    return max(have, key=pc.vkey) if have else None
+
+
 def version_by_running(path, run=None):
-    """`claude --version`, read as x.y.z; None when it fails or says something else. G6.35 (row P159): one run of a
-    program per read, its answer kept for this process while the program file is the same (a version manager's shim is
-    that manager itself, and a read runs it no more than it must)."""
+    """`claude --version`, read as x.y.z; None when it fails or says something else. G6.35 (row P159): where PATH runs
+    mise (its program, or a shim, which is mise itself), nothing is run and the version is read from mise's installs
+    folder (mise_version). Else one run of a program per read, its answer kept while the program file is the same."""
+    if pc.runs_mise(path):
+        return mise_version(path)
     key = None
     if run is None:
         try:

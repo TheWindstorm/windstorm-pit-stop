@@ -890,11 +890,32 @@ def registry_sessions():
     return out
 
 
+def runs_mise(path):
+    """G6.35 (row P159): True when running PATH runs mise: mise's own program, or a shim in mise's shims folder (a shim
+    is mise itself, and mise's docs say a shim whose configured version is missing installs it). A read never runs it."""
+    if not path:
+        return False
+    try:
+        real = os.path.realpath(path)
+    except (OSError, ValueError):
+        real = path
+    base = os.path.basename(real).lower()
+    return base in ("mise", "mise.exe") or "/mise/shims/" in path.replace("\\", "/").lower()
+
+
 def cli_sessions(timeout=30):
     """Rows from `claude agents --json`, the documented listing of running
-    sessions (cwd, kind, name, pid, sessionId, startedAt, status), or None."""
+    sessions (cwd, kind, name, pid, sessionId, startedAt, status), or None.
+    None, with nothing run, where the claude on PATH is mise's (G6.35)."""
+    import shutil
     try:
-        r = subprocess.run(["claude", "agents", "--json"], capture_output=True, text=True, timeout=timeout,
+        prog = shutil.which("claude")
+    except Exception:   # noqa: BLE001 (no program found is the answer)
+        prog = None
+    if not prog or runs_mise(prog):
+        return None
+    try:
+        r = subprocess.run([prog, "agents", "--json"], capture_output=True, text=True, timeout=timeout,
                            stdin=subprocess.DEVNULL)
         rows = json.loads(r.stdout)
     except Exception:

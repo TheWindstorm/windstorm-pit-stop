@@ -2130,7 +2130,7 @@
    "first_ship_in": "0.6.5",
    "ship_in": "0.6.5",
    "seen": "2026-12-05, the same laptop: a `mise ls claude`, run there as a read by one of our own agents (not by Pit Stop), ran mise's deferred prune and tried to uninstall the version a running session used. Read in the code at the 0.6.4 head: Pit Stop's reads run no mise subcommand; where the first claude on PATH is mise's shim and its folder names no version, they run `<shim> --version`. On a Linux test box with mise 2026.12.3 that shim run installed nothing and removed nothing; a Windows shim is not seen. No test holds any of this.",
-   "promise": "A read never runs a tool that writes: status, the checkup, the needs-you list and the report run no mise subcommand, and where a version can be read only through a shim that fails, the version is said not known, never an error.",
+   "promise": "A read never runs a tool that writes: status, the checkup, the needs-you list and the report run nothing through mise, neither a mise subcommand nor a claude shim (a shim is mise itself, and can install a missing version). The version is read from the names in mise's installs folder; where it cannot be read so, it is said not known, never an error.",
    "test": "test_G6_35_a_read_runs_no_tool_that_writes",
    "proven": "",
    "moved_why": "",

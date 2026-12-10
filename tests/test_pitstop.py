@@ -10028,9 +10028,11 @@ def test_G6_32_on_windows_claude_updates_with_fleet_names_the_real_cause(monkeyp
 
 def test_G6_35_a_read_runs_no_tool_that_writes(tmp_path):
     """Status (the needs-you list, and install_method.py when the person asks why there is no update), the checkup and
-    the report run no mise subcommand: a fake mise first on PATH, and its claude shim (a link to the same program, as
-    mise makes it), record every call and fail on each. Each read still gives its own answer, with the version of the
-    claude setup kept said not known, never an error or a bare None; and the failing shim is run at most once per read.
+    the report run nothing through mise: a fake mise first on PATH, and its claude shim (a link to the same program, as
+    mise makes it), record every call and fail on each, and no call is made. A mise shim is mise itself, and mise's docs
+    say a shim whose configured version is missing installs it (not_found_auto_install, default true). Each read still
+    gives its own answer: the version read from the names in mise's installs folder (the pinned one, else the newest
+    there that the pin allows), else said not known, never an error or a bare None.
     Row P159 (seen 2026-12-05: `mise ls claude`, run as a read by an agent, ran mise's deferred prune)."""
     home, cfg, bin_ = tmp_path / "home", tmp_path / "cfg", tmp_path / "bin"
     shims = home / ".local" / "share" / "mise" / "shims"
@@ -10059,9 +10061,20 @@ def test_G6_35_a_read_runs_no_tool_that_writes(tmp_path):
         calls = log.read_text().splitlines()
         assert r.returncode == 0 and r.stdout.strip(), (name, r.returncode, r.stdout, r.stderr)
         assert "Traceback" not in r.stderr and "Error" not in r.stdout + r.stderr, (name, r.stderr)
-        assert not [c for c in calls if c.split()[0] == "mise"], (name, calls)        # no mise subcommand, ever
-        assert calls.count("claude --version") <= 1, (name, calls)                       # a failing shim, once
+        assert calls == [], (name, calls)                                    # mise is never run, not even as a shim
         assert "version unknown" in r.stdout and " None" not in r.stdout, (name, r.stdout)
+    installs = home / ".local" / "share" / "mise" / "installs" / "claude"
+    for v in ("2.1.338", "2.1.340", "2.2.1"):
+        (installs / v / "bin").mkdir(parents=True)
+    os.symlink(installs / "2.2.1", installs / "latest")                   # mise's own links are not versions
+    (home / ".config" / "mise").mkdir(parents=True)
+    for pin, said in (("2.1.338", "2.1.338"), ("2.1", "2.1.340"), ("latest", "2.2.1"), ("2.1.339", "version unknown")):
+        (home / ".config" / "mise" / "config.toml").write_text(f'[tools]\nclaude = "{pin}"\n')
+        log.write_text("")
+        r = subprocess.run([sys.executable, "-I", os.path.join(scripts, "install_method.py")], capture_output=True,
+                           text=True, encoding="utf-8", env=env, timeout=300)
+        assert r.returncode == 0 and log.read_text() == "", (pin, r.stdout, r.stderr, log.read_text())
+        assert f"Claude Code here: {said}, installed with mise" in r.stdout, (pin, r.stdout)
 
 def test_G12_69_a_file_that_is_not_utf8_gets_its_third_answer(tmp_path, monkeypatch, capsys):
     """Row P148, the readers its cure moved to UTF-8: a file whose bytes are not UTF-8 (here Windows' code page's long
