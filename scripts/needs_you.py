@@ -287,6 +287,17 @@ def lost_continues(rab, now):
     return out
 
 
+def settings_dialogs(rab):
+    """G4.80: sessions whose screen showed Claude Code's dialog that changes the person's settings, as the helper last
+    saw it (it removes the record once the screen no longer shows it)."""
+    out = []
+    for f in sorted(glob.glob(os.path.join(rab.BASE, "state", "*.dialog"))):
+        d = pc.read_json(f, None)
+        if isinstance(d, dict) and d.get("name"):
+            out.append((d["name"], d.get("title") or "a Claude Code dialog"))
+    return out
+
+
 def collect(sessions, newest, now, panes=None, machine=None, machine_behind_s=None, herdr=None, open_=None):
     """OPEN_: open_now()'s lines (rule 28), when checked.
     PANES: the helper's map of terminal -> tmux pane, when it has one. With it,
@@ -399,7 +410,7 @@ def collect(sessions, newest, now, panes=None, machine=None, machine_behind_s=No
             "off_allow": [] if rab.CFG_STOP or not (panes or herdr) else off_allow_list(
                 sessions, cfg, lambda s: (panes or {}).get(rab.pid_tty(s.get("pid")) or "")
                 or (herdr or {}).get(s.get("sessionId") or ""), now),
-            "lost": lost_continues(rab, now),
+            "lost": lost_continues(rab, now), "dialogs": settings_dialogs(rab),
             "tunes": rab.tunes_unfinished(now), "tunes_still": rab.tunes_stand_still(sessions, now),
             "trust": [(n, c, max(0, now - t)) for n, c, t in rab.trust_waits()]}
 
@@ -479,6 +490,9 @@ def render(d, now):
     if d.get("norestart"):
         out += ["", f"Asked to restart and did not ({_rab().NO_RESTART_STEP}):"]
         out += [f"- {n} (on {v}): {why}" for n, v, why in d["norestart"]]
+    if d.get("dialogs"):
+        out += ["", "At a Claude Code dialog where Enter changes your settings (the helper types nothing there):"]
+        out += [f"- {n}: \"{t}\" is on its screen; {_rab().SETTINGS_STEP}" for n, t in d["dialogs"]]
     if d.get("lost"):
         out += ["", "Restarted while waiting out a usage limit (Claude Code cancels a session's own continue when it "
                     "is restarted):"]
@@ -521,7 +535,7 @@ def render(d, now):
     if not (d["waiting"] or d["stuck"] or d.get("machine") or d.get("open") or d.get("helper_stop") or d.get("by_hand")
             or d.get("no_python")
             or d.get("trust") or d.get("untrusted") or d.get("norestart") or d.get("machine_two") or d.get("tunes")
-            or d.get("lost")
+            or d.get("lost") or d.get("dialogs")
             or d.get("off_allow") or (d.get("last_run") or (None,))[0] == "failed" or d.get("not_read")):
         out += ["", "Nothing else here needs you." if run_said or d.get("login_items") else "Nothing needs you."]
     return "\n".join(out) + "\n"
@@ -549,6 +563,8 @@ def headline(d):
                                                                  else "once onto the native install"))
     if d.get("norestart"):
         parts.append(f"{len(d['norestart'])} did not restart when asked")
+    if d.get("dialogs"):
+        parts.append(f"{len(d['dialogs'])} at a Claude Code settings dialog")
     if d.get("lost"):
         parts.append(f"{len(d['lost'])} restarted while waiting out a usage limit")
     if d.get("untrusted"):

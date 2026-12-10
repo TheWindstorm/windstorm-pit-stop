@@ -2399,7 +2399,7 @@
    "ship_in": "0.6.5",
    "seen": "2026-12-03, a Linux desktop, Claude Code 2.1.335: after a helper restart the session showed Claude Code's \"Autocompact now defaults to 400k\" dialog (Apply / Keep); Enter there applies a change to the person's own settings. 0.6.3's reader took it as a dialog and typed nothing (the box was not empty and the screen said \"Enter to confirm\"), by the general dialog read, untested for this screen.",
    "promise": "A restart that lands on a Claude Code dialog where Enter applies a settings change reads it as that dialog: nothing is typed, and the log and the needs-you list name it with the one next step (open the session and answer it yourself).",
-   "test": "",
+   "test": "test_G4_80_a_dialog_where_enter_applies_a_setting_gets_no_key",
    "proven": "",
    "moved_why": "",
    "moved_by_person": ""

@@ -817,6 +817,30 @@ def local_said(epoch):
     return f"{time.strftime('%b', t)} {t.tm_mday}, {hour} ({zone_name()})"
 
 
+SETTINGS_DIALOG = re.compile(r"Autocompact now defaults to \S+ tokens")
+SETTINGS_STEP = "open the session and answer it yourself"
+
+
+def settings_dialog(rows):
+    """G4.80 (row P176): the title of Claude Code's dialog whose Enter applies a change to the person's own settings
+    ("Autocompact now defaults to 400k tokens": Apply / Keep), as it stands on the screen, or None. Pure, for tests."""
+    for r in rows or []:
+        m = SETTINGS_DIALOG.search(ANSI.sub("", r))
+        if m:
+            return m.group(0)
+    return None
+
+
+def settings_dialog_said(title):
+    return (f"Claude Code's dialog \"{title}\" is on its screen, and Enter there applies a change to your settings; "
+            f"nothing typed: {SETTINGS_STEP}")
+
+
+def mark_settings_dialog(st_dir, key, name, title, now):
+    if LIVE:
+        pc.write_json_atomic(os.path.join(st_dir, key + ".dialog"), {"name": name, "title": title, "at": now})
+
+
 def lost_continue(path, now):
     """G4.82 (c), three answers: ("lost", reset said in local time) when the session's newest entry (a prompt or a
     reply) is a usage-limit stop whose resetsAt is still ahead: a restart now cancels the continue Claude Code set for
@@ -1693,9 +1717,16 @@ def handle(s, newest, target, now, counts):
             started = (s.get("startedAt") or 0) / 1000   # Claude Code sets this again at every /restart
             restarted_after = started >= mtime or (last_age is not None and now - last_age >= mtime)
             jobs = rearm_list(okf)
+            title = settings_dialog(screen(target)) if jobs and restarted_after else None
+            if not title and os.path.exists(os.path.join(st_dir, key + ".dialog")) and LIVE:
+                os.remove(os.path.join(st_dir, key + ".dialog"))     # G4.80: answered; the needs-you line goes
             if not restarted_after or not jobs or now - mtime > REARM_MAX_AGE:
                 log(f"{tag} re-arm list put away (old, empty, or not followed by a restart); nothing typed")
                 archive(okf, "stale", now)
+            elif title:                          # G4.80: before the general read, so the dialog is named
+                log(f"{tag} skip: it is on {ver} with {len(jobs)} job(s) to start again; {settings_dialog_said(title)}")
+                mark_settings_dialog(st_dir, key, name, title, now)
+                return
             elif typing_blocked:
                 log(f"{tag} skip: it is on {ver} with {len(jobs)} job(s) to start again; not typing now ({typing_blocked})")
                 return
@@ -1763,6 +1794,14 @@ def handle(s, newest, target, now, counts):
          "idle_point": pc.points(cwd, s.get("sessionId"))["idle_point"],
          "blocked": blocked, "untrusted": untrusted, "stopped": stopped, "typing_blocked": typing_blocked}
     action, why = plan(l, CFG)
+    dialogf = os.path.join(st_dir, key + ".dialog")
+    title = settings_dialog(screen(target)) if action != "none" or os.path.exists(dialogf) else None
+    if not title and os.path.exists(dialogf) and LIVE:
+        os.remove(dialogf)                       # G4.80: answered; the needs-you line goes
+    if title and action != "none":               # G4.80: nothing is typed into it, whatever the run meant to do
+        log(f"{tag} skip: {settings_dialog_said(title)}")
+        mark_settings_dialog(st_dir, key, name, title, now)
+        return
     if action in ("restart", "compact", "rearm"):
         PLANNED.add(target)   # this run has something to type here (now or next run): nothing else is typed into it
     if action == "none":
@@ -1884,14 +1923,19 @@ def handle(s, newest, target, now, counts):
     jobs = rearm_list(okf)
     log(f"{shown}: RESTARTED {ver} -> {newest}, same session"
         + (f"; {len(jobs)} job(s) to start again" if jobs else "; nothing typed after (no re-arm list)"))
-    if jobs:  # only now is a note worth a turn: its watchers are down until it starts them
+    title = settings_dialog(screen(target))
+    if title:                                    # G4.80: the restart landed on a dialog that changes the person's settings
+        log(f"{name}: {settings_dialog_said(title)}" + ("; the note to start its jobs again waits until it is answered"
+                                                        if jobs else ""))
+        mark_settings_dialog(st_dir, key, name, title, now)
+    if jobs and not title:  # only now is a note worth a turn: its watchers are down until it starts them
         time.sleep(10)
         sent, how = tell_rearm(target, okf, mmf, (
             f"[AUTOMATED pit-stop restart, not your user] You were restarted at {ts()} onto Claude Code {newest} "
             f"(was {ver}); same conversation. {MISSING_ASK}"), ". Scheduled session crons survive a restart. No reply needed.", time.time())
         log(f"{name}: its prompt was not ready for the start-your-jobs note; the next run sends it" if how == "box"
             else f"{name}: " + typed_said("the note to start its jobs again", sent, how))
-    else:
+    elif not jobs:   # with a settings dialog on screen the list stays: the note goes once the dialog is answered
         archive(okf, "done", now)
     for f in (compf, typedf, os.path.join(pc.ASKS, sid + ".json")):
         if os.path.exists(f):

@@ -11532,3 +11532,63 @@ def test_G4_82_a_continue_that_could_not_be_read_is_said_as_not_known(tmp_path, 
     text = needs_you.render(needs_you.collect([], "2.1.322", time.time()), time.time())
     assert "Lane One" in text and "could not be read" in text and "was lost" not in text, text
     assert "Nothing needs you" not in text, text
+
+
+# The "Autocompact now defaults to 400k" dialog as Claude Code 2.1.337 drew it after a helper restart (a real capture,
+# 2026-12-06, P176): drawn in the input box's place, Enter applies a change to the person's own settings.
+SETTINGS_DIALOG_ROWS = [
+    "❯ /restart", "  ⎿  Successfully updated from 2.1.336 to version 2.1.337", "─" * 60,
+    "  Autocompact now defaults to 400k tokens",
+    "  Auto will now compact near 400k tokens instead of 1M. Quality should stay the same for most tasks at lower usage",
+    "  threshold at any time with /autocompact.", "",
+    "  ❯ Apply (all models)", "    Apply (Opus 5.5 only)", "    Keep current settings", "",
+    "  Enter to confirm · Esc to close"]
+
+
+def test_G4_80_a_dialog_where_enter_applies_a_setting_gets_no_key(tmp_path, monkeypatch, capsys):
+    """P176: a session whose screen shows Claude Code's dialog where Enter applies a settings change gets no key (not
+    the jobs note, not /restart), at a later run and right after the restart that landed on it; the log and the
+    needs-you list name the dialog with the one step (open the session and answer it yourself), until the screen no
+    longer shows it. The control: the same session with the dialog gone gets its note."""
+    import importlib
+    import needs_you
+    step = "open the session and answer it yourself"
+    for site in ("later run", "same run"):
+        rab, typed = _live(tmp_path / site.replace(" ", ""), monkeypatch, ctx=60_000, idle=90)
+        monkeypatch.setattr(rab, "screen_busy", lambda t: rab.rows_busy(rab.screen(t)))   # the real read of the rows
+        importlib.reload(needs_you)
+        now, sid = time.time(), "abcd1234-0000"
+        key = rab.lane_key("Lane One", sid)
+        okf = os.path.join(rab.BASE, "ok", key)
+        with open(okf, "w") as f:
+            f.write("inbox watcher: ./watch.sh\n")
+        capsys.readouterr()
+        if site == "later run":
+            os.utime(okf, (now - 600, now - 600))
+            monkeypatch.setattr(rab, "screen", lambda t, escapes=False: SETTINGS_DIALOG_ROWS)
+            rab.handle(_sess(version="2.1.322", started=(now - 60) * 1000), "2.1.322", "pane", now,
+                       {"restart": 0, "compact": 0})
+            assert typed == [], typed
+        else:
+            import pitstop_common as pc
+            os.makedirs(pc.ASKS, exist_ok=True)          # its jobs were stopped for this restart (an ask on record)
+            json.dump({"newest": "2.1.322", "ver": "2.1.319", "okf": okf, "at": now - 900, "delivered": now - 900,
+                       "first": now - 900, "days": 0}, open(os.path.join(pc.ASKS, sid + ".json"), "w"))
+            monkeypatch.setattr(rab, "screen", lambda t, escapes=False: SETTINGS_DIALOG_ROWS if typed else [])
+            rab.handle(_sess(status="idle"), "2.1.322", "pane", now, {"restart": 0, "compact": 0})
+            assert typed == ["/restart"], typed                     # the restart, and nothing typed after it
+        out = capsys.readouterr().out
+        assert "Autocompact now defaults to 400k tokens" in out and step in out, out
+        text = needs_you.render(needs_you.collect([], "2.1.322", time.time()), time.time())
+        assert "Lane One" in text and "Autocompact now defaults to 400k tokens" in text and step in text, text
+        assert "Nothing needs you" not in text and "1 at a Claude Code settings dialog" in needs_you.headline(
+            needs_you.collect([], "2.1.322", time.time()))
+        # the control: the dialog answered, the next run types the note and the line goes
+        typed.clear()
+        monkeypatch.setattr(rab, "screen", lambda t, escapes=False: [])
+        os.utime(okf, (now - 600, now - 600))
+        rab.handle(_sess(version="2.1.322", started=(now - 60) * 1000), "2.1.322", "pane", now + 1,
+                   {"restart": 0, "compact": 0})
+        assert len(typed) == 1 and "pit-stop restart" in typed[0], typed
+        assert "Autocompact now defaults" not in needs_you.render(needs_you.collect([], "2.1.322", time.time()),
+                                                                  time.time())
