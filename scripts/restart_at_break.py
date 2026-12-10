@@ -1221,6 +1221,13 @@ def archive(okf, word, now):
         os.replace(okf, f"{okf}.{word}-{int(now)}")
 
 
+# G4.78 (row P173): after a restart the helper cannot read which listed jobs stopped (a scheduled task was seen to
+# survive one), so the note never says a job is down, still running or survived: the session compares and starts
+# only what is missing.
+MISSING_ASK = ("The jobs on your list may have stopped: compare it with your own scheduled tasks (CronList) and "
+               "running background tasks, and start only what is missing")
+
+
 def rearm_note(head, jobs, tail, where, inline=True):
     """The "start your jobs again" note, never over NOTE_MAX and never with a
     cut list: the whole list in the note when it fits, else the name of the
@@ -1233,8 +1240,9 @@ def rearm_note(head, jobs, tail, where, inline=True):
     text = f"{head}: your list of {len(jobs)} is in the file {where} (read it){tail}"
     if len(text) <= NOTE_MAX:
         return text
-    return (f"[AUTOMATED pit-stop restart, not your user] Start again the background jobs you stopped: the list is "
-            f"in {where}. No reply needed.")   # a very long path: the short form (over the limit, type_line refuses it)
+    return (f"[AUTOMATED pit-stop restart, not your user] The jobs you listed before the restart may have stopped: "
+            f"compare the list in {where} with your scheduled tasks (CronList) and running background tasks, and start "
+            f"only what is missing. No reply needed.")   # a very long path: the short form (over the limit, type_line refuses it)
 
 
 def tell_rearm(target, okf, mmf, head, tail, now):
@@ -1448,7 +1456,7 @@ def handle(s, newest, target, now, counts):
             else:
                 sent, how = tell_rearm(target, okf, mmf, (
                     f"[AUTOMATED pit-stop restart, not your user] You are now on Claude Code {ver}; same conversation. "
-                    f"The background jobs you stopped for the restart are down: start them again now"),
+                    f"{MISSING_ASK}"),
                     ". Scheduled session crons survive a restart. No reply needed.", now)
                 log(f"{tag} skip: {len(jobs)} job(s) to start again, but its input box is not free; next run"
                     if how == "box" else f"{tag} {len(jobs)} job(s) to start again; "
@@ -1618,8 +1626,7 @@ def handle(s, newest, target, now, counts):
         time.sleep(10)
         sent, how = tell_rearm(target, okf, mmf, (
             f"[AUTOMATED pit-stop restart, not your user] You were restarted at {ts()} onto Claude Code {newest} "
-            f"(was {ver}); same conversation. The background jobs you stopped for it are down: start them again "
-            f"now"), ". Scheduled session crons survive a restart. No reply needed.", time.time())
+            f"(was {ver}); same conversation. {MISSING_ASK}"), ". Scheduled session crons survive a restart. No reply needed.", time.time())
         log(f"{name}: its prompt was not ready for the start-your-jobs note; the next run sends it" if how == "box"
             else f"{name}: " + typed_said("the note to start its jobs again", sent, how))
     else:

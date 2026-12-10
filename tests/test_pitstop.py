@@ -2249,7 +2249,7 @@ def test_G4_20_live_background_jobs_ask_then_restart_then_rearm_note(tmp_path, m
     monkeypatch.setattr(rab, "ctx_and_idle", lambda s: (60_000, 90))
     rab.handle(_sess(status="idle"), "2.1.322", "pane", time.time(), counts)
     assert typed[0] == "/restart" and len(typed) == 2
-    assert "start them again" in typed[1] and "inbox watcher" in typed[1]
+    assert "start only what is missing" in typed[1] and "inbox watcher" in typed[1]   # G4.78: was "start them again"
     assert not os.path.exists(ask["okf"]) and not os.path.exists(askf)   # list put away only after the note went
 
 
@@ -2289,8 +2289,8 @@ def test_G4_17_notes_stay_under_the_limit_with_the_longest_key_and_long_home_fol
     assert rab.lane_key("x-" * 30, "abcdef12") == "x-" * 19 + "x-abcdef12"          # never ends the name on a dash
     assert rab.lane_key("Windy Hub", "cbdfe912-0000") == "windy-hub-cbdfe912"        # short names keep their key
     heads = [("[AUTOMATED pit-stop restart, not your user] You were restarted at 2026-11-12T05:52:14Z onto Claude Code "
-              "2.1.9999 (was 2.1.9998); same conversation. The background jobs you stopped for it are down: start them "
-              "again now", ". Scheduled session crons survive a restart. No reply needed.")]
+              "2.1.9999 (was 2.1.9998); same conversation. " + rab.MISSING_ASK,
+              ". Scheduled session crons survive a restart. No reply needed.")]
     for home in ("/home/user", "/Users/" + "h" * 60, "/" + "d" * 180):
         okf = os.path.join(home, ".claude", "pit-stop", "restart", "ok", key)
         ask = rab.ask_note("2.1.9999", "2.1.9998", okf)
@@ -10398,6 +10398,75 @@ def test_G4_77_every_typed_note_logs_whether_it_went_in(tmp_path, monkeypatch):
         start = len(open(rab.LOG).read().splitlines()) if os.path.exists(rab.LOG) else 0
         rab.handle(_sess(), "2.1.322", "pane", now, {"restart": 0, "compact": 0})
         check(rab, seen, start, result)
+
+
+def test_G4_78_the_jobs_note_asks_for_only_what_is_missing(tmp_path, monkeypatch):
+    """Seen 2026-12-09 (P173): after a restart the jobs note said every listed job was down and to start them again,
+    though the session's scheduled tasks were all still there. The helper cannot read a session's tasks, so the note
+    says the listed jobs may have stopped and asks the session to compare its list with its own scheduled tasks
+    (CronList) and running background tasks and start only what is missing: in the list form, the file form and the
+    short form, from both places that type it, within the note limit; its other sentences stay (P102's included)."""
+    import pitstop_common as pc
+    p102 = ". Scheduled session crons survive a restart. No reply needed."
+    asks = ("may have stopped", "CronList", "background tasks", "start only what is missing")
+    never = re.compile(r"\b(are|is) down\b|still running|survive|survived", re.I)
+
+    def said(note):
+        assert len(note) <= _rab_note_max[0], len(note)
+        for a in asks:
+            assert a in note, (a, note)
+        rest = note.replace(p102, "")
+        assert not never.search(rest), note
+        assert "start them again now" not in note, note
+
+    _rab_note_max = [0]
+    notes = []
+    for site in ("later run", "same run"):
+        for form in ("list", "file"):
+            rab, typed = _live(tmp_path / (site.replace(" ", "") + form), monkeypatch, ctx=60_000, idle=90)
+            _rab_note_max[0] = rab.NOTE_MAX
+            got = []
+            monkeypatch.setattr(rab, "type_line", lambda target, text, got=got: (
+                got.append(text) if not text.startswith("/") else None) or (True, ""))
+            now = time.time()
+            sid = "abcd1234-0000"
+            key = rab.lane_key("Lane One", sid)
+            okf = os.path.join(rab.BASE, "ok", key)
+            with open(okf, "w") as f:      # a list too long for the note: the note names the file instead
+                f.write("inbox watcher: ./watch.sh\nnightly check (CronCreate)\n" if form == "list"
+                        else "inbox watcher: ./watch.sh " + "w" * 400 + "\nnightly check (CronCreate)\n")
+            if site == "later run":
+                os.utime(okf, (now - 600, now - 600))
+                rab.handle(_sess(version="2.1.322", started=(now - 60) * 1000), "2.1.322", "pane", now,
+                           {"restart": 0, "compact": 0})
+                lead = "[AUTOMATED pit-stop restart, not your user] You are now on Claude Code 2.1.322; same conversation. "
+            else:
+                os.makedirs(pc.ASKS, exist_ok=True)
+                json.dump({"newest": "2.1.322", "ver": "2.1.319", "okf": okf, "at": now - 900, "delivered": now - 900,
+                           "first": now - 900, "days": 0}, open(os.path.join(pc.ASKS, sid + ".json"), "w"))
+                rab.handle(_sess(status="idle"), "2.1.322", "pane", now, {"restart": 0, "compact": 0})
+                lead = "[AUTOMATED pit-stop restart, not your user] You were restarted at "
+            assert len(got) == 1, (site, form, got)
+            note = got[0]
+            said(note)
+            notes.append(note)
+            if form == "file":   # the list named by its file; the short form where the test's long folder leaves no room
+                assert "www" not in note and (": your list of 2 is in the file " in note or note.startswith(
+                    "[AUTOMATED pit-stop restart, not your user] The jobs you listed")), note
+                continue
+            assert note.startswith(lead) and note.endswith(p102), note
+            assert "(your list: inbox watcher: ./watch.sh; nightly check (CronCreate))" in note, note
+            head = note.split(" (your list:")[0]
+            # the file form from this head, with a re-arm path as long as one on a real machine
+            where = "/home/you/.claude/pit-stop/restart/ok/" + "a-lane-name-" * 3 + "abcd1234.done-1796862109"
+            named = rab.rearm_note(head, ["j" * 600], p102, where)
+            assert named == head + ": your list of 1 is in the file " + where + " (read it)" + p102, named
+            said(named)
+            # the short form, where neither longer form fits
+            short = rab.rearm_note(head, ["j" * 600], p102, "/" + "p" * 300)
+            assert short.startswith("[AUTOMATED pit-stop restart") and "/" + "p" * 300 in short, short
+            said(short)
+    assert len(notes) == 4
 
 
 def _elf64(size, sh_end=None, load_end=None):
