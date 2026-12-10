@@ -431,7 +431,7 @@ def test_G10_3_the_trim_counts_what_it_drops_and_loses_no_link(tmp_path, monkeyp
     code, out = run("--trim")
     assert code == 0 and "(no memory file is touched): nothing" in out
     two = "".join(f"- [T{i}](feedback_x_{i}.md) — see [other](extra_{i}.md)\n" for i in range(4))
-    mi.write_text(two)                                                                     # a link inside a description
+    mi.write_text(two, encoding="utf-8")                                                                     # a link inside a description
     code, out = run("--trim", "--write")
     assert code == 1 and "REFUSING: 4 link(s) would be lost" in out and mi.read_text(encoding="utf-8") == two
     mi.unlink()
