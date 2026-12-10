@@ -2366,6 +2366,20 @@
    "proven": "2026-12-07, on a Mac (macOS 27.2.1, zsh 5.9): the checkup at 46781b7, run for a project folder whose path held a space, & and ; with canaries in its name, printed its line; that line typed by hand into an interactive zsh landed in the folder, ran its command once from there, and no canary ran. In CI at 46781b7 (run 47621726347) on Linux, and PASSED by name in both macOS jobs (145994089230, 145994089371).",
    "moved_why": "",
    "moved_by_person": ""
+  },
+  {
+   "id": "P175",
+   "codon": "G12.73",
+   "issue": 0,
+   "owner": "maintainer",
+   "first_ship_in": "0.6.5",
+   "ship_in": "0.6.5",
+   "seen": "2026-12-10, read in the README of 0.6.4 as released: the step that brings the fleet launcher up to date after an update says \"after updating to 0.6.2\" and gives the line to type as python3 -I ~/.claude/plugins/cache/thewindstorm/windstorm-pit-stop/0.6.2/scripts/setup.py, a version older than the one the README ships with. A person who follows it after updating to 0.6.4 types the path of another version than the one installed. Read in the text, not seen on a machine.",
+   "promise": "The README's step for the fleet launcher after an update names the setup of the version that README ships with (plugin.json's), and its words name no version a person may not have.",
+   "test": "test_G12_73_the_readme_names_the_launcher_path_of_this_version",
+   "proven": "",
+   "moved_why": "",
+   "moved_by_person": ""
   }
  ],
  "declined": []

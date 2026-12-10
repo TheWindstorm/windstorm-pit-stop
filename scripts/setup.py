@@ -1074,7 +1074,7 @@ def exposure(path, mode):
     """None when no account other than the owner can reach PATH (every folder from the root down passable for
     it) and write it; else the note for its line: "" when known, or which group's members could not be read.
     The group's bits count only for an account in that folder's group, and only when the group has a member
-    whose user number is not the owner's (rule 28, WHEN A PERSON'S FOLDER IS NAMED): a private group of one is not another
+    whose user number is not the owner's: a private group of one is not another
     account. Everyone else goes by the "other" bits."""
     chain, d = [], os.path.dirname(os.path.abspath(path))
     while True:

@@ -253,10 +253,10 @@ The new version loads the next time you start Claude Code, or at once in an open
 
 **In fleet mode** the helper can also update plugins before it restarts sessions (`"plugin_updates"`, under Fleet mode below), so a machine that runs many sessions moves to a new Pit Stop at a break without anyone typing.
 
-**The fleet launcher after an update.** Fleet mode's timer runs a small launcher that setup copied to `~/.claude/pit-stop/bin/pit-stop-restart`, and a plugin update does not replace that copy: a plugin update alone keeps the old launcher, which runs the new helper. So after updating to 0.6.2 with fleet mode on, bring the launcher up to date once, from a terminal. First type this line as it is. It shows a plan and changes nothing:
+**The fleet launcher after an update.** Fleet mode's timer runs a small launcher that setup copied to `~/.claude/pit-stop/bin/pit-stop-restart`, and a plugin update does not replace that copy: a plugin update alone keeps the old launcher, which runs the new helper. So after an update with fleet mode on, bring the launcher up to date once, from a terminal. First type this line as it is. It shows a plan and changes nothing:
 
 ```bash
-python3 -I ~/.claude/plugins/cache/thewindstorm/windstorm-pit-stop/0.6.2/scripts/setup.py --fleet --no-tune-now --no-auto-tune --no-self-update
+python3 -I ~/.claude/plugins/cache/thewindstorm/windstorm-pit-stop/0.6.4/scripts/setup.py --fleet --no-tune-now --no-auto-tune --no-self-update
 ```
 
 Read its steps 1 to 3. They must read `setting left as it is (--no-auto-tune)`, `skipped (--no-tune-now)` and `left as they are (--no-self-update)`. If one reads otherwise, stop there. Then type the same line with ` --apply` added at its end. If Pit Stop came from another marketplace, use the folder named as `installPath` in Pit Stop's row of `~/.claude/plugins/installed_plugins.json`.

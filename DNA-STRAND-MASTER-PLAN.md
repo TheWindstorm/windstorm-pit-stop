@@ -795,6 +795,8 @@ The `/pit-stop` skill's frontmatter avoids what strict YAML parsers reject (G12.
 
 **G12.72 One scan reads the account list once (open).** The scan of what another account can write (`open_scan` in `scripts/setup.py`) reads the account list (`pwd.getpwall()`) once per scan and each group's members once, however many files it walks; on a Mac one read took about 0.02 s and a scan of 1,300 files about a minute. Row P156. Proof: `test_G12_72_one_scan_reads_the_account_list_once`.
 
+**G12.73 The README's launcher step names this version's setup (open).** The README's step that brings the fleet launcher up to date after an update gives the path of the setup of the version in `.claude-plugin/plugin.json`, and its words name no version to update to. Row P175. Proof: `test_G12_73_the_readme_names_the_launcher_path_of_this_version`.
+
 ### G13 Self-update for everyone (open)
 
 Every install, not only fleet mode, moves to a new Pit Stop release by itself and tells the person once.

@@ -10215,6 +10215,18 @@ def test_G12_69_the_memory_line_count_reads_bytes(tmp_path, monkeypatch):
     assert checkup.folder_stats(str(tmp_path), 0, 14)["memory_lines"] == 3
 
 
+def test_G12_73_the_readme_names_the_launcher_path_of_this_version():
+    """The README's step for bringing the fleet launcher up to date after an update names the setup of the version this
+    README ships with (plugin.json's), never an older one, and its words name no version a person may not have. Row P175
+    (seen 2026-12-10: v0.6.4's README said "after updating to 0.6.2" and gave the path .../0.6.2/scripts/setup.py)."""
+    text = open(os.path.join(ROOT, "README.md"), encoding="utf-8").read()
+    ver = json.load(open(os.path.join(ROOT, ".claude-plugin", "plugin.json"), encoding="utf-8"))["version"]
+    paths = re.findall(r"windstorm-pit-stop/(\d+\.\d+\.\d+)/scripts/setup\.py", text)
+    assert paths, "the launcher step's setup path is not in the README"
+    assert set(paths) == {ver}, (paths, ver)
+    assert not re.search(r"after updating to \d+\.\d+", text), "the launcher step names a version to update to"
+
+
 def test_G12_71_a_memory_index_an_older_pit_stop_wrote_in_the_code_page_is_written_as_utf8(tmp_path, monkeypatch, capsys):
     """Row P150: 0.6.3's trim on Windows wrote MEMORY.md in the code page, its own separators as bytes that are not
     UTF-8 (0x97 for the long dash, 0xB7 for the middle dot, 0x85 for the ellipsis), so Claude Code shows marks there.
