@@ -1640,7 +1640,7 @@
    "seen": "2026-12-03, on GitHub's stock Windows runner (windows-2025, Python 3.10 and 3.13), in the first run of the suite there: a test that asks whether its own process runs, through Pit Stop's process check, ended in a KeyboardInterrupt in that test's own process. The check is os.kill(pid, 0); on Windows, signal 0 is CTRL_C_EVENT, which goes to the processes on the caller's console, not a question about the pid. Pit Stop 0.6.3's Stop hook reaches it through its version check (stop_pit_stop.py, session_version) at the end of a turn whenever a native versions folder is there and the session is not behind it. Not yet seen in a live Claude Code session: on the Windows laptop where this was read, Pit Stop was switched off before any session loaded its hooks.",
    "promise": "On Windows, no path of Pit Stop calls os.kill or any signal call. Whether a process runs is read with OpenProcess and GetExitCodeProcess, with three answers: runs, gone, could not be read. A process that could not be read is never counted as running or as not running.",
    "test": "test_G3_13_on_windows_liveness_never_calls_os_kill",
-   "proven": "",
+   "proven": "2026-12-10, both tests PASSED on a stock Windows CI runner, on the 0.6.4 commit 2fa6557 (one commit on top, 8397eed, adds only the workflow that ran them): run 48444743602, image windows-2025-vs2026 version 20261129.326.1, jobs 148805317683 (Python 3.10.11, 2 passed) and 148805317055 (Python 3.13.17, 2 passed): test_G3_13_on_windows_liveness_never_calls_os_kill and test_G3_13_on_windows_liveness_reads_this_process.",
    "moved_why": "",
    "moved_by_person": ""
   },
