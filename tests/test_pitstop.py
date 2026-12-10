@@ -5998,13 +5998,14 @@ def test_G12_36_setup_prints_no_command_the_same_refusal_refuses(tmp_path, monke
         if os.path.exists(su.PLIST):
             os.remove(su.PLIST)
         capsys.readouterr()
-        assert su.install_timer(5, True) is True
+        assert su.install_timer(5, True) == ("refused" if code not in (0, 125) else True)
         return capsys.readouterr().out
     out = launchd(125)
     assert "launchctl bootstrap" not in out and "load it with" not in out and su.PLIST in out
     assert "Log in there, then run this setup again" in out and su.own_command("--undo") in out
     assert os.path.exists(su.PLIST)
-    assert "load it with: launchctl bootstrap" in launchd(5)                    # another failure: as before
+    out = launchd(5)                                    # another refusal (G12.62): never the refused command again
+    assert "launchd refused to load it: loading the job answered exit 5" in out and "launchctl bootstrap" not in out
     assert "asked launchd to load it" in launchd(0)
 
 
@@ -8069,8 +8070,7 @@ def test_G12_22_fleet_mode_is_set_up_only_when_the_timer_is_read_running(tmp_pat
                     "--user daemon-reload && systemctl --user enable --now pit-stop-restart.timer"),
         "active, disabled": ("   Fleet mode is NOT set up to last: pit-stop-restart.timer runs now but will not start again "
                              "after a restart. Enable it with: systemctl --user enable pit-stop-restart.timer"),
-        "not known": "   the timer: systemd does not know pit-stop-restart.timer (is-active: inactive, exit 4; is-enabled: not-found)",
-        "no bus": ('   the timer: systemctl --user is-active answered exit 1: "Failed to connect to bus: No medium found"')}
+        "not known": "   the timer: systemd does not know pit-stop-restart.timer (is-active: inactive, exit 4; is-enabled: not-found)"}
     for name, line in lines.items():
         home, r = setup_with(name, sh(seen[name]))
         assert (home / ".config" / "systemd" / "user" / "pit-stop-restart.timer").exists(), (name, r.stdout[-600:])
@@ -8081,7 +8081,12 @@ def test_G12_22_fleet_mode_is_set_up_only_when_the_timer_is_read_running(tmp_pat
             "with: systemctl --user daemon-reload && systemctl --user enable --now pit-stop-restart.timer") in r.stdout, \
         r.stdout[-800:]
     assert "is-active pit-stop-restart.timer yourself" not in r.stdout
-    home, r = setup_with("no bus 2", sh(seen["no bus"]))
+    home, r = setup_with("no bus 2", sh(seen["no bus"]))   # G12.61: asked before the first write; nothing made
+    assert r.returncode == 1 and "Failed to connect to bus: No medium found" in r.stdout and \
+        "Fleet mode is NOT set up: nothing of it was made" in r.stdout and not (home / ".config").exists(), r.stdout[-800:]
+    odd = ('if [ "$2" = is-active ]; then echo starting; exit 1; fi; '        # a word not seen, once the file is written
+           'if [ "$2" = is-enabled ]; then echo not-found; exit 4; fi; exit 0')
+    home, r = setup_with("odd", odd)
     assert ("   Fleet mode: asked for, not checked: whether the timer runs could not be read here. Run systemctl --user "
             "is-active pit-stop-restart.timer yourself: if it says the timer is active (or loaded), the timer runs.") in r.stdout
 
@@ -8500,8 +8505,8 @@ def test_G12_48_the_launch_agent_and_its_lines_hold_each_value_whole(tmp_path, m
     monkeypatch.setattr(su, "UNDO", str(tmp_path / "setup-undo.json"))
     monkeypatch.setattr(su, "timer_path", lambda: path)
     monkeypatch.setattr(su.sys, "executable", py)
-    monkeypatch.setattr(su, "run", lambda cmd, t=30, env=None: subprocess.CompletedProcess(
-        cmd, 113 if cmd[:2] == ["launchctl", "print"] else 5, "", ""))
+    monkeypatch.setattr(su, "run", lambda cmd, t=30, env=None: None if cmd[:2] == ["launchctl", "bootstrap"] else  # no
+        subprocess.CompletedProcess(cmd, 113, "", ""))      # answer to the load: its own line is printed (a refusal: G12.62)
     assert su.install_timer(5, True) is True
     job = plistlib.loads((agents / "ai.thewindstorm.pit-stop-restart.plist").read_bytes())
     assert job["ProgramArguments"] == [py, "-I", binp, "--live"] and job["EnvironmentVariables"] == {"PATH": path}, job
@@ -8937,7 +8942,8 @@ def test_G12_49_launchd_answers_as_printed(tmp_path, monkeypatch):
     monkeypatch.setattr(su, "PLIST", str(tmp_path / "ai.thewindstorm.pit-stop-restart.plist"))
     monkeypatch.setattr(su, "BIN", binp)
     monkeypatch.setattr(su, "timer_path", lambda: "/usr/bin:/bin")
-    monkeypatch.setattr(su, "run", lambda cmd, t=30, env=None: subprocess.CompletedProcess(cmd, 113, "", ""))
+    monkeypatch.setattr(su, "run", lambda cmd, t=30, env=None: subprocess.CompletedProcess(       # loads (G12.62: a
+        cmd, 0 if cmd[:2] == ["launchctl", "bootstrap"] else 113, "", ""))                       # refusal is its own)
     assert su.install_timer(5, True) is True
 
     def printed(args, env):
@@ -10636,6 +10642,151 @@ def test_G4_69_the_next_run_reads_a_stalled_box_again(tmp_path, monkeypatch):
     # a dry run reads and presses nothing, and keeps the mark
     keys, box, told, log, kept = run("dry", text, live=False)
     assert keys == [] and kept and told == []
+
+
+def _fleet_home(tmp_path, monkeypatch, capsys, systemctl=None):
+    """A made home for setup --fleet (G12.61 to G12.63): _undo_home, with systemd's answers replaced by SYSTEMCTL
+    (a function of the command, or None for the stand-in of a working systemd 255). Returns (h, go): go(*words) runs
+    setup and gives (exit code, what it printed, the traceback text if any)."""
+    tmp_path.mkdir(parents=True, exist_ok=True)
+    h = _undo_home(tmp_path, monkeypatch)
+    su = h["su"]
+    if systemctl is not None:
+        no_cron = subprocess.CompletedProcess(["crontab", "-l"], 1, "", "no crontab for x\n")
+        monkeypatch.setattr(su, "run", lambda cmd, timeout=30, env=None: h["ran"].append(cmd) or (
+            no_cron if cmd[:2] == ["crontab", "-l"] else systemctl(cmd) if cmd[:1] == ["systemctl"]
+            else busctl_standin.answer(cmd, unit_dir=su.UNIT_DIR) if cmd[:1] == ["busctl"] else None))
+    quiet = ("--no-auto-tune", "--no-tune-now", "--no-self-update")
+
+    def go(*words):
+        monkeypatch.setattr(sys, "argv", ["setup.py", *quiet, *words])
+        capsys.readouterr()
+        try:
+            rc, tb = su.main(), ""
+        except BaseException as e:   # a traceback is what the row forbids: caught here only to say it
+            import traceback
+            rc, tb = getattr(e, "code", 99), traceback.format_exc()
+        return rc, capsys.readouterr().out, tb
+    return h, go
+
+
+def _fleet_made(h):
+    """What fleet mode makes: the launcher, restart.json, the timer's files."""
+    su = h["su"]
+    return [p for p in (str(h["bin_"]), os.path.join(str(h["st"]), "restart.json"),
+                        os.path.join(su.UNIT_DIR, "pit-stop-restart.service"),
+                        os.path.join(su.UNIT_DIR, "pit-stop-restart.timer"), su.PLIST) if os.path.exists(p)]
+
+
+def test_G12_61_fleet_setup_asks_before_its_first_write(tmp_path, monkeypatch, capsys):
+    """Seen 2026-12-01 in made-up homes whose service manager is missing or gives no answer: fleet setup wrote its
+    launcher, restart.json and the timer files, and only then found nothing could be started. Now it asks the user's
+    service manager before its first fleet write; with no answer nothing of fleet mode is made, and the answer and
+    the one step are printed, exit 1 (0 for a plan)."""
+    if sys.platform == "win32":   # fleet mode is not offered on Windows (G6.29): nothing to ask there
+        return
+    bus = "Failed to connect to bus: No medium found"          # systemd 255's words with no user bus, seen
+    nobus = lambda cmd: subprocess.CompletedProcess(cmd, 1, "", bus + "\n")
+    for apply in (True, False):
+        h, go = _fleet_home(tmp_path / f"nobus{apply}", monkeypatch, capsys, systemctl=nobus)
+        rc, out, tb = go("--fleet", *(["--apply"] if apply else []))
+        assert tb == "" and rc == (1 if apply else 0), (rc, tb)
+        assert _fleet_made(h) == [] and not os.path.exists(h["su"].UNIT_DIR), _fleet_made(h)
+        assert bus in out and "Fleet mode is NOT set up: nothing of it was made" in out, out
+        assert "a direct login, not su or sudo" in out and "4. launcher" not in out, out
+        assert not any(c[2:3] in (["enable"], ["daemon-reload"], ["start"]) for c in h["ran"] if c[:1] == ["systemctl"])
+    # no systemctl at all: the step is cron's line, with the helper's own command
+    h, go = _fleet_home(tmp_path / "nosystemd", monkeypatch, capsys, systemctl=lambda cmd: None)
+    monkeypatch.setattr(h["su"].shutil, "which", lambda n: None if n == "systemctl" else "/usr/bin/" + n)
+    rc, out, tb = go("--fleet", "--apply")
+    assert tb == "" and rc == 1 and _fleet_made(h) == [], (rc, tb)
+    assert "systemctl gave no answer" in out and "crontab -e" in out and h["su"].helper_command("--live") in out, out
+    # a Mac whose launchctl gives no answer: the same stop
+    h, go = _fleet_home(tmp_path / "mac", monkeypatch, capsys)
+    monkeypatch.setattr(h["su"].platform, "system", lambda: "Darwin")
+    monkeypatch.setattr(h["su"], "run", lambda cmd, timeout=30, env=None: h["ran"].append(cmd) or (
+        subprocess.CompletedProcess(cmd, 1, "", "no crontab for x\n") if cmd[:2] == ["crontab", "-l"] else None))
+    rc, out, tb = go("--fleet", "--apply")
+    assert tb == "" and rc == 1 and _fleet_made(h) == [] and "launchctl print gave no answer" in out, (rc, out, tb)
+    # a manager that answers: fleet mode goes on as before
+    h, go = _fleet_home(tmp_path / "ok", monkeypatch, capsys)
+    rc, out, tb = go("--fleet", "--apply")
+    assert tb == "" and "4. launcher" in out and os.path.exists(str(h["bin_"])), out
+
+
+def test_G12_62_after_a_refused_start_setup_names_what_it_left(tmp_path, monkeypatch, capsys):
+    """Seen 2026-12-01 in made-up homes: after a refused start setup printed the same command again (refused too) and
+    said of fleet mode only that it was asked for and not checked. Now it names what it left, says setup --undo
+    removes it, and prints no command the same answer would refuse."""
+    if sys.platform == "win32":
+        return
+    world = _timer_world(on=False)
+    denied = "Failed to enable unit: Access denied"
+
+    def refusing(cmd):
+        if cmd[2:3] == ["enable"]:
+            return subprocess.CompletedProcess(cmd, 1, "", denied + "\n")
+        return world(cmd)
+    h, go = _fleet_home(tmp_path / "linux", monkeypatch, capsys, systemctl=refusing)
+    rc, out, tb = go("--fleet", "--apply")
+    su = h["su"]
+    assert tb == "" and rc == 1, (rc, tb)
+    assert denied in out and "enable --now" not in out and "daemon-reload &&" not in out, out
+    left = _fleet_made(h)
+    assert len(left) == 4, left
+    for f in left:
+        assert f.replace(su.pc.HOME, "~") in out or f in out, (f, out)
+    assert "setup --undo removes" in out and su.own_command("--undo") in out, out
+    assert "asked for, not checked" not in out, out
+    rc, out, tb = go("--undo")
+    assert tb == "" and _fleet_made(h) == [], (_fleet_made(h), out)                  # and it does
+    # a Mac whose bootstrap is refused (not exit 125, P50's own case): the same, no launchctl bootstrap line again
+    h, go = _fleet_home(tmp_path / "mac", monkeypatch, capsys)
+    su = h["su"]
+    monkeypatch.setattr(su.platform, "system", lambda: "Darwin")
+    R = subprocess.CompletedProcess
+    monkeypatch.setattr(su, "run", lambda cmd, timeout=30, env=None: h["ran"].append(cmd) or (
+        R(cmd, 1, "", "no crontab for x\n") if cmd[:2] == ["crontab", "-l"]
+        else R(cmd, 5, "", "Bootstrap failed: 5: Input/output error\n") if cmd[:2] == ["launchctl", "bootstrap"]
+        else R(cmd, 113, "", "Bad request.\n") if cmd[:2] == ["launchctl", "print"] else None))
+    rc, out, tb = go("--fleet", "--apply")
+    assert tb == "" and rc == 1 and "Input/output error" in out and "launchctl bootstrap" not in out, out
+    assert su.PLIST.replace(su.pc.HOME, "~") in out or su.PLIST in out
+    assert "setup --undo removes" in out and su.own_command("--undo") in out, out
+
+
+def test_G12_63_a_failed_write_is_a_named_stop(tmp_path, monkeypatch, capsys):
+    """Seen 2026-12-01 in made-up homes: where a folder could not be written, fleet setup ended with a Python
+    traceback at its step 4 or 6, after it had written part of what it makes. A failed write in steps 4 to 6 is a
+    named stop: what was written so far, the file that failed, exit 1 and no traceback."""
+    if sys.platform == "win32":
+        return
+    real_open, real_copy = open, shutil.copyfile
+    for step in ("launcher", "restart.json", "timer"):
+        h, go = _fleet_home(tmp_path / step, monkeypatch, capsys)
+        su = h["su"]
+        bad = {"launcher": str(h["bin_"]), "restart.json": os.path.join(str(h["st"]), "restart.json"),
+               "timer": os.path.join(su.UNIT_DIR, "pit-stop-restart.timer")}[step]
+
+        def refuse(path):
+            if os.path.abspath(str(path)).startswith(bad):
+                raise PermissionError(13, "Permission denied", str(path))
+        monkeypatch.setattr(su.shutil, "copyfile", lambda a, b, **k: refuse(b) or real_copy(a, b, **k))
+        monkeypatch.setattr(su.pc, "write_json_atomic", (lambda w: lambda path, d, *a, **k: refuse(path) or w(path, d, *a, **k))(
+            su.pc.write_json_atomic))
+        monkeypatch.setattr("builtins.open", lambda f, mode="r", *a, **k: (
+            refuse(f) if isinstance(f, (str, os.PathLike)) and "w" in mode else None) or real_open(f, mode, *a, **k))
+        rc, out, tb = go("--fleet", "--apply")
+        monkeypatch.setattr("builtins.open", real_open)
+        assert tb == "" and rc == 1 and "Traceback" not in out, (step, rc, tb)
+        assert "could not be written" in out and (bad in out or bad.replace(su.pc.HOME, "~") in out), out
+        assert "Permission denied" in out and "Written so far:" in out, out
+        made = [f for f in _fleet_made(h) if f != bad]
+        for f in made:
+            assert f in out.split("Written so far:")[1], (f, out)
+        if step == "launcher":   # its folder was made before the copy failed: said, not "nothing"
+            assert os.path.dirname(bad) in out.split("Written so far:")[1], out
+        assert "Fleet mode is NOT set up" in out and su.own_command("--undo") in out, out
 
 
 def _elf64(size, sh_end=None, load_end=None):

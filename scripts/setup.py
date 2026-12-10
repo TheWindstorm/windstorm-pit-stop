@@ -874,6 +874,46 @@ def own_unit_note(unit):
     return [f"   {unit}'s command is your own: setup did not check what it runs"]
 
 
+FLEET_MADE = []   # G12.62/G12.63: the files and folders this run's fleet steps made, in order
+
+
+def said_answer(r, what):
+    """"WHAT answered exit N: "first line"" or "WHAT gave no answer", from a run() result."""
+    first = ((r.stderr or r.stdout or "").strip().splitlines() or [""])[0][:160] if r else ""
+    return (f"{what} answered exit {r.returncode}" + (f": \"{first}\"" if first else "")) if r else f"{what} gave no answer"
+
+
+IS_ENABLED_WORDS = ("enabled", "enabled-runtime", "linked", "linked-runtime", "alias", "masked", "masked-runtime",
+                    "static", "indirect", "disabled", "generated", "transient", "bad", "not-found")
+
+
+def manager_silent(darwin, interval):
+    """G12.61 (row P122): None when the user's service manager answers a question about setup's own timer (any of
+    its own answers, "not found" included), else (what it said, the one step). Asked before fleet mode writes."""
+    try:
+        import pwd
+        me = pwd.getpwuid(os.getuid()).pw_name
+    except Exception:
+        me = "this user"
+    if darwin:
+        r = run(["launchctl", "print", f"gui/{os.getuid()}/{LAUNCHD_LABEL}"], 15, env=c_locale())
+        if r and r.returncode in (0, 113, 125):   # loaded, not loaded, not logged in at the screen (G12.36): answers
+            return None
+        return (said_answer(r, "launchctl print"),
+                f"Run this setup again from a login of {me} where launchctl print gui/{os.getuid()} answers.")
+    r = run(["systemctl", "--user", "is-enabled", "pit-stop-restart.timer"], 15, env=c_locale())
+    if r and (r.stdout or "").strip() in IS_ENABLED_WORDS:
+        return None
+    if r is None and not shutil.which("systemctl"):
+        return ("systemctl gave no answer (it is not on this system)",
+                f"Fleet mode's timer needs systemd's user manager, so it cannot be made here. To run the helper from "
+                f"cron instead, add this line with crontab -e, then run this setup again (it finds that line and makes "
+                f"no second schedule): */{interval} * * * * {helper_command('--live')}")
+    return (said_answer(r, "systemctl --user is-enabled"),
+            f"Run this setup again from a login of {me} where systemctl --user answers (a direct login, not su or "
+            f"sudo).")
+
+
 def install_timer(interval, apply):
     py = sys.executable
     if platform.system() == "Darwin":
@@ -895,10 +935,13 @@ def install_timer(interval, apply):
             print(f"    {PLIST} exists and is not Pit Stop's: left as it is, no timer written")
             return False
         if apply:
-            note_made(missing_chain(os.path.dirname(PLIST)))
+            chain = missing_chain(os.path.dirname(PLIST))
+            note_made(chain)
             os.makedirs(os.path.dirname(PLIST), exist_ok=True)
+            FLEET_MADE.extend(reversed(chain))
             with open(PLIST, "w") as f:
                 f.write(body)
+            FLEET_MADE.append(PLIST)
             keep_record(PLIST)
             job = f"gui/{os.getuid()}/{LAUNCHD_LABEL}"
             was = run(["launchctl", "print", job], 15, env=c_locale())
@@ -927,6 +970,9 @@ def install_timer(interval, apply):
             elif was:
                 print(f"    written; launchd still has the job loaded from an earlier file. To load this one: "
                       f"launchctl bootout {job}, then launchctl bootstrap gui/{os.getuid()} {shlex.quote(PLIST)}")
+            elif r is not None:   # G12.62 (row P123): refused; the same command would be refused again
+                print(f"    written; launchd refused to load it: {said_answer(r, 'loading the job')}")
+                return "refused"
             else:
                 print(f"    written; load it with: launchctl bootstrap gui/{os.getuid()} {shlex.quote(PLIST)}")
         print("\n".join("    " + x for x in login_items_block()))   # G12.64: in the plan and after the load
@@ -943,20 +989,32 @@ def install_timer(interval, apply):
         return False
     if not apply:
         return True                       # a plan: this timer would be written
-    note_made(missing_chain(UNIT_DIR))
+    chain = missing_chain(UNIT_DIR)
+    note_made(chain)
     os.makedirs(UNIT_DIR, exist_ok=True)
+    FLEET_MADE.extend(reversed(chain))
     with open(svc, "w") as f:
         f.write(f"[Unit]\nDescription=Windstorm Pit Stop: restart at the break (fleet mode)\n\n[Service]\nType=oneshot\n"
                 f"Environment={unit_env('PATH', timer_path())}\nExecStart={unit_word(py, first=True)} -I {unit_word(BIN)} "
                 f"--live\nTimeoutStartSec=1200\nNice=10\n")
+    FLEET_MADE.append(svc)
     with open(tmr, "w") as f:
         f.write(f"[Unit]\nDescription=Windstorm Pit Stop every {interval} minutes\n\n[Timer]\nOnBootSec=3min\n"
                 f"OnUnitActiveSec={interval}min\nAccuracySec=20s\n\n[Install]\nWantedBy=timers.target\n")
+    FLEET_MADE.append(tmr)
     keep_record(svc), keep_record(tmr)
-    ok = all(r and r.returncode == 0 for r in map(run, (
-        ["systemctl", "--user", "daemon-reload"], ["systemctl", "--user", "enable", "--now", "pit-stop-restart.timer"])))
-    print("    written; asked systemd to enable and start it" if ok else "    written; start it with: systemctl --user "
-                                                                      "daemon-reload && systemctl --user enable --now pit-stop-restart.timer")
+    r1 = run(["systemctl", "--user", "daemon-reload"])
+    r2 = run(["systemctl", "--user", "enable", "--now", "pit-stop-restart.timer"]) if r1 and r1.returncode == 0 else None
+    if r2 and r2.returncode == 0:
+        print("    written; asked systemd to enable and start it")
+    elif r1 is not None and (r1.returncode != 0 or r2 is not None):   # G12.62 (row P123): an answer, and it was no
+        r = r1 if r1.returncode != 0 else r2
+        print("    written; systemd refused to start it: "
+              + said_answer(r, "reloading its units" if r is r1 else "enabling and starting the timer"))
+        return "refused"
+    else:
+        print("    written; start it with: systemctl --user daemon-reload && systemctl --user enable --now "
+              "pit-stop-restart.timer")
     return True
 
 
@@ -2072,6 +2130,97 @@ def say_fleet_states(states, notes, steps, darwin):
     return False
 
 
+def fleet_writes(a, sessions, servers, best, closed):
+    """Fleet mode's steps 4 to 6 (the launcher, restart.json, the timer): (placed, hits). placed: True, False (no
+    timer made; step 6 says why) or "refused" (G12.62). An OSError of a write is left to the caller (G12.63)."""
+    print(f"4. launcher: {BIN}")
+    if os.path.exists(BIN) and not ours(BIN):
+        print(f"   {BIN} exists and is not Pit Stop's: left as it is")
+    elif a.apply:
+        chain = missing_chain(os.path.dirname(BIN))
+        note_made(chain)
+        os.makedirs(os.path.dirname(BIN), exist_ok=True)
+        FLEET_MADE.extend(reversed(chain))
+        shutil.copyfile(os.path.join(os.path.dirname(os.path.abspath(__file__)), "launcher.py"), BIN)
+        os.chmod(BIN, 0o755)
+        FLEET_MADE.append(BIN)
+        keep_record(BIN)
+    rj = os.path.join(pc.STATE_DIR, "restart.json")
+    if os.path.exists(rj):
+        # G12.34 (row P47): the step above may have changed this file's mode, so it is not "exactly as it is"
+        bent = any(x.startswith((f"   closed {rj.replace(pc.HOME, '~', 1)}: ", f"   would close {rj.replace(pc.HOME, '~', 1)}: "))
+                   for x in closed)
+        kept = f"its settings kept (only its mode {'was' if a.apply else 'would be'} changed, above)"
+        print(f"5. {rj}: exists, " + ("left as it is but for one key" + (f"; {kept}" if bent else "") + ":" if a.claude_updates
+                                      else kept if bent else "left exactly as it is"))
+        if a.claude_updates:
+            print(switch_updates_on(a.apply))
+        mine, _ = restart_settings()
+        if mine and mine.get("allow_names"):
+            import needs_you as ny
+            held = servers.get(mine.get("tmux_socket"), set())
+            for line in ny.allow_list_lines(ny.off_allow_list(sessions, mine, lambda s: session_tty(s.get("pid")) in held)):
+                print(foreign(f"   {line}"))
+    else:
+        # G4.79: the run interval goes beside setup's own timer, and only where step 6 places it (nothing else
+        # schedules the helper and that could be read): another tool's interval is not known here
+        h0, u0, _ = schedule_read(cron_none_said=a.crontab_has_no_pit_stop_line)
+        every = max(2, min(a.interval, 30)) if not h0 and not u0 else None
+        print(f"5. {rj}: new, with tmux_socket = {best!r} and plugin_updates = {a.plugin_updates!r}"
+              + (" and claude_updates = 'auto'" if a.claude_updates else "")
+              + (f" and run_every_min = {every}" if every else "") + " (add allow_names, "
+              f"deny_names, deny_name_globs or deny_paths there to keep sessions out)")
+        if a.apply:
+            pc.write_json_atomic(rj, {"tmux_socket": best, "allow_names": [], "deny_names": [],
+                                      "deny_name_globs": [], "deny_paths": [], "plugin_updates": a.plugin_updates,
+                                      **({"claude_updates": "auto"} if a.claude_updates else {}),
+                                      **({"run_every_min": every} if every else {})})
+            FLEET_MADE.append(rj)
+            note(UNDO, "restart_json", {"path": rj, "sha256": sha(rj)})
+    hits, unread, said = schedule_read(cron_none_said=a.crontab_has_no_pit_stop_line)
+    placed = True
+    if hits:
+        print("6. timer: something already schedules the restart helper; nothing changed:")
+        for h in hits:
+            shown, bent = one_line(h)
+            print(f"     {shown}" + (" (its name holds a character shown as \\x and its code)" if bent else ""))
+        theirs = [h for h in hits if not setups_unit(h)]     # G12.52: never for a unit setup wrote
+        runs = [already_that_command(h) for h in theirs]
+        if not theirs:
+            print("   It is Pit Stop's own timer, written by setup: nothing to change there.")       # G12.32
+        elif "differs" in runs:
+            print(f"   To follow plugin updates by itself, make its command: {helper_command('--live')}")
+        elif "unread" in runs:
+            print("   Its command could not be read here, so whether it already is the one that follows plugin updates "
+                  "is not known.")
+        else:
+            print("   Its command is already the one that follows plugin updates: nothing to change there.")
+    elif unread:      # rule 6: what could not be read is not "none there"; never a second schedule
+        placed = False
+        files = [u.replace(pc.HOME, "~") for u in unread if u != "crontab"]
+        print("6. timer: not checked, so no timer is made (never a second schedule):")
+        for f in files:
+            named, bent = one_line(f)                  # rule 31 (vi): a name not ours never makes a line
+            if bent:
+                print(f"   {named} could not be read here; what it runs is not known. Its name holds a character that "
+                      f"cannot be typed on one line (shown here as \\x and its code). It is in your own folder: rename or "
+                      f"remove it there, then run this setup again.")
+                continue
+            shown = "~/" + shlex.quote(f[2:]) if f.startswith("~/") else shlex.quote(f)   # rule 31 (iv): a name not ours
+            print(f"   {f} could not be read here; what it runs is not known. It is in your own folder. To see why, run:")
+            print(f"   ls -l {shown}")
+            print("   Once you can read it, run this setup again.")
+        if "crontab" in unread:
+            print(f"   your crontab: {said}, which is not the answer Pit Stop knows as \"none\". Run this yourself:")
+            print("   crontab -l")
+            print("   If it shows no line with pit-stop-restart or restart_at_break.py, run this setup again with "
+                  "--crontab-has-no-pit-stop-line.")
+    else:
+        print("6. timer:")
+        placed = install_timer(max(2, min(a.interval, 30)), a.apply)
+    return placed, hits
+
+
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--apply", action="store_true")
@@ -2249,87 +2398,30 @@ def main():
     best = max(servers, key=lambda n: len(servers[n] & ttys)) if servers else None
     in_tmux = len(servers.get(best, set()) & ttys) if servers else 0
     print(f"  {in_tmux} of {len(sessions)} session(s) run in tmux" + (f" (server: {best or 'default'})" if servers else ""))
-    print(f"4. launcher: {BIN}")
-    if os.path.exists(BIN) and not ours(BIN):
-        print(f"   {BIN} exists and is not Pit Stop's: left as it is")
-    elif a.apply:
-        note_made(missing_chain(os.path.dirname(BIN)))
-        os.makedirs(os.path.dirname(BIN), exist_ok=True)
-        shutil.copyfile(os.path.join(os.path.dirname(os.path.abspath(__file__)), "launcher.py"), BIN)
-        os.chmod(BIN, 0o755)
-        keep_record(BIN)
-    rj = os.path.join(pc.STATE_DIR, "restart.json")
-    if os.path.exists(rj):
-        # G12.34 (row P47): the step above may have changed this file's mode, so it is not "exactly as it is"
-        bent = any(x.startswith((f"   closed {rj.replace(pc.HOME, '~', 1)}: ", f"   would close {rj.replace(pc.HOME, '~', 1)}: "))
-                   for x in closed)
-        kept = f"its settings kept (only its mode {'was' if a.apply else 'would be'} changed, above)"
-        print(f"5. {rj}: exists, " + ("left as it is but for one key" + (f"; {kept}" if bent else "") + ":" if a.claude_updates
-                                      else kept if bent else "left exactly as it is"))
-        if a.claude_updates:
-            print(switch_updates_on(a.apply))
-        mine, _ = restart_settings()
-        if mine and mine.get("allow_names"):
-            import needs_you as ny
-            held = servers.get(mine.get("tmux_socket"), set())
-            for line in ny.allow_list_lines(ny.off_allow_list(sessions, mine, lambda s: session_tty(s.get("pid")) in held)):
-                print(foreign(f"   {line}"))
-    else:
-        # G4.79: the run interval goes beside setup's own timer, and only where step 6 places it (nothing else
-        # schedules the helper and that could be read): another tool's interval is not known here
-        h0, u0, _ = schedule_read(cron_none_said=a.crontab_has_no_pit_stop_line)
-        every = max(2, min(a.interval, 30)) if not h0 and not u0 else None
-        print(f"5. {rj}: new, with tmux_socket = {best!r} and plugin_updates = {a.plugin_updates!r}"
-              + (" and claude_updates = 'auto'" if a.claude_updates else "")
-              + (f" and run_every_min = {every}" if every else "") + " (add allow_names, "
-              f"deny_names, deny_name_globs or deny_paths there to keep sessions out)")
-        if a.apply:
-            pc.write_json_atomic(rj, {"tmux_socket": best, "allow_names": [], "deny_names": [],
-                                      "deny_name_globs": [], "deny_paths": [], "plugin_updates": a.plugin_updates,
-                                      **({"claude_updates": "auto"} if a.claude_updates else {}),
-                                      **({"run_every_min": every} if every else {})})
-            note(UNDO, "restart_json", {"path": rj, "sha256": sha(rj)})
-    hits, unread, said = schedule_read(cron_none_said=a.crontab_has_no_pit_stop_line)
-    placed = True
-    if hits:
-        print("6. timer: something already schedules the restart helper; nothing changed:")
-        for h in hits:
-            shown, bent = one_line(h)
-            print(f"     {shown}" + (" (its name holds a character shown as \\x and its code)" if bent else ""))
-        theirs = [h for h in hits if not setups_unit(h)]     # G12.52: never for a unit setup wrote
-        runs = [already_that_command(h) for h in theirs]
-        if not theirs:
-            print("   It is Pit Stop's own timer, written by setup: nothing to change there.")       # G12.32
-        elif "differs" in runs:
-            print(f"   To follow plugin updates by itself, make its command: {helper_command('--live')}")
-        elif "unread" in runs:
-            print("   Its command could not be read here, so whether it already is the one that follows plugin updates "
-                  "is not known.")
-        else:
-            print("   Its command is already the one that follows plugin updates: nothing to change there.")
-    elif unread:      # rule 6: what could not be read is not "none there"; never a second schedule
-        placed = False
-        files = [u.replace(pc.HOME, "~") for u in unread if u != "crontab"]
-        print("6. timer: not checked, so no timer is made (never a second schedule):")
-        for f in files:
-            named, bent = one_line(f)                  # rule 31 (vi): a name not ours never makes a line
-            if bent:
-                print(f"   {named} could not be read here; what it runs is not known. Its name holds a character that "
-                      f"cannot be typed on one line (shown here as \\x and its code). It is in your own folder: rename or "
-                      f"remove it there, then run this setup again.")
-                continue
-            shown = "~/" + shlex.quote(f[2:]) if f.startswith("~/") else shlex.quote(f)   # rule 31 (iv): a name not ours
-            print(f"   {f} could not be read here; what it runs is not known. It is in your own folder. To see why, run:")
-            print(f"   ls -l {shown}")
-            print("   Once you can read it, run this setup again.")
-        if "crontab" in unread:
-            print(f"   your crontab: {said}, which is not the answer Pit Stop knows as \"none\". Run this yourself:")
-            print("   crontab -l")
-            print("   If it shows no line with pit-stop-restart or restart_at_break.py, run this setup again with "
-                  "--crontab-has-no-pit-stop-line.")
-    else:
-        print("6. timer:")
-        placed = install_timer(max(2, min(a.interval, 30)), a.apply)
+    # G12.61 (row P122): before the first fleet write, where setup's own timer would be placed, ask the service manager
+    h_first, u_first, _ = schedule_read(cron_none_said=a.crontab_has_no_pit_stop_line)
+    if not h_first and not u_first:
+        silent = manager_silent(platform.system() == "Darwin", max(2, min(a.interval, 30)))
+        if silent:
+            print(f"  check: the service manager gave no answer: {silent[0]}.")
+            print(f"  Fleet mode is NOT set up: nothing of it was made or changed. {silent[1]}")
+            return 1 if a.apply else 0
+    FLEET_MADE.clear()
+    try:
+        placed, hits = fleet_writes(a, sessions, servers, best, closed)
+    except OSError as e:   # G12.63 (row P124): a failed write is a named stop, never a traceback
+        f = e.filename if isinstance(e.filename, str) else "a file"
+        print(f"   {f.replace(pc.HOME, '~', 1)} could not be written ({e.strerror or type(e).__name__}).")
+        print("   Written so far: " + (", ".join(x.replace(pc.HOME, "~", 1) for x in FLEET_MADE) if FLEET_MADE
+                                       else "nothing of fleet mode") + ".")
+        print("   Fleet mode is NOT set up." + (f" To take off what was written: {own_command('--undo')}" if FLEET_MADE
+                                               else " Once that file can be written, run this setup again."))
+        return 1
+    if placed == "refused":   # G12.62 (row P123): what it left and the way off; never the command refused again
+        print("   Fleet mode is NOT set up: the start was refused (the line above). Left on disk: "
+              + ", ".join(x.replace(pc.HOME, "~", 1) for x in FLEET_MADE)
+              + f". setup --undo removes them: {own_command('--undo')}")
+        return 1
     if not placed:
         print("   Fleet mode is NOT set up: no timer was made; step 6 says why and the next step.")
         return 1 if a.apply else 0
