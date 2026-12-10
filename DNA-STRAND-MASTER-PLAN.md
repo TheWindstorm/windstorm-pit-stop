@@ -220,6 +220,8 @@ An automatic compaction is held by a PreCompact hook until the session reaches a
 
 **G2.44 The words give a folder's window back in order (open).** Setup's plan and the README say that in a tuned folder Pit Stop's window wins over /autocompact, and how to take it back there: first a `deny_paths` entry for the folder (with its fleet-mode effect said), then remove the two keys; `--undo` switches tuning off machine-wide and puts back only setup's folders; `--no-auto-tune` leaves tuning as it is. No line says that flag stops tuning. Row P184. Proof: `test_G2_44_the_words_give_a_folders_window_back_in_order`.
 
+**G2.45 A build read with no path is not "other" (open).** On macOS `running_build()` in `scripts/pitstop_common.py` reads `ps -o comm=`; a native session started by its PATH name shows only "claude", read as ('other', 'claude'), so `scripts/needs_you.py` and the helper call it not native and the helper never restarts it. A read with no path is "could not tell which build"; where the build decides, the path is read another way or nothing is typed. Row P198. Proof: `test_G2_45_a_build_read_with_no_path_is_not_other`.
+
 ### G3 Shared readers
 One shared module, `scripts/pitstop_common.py`, plus the hook generation file, reads Claude Code's transcripts, session listings, plugin records and Pit Stop's own state the same way for every part of the plugin.
 

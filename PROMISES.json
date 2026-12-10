@@ -2703,6 +2703,20 @@
    "proven": "",
    "moved_why": "",
    "moved_by_person": ""
+  },
+  {
+   "id": "P198",
+   "codon": "G2.45",
+   "issue": 280,
+   "owner": "maintainer",
+   "first_ship_in": "0.6.5",
+   "ship_in": "0.6.5",
+   "seen": "2026-12-10, on a Mac (macOS 13.7.8, Intel) with Anthropic's native install (2.1.330, ~/.local/bin/claude linking to ~/.local/share/claude/versions/2.1.330): a session started by its PATH name `claude` shows in ps as comm \"claude\" and args \"claude\", with no path. The build read (running_build, which on macOS reads `ps -o comm=`) answered ('other', 'claude'). Read in the code at the 0.6.5 head: for such a session behind the newest version, `/pit-stop status` lists it to restart by hand with the words \"it runs claude, not Anthropic's native install\", and the restart helper logs \"skip: it runs claude, not Anthropic's native install; nothing typed\" and never restarts it. Both say something false, and the helper leaves a native session behind. The checkup and the hooks do not call this read. Seen once.",
+   "promise": "A session whose program the read gets with no path is \"could not tell which build\", never \"other\". Where the build decides what is done (the helper's restart, the status line), the program's path is read another way on macOS, or the line says it could not tell which build the session runs and nothing is typed; no line calls a native session \"not Anthropic's native install\".",
+   "test": "",
+   "proven": "",
+   "moved_why": "",
+   "moved_by_person": ""
   }
  ],
  "declined": []
