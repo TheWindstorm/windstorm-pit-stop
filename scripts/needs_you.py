@@ -385,6 +385,7 @@ def collect(sessions, newest, now, panes=None, machine=None, machine_behind_s=No
     except Exception:
         info = {"root": None, "gen": None, "versions": []}
     waiting, stuck, behind_new, unloaded, nohook, by_hand, untrusted, norestart = [], [], [], [], [], [], [], []
+    untold = []      # G2.45 (row P198): its build could not be told; never said to be another install
     reasons, read_at = {}, {}
 
     def count(code):
@@ -398,7 +399,10 @@ def collect(sessions, newest, now, panes=None, machine=None, machine_behind_s=No
             waiting.append((name, st_age))
         kind, what = (pc.running_build(s.get("pid")) if newest and ver and pc.vkey(ver) < pc.vkey(newest)
                       else ("native", None))
-        if kind != "native":       # G2.37 (row P104): the helper types nothing into it; only a person moves it
+        if kind == "untold":
+            untold.append((name, ver, pc.build_said(kind, what)))
+            count("its build could not be told")
+        elif kind != "native":       # G2.37 (row P104): the helper types nothing into it; only a person moves it
             tried, rec = rab.restart_tries(sid, s.get("pid"))
             by_hand.append((name, ver, pc.build_said(kind, what) + (f"; {tries_made(rab, tried, rec)}" if tried != "none" else "")))
             count("its program is not the native install")
@@ -479,7 +483,7 @@ def collect(sessions, newest, now, panes=None, machine=None, machine_behind_s=No
                     nohook.append(name)
     on_newest = sum(1 for s in sessions if newest and s.get("version") and pc.vkey(s["version"]) >= pc.vkey(newest))
     return {"newest": newest, "total": len(sessions), "on_newest": on_newest, "waiting": waiting, "stuck": stuck,
-            "behind_new": behind_new, "by_hand": by_hand, "untrusted": untrusted, "norestart": norestart, "unloaded": unloaded, "nohook": nohook, "off_reasons": off_reasons(cfg), "reload_on": bool(cfg.get("reload_plugins")),
+            "behind_new": behind_new, "by_hand": by_hand, "untold": untold, "untrusted": untrusted, "norestart": norestart, "unloaded": unloaded, "nohook": nohook, "off_reasons": off_reasons(cfg), "reload_on": bool(cfg.get("reload_plugins")),
             "machine": machine if machine_behind_s is not None and machine_behind_s >= STUCK_AFTER else None,
             "reasons": reasons, "read_at": read_at, "machine_said": machine_said(machine), "machine_two": len((machine or {}).get("running") or []) > 1,
             "machine_behind_s": machine_behind_s, "open": open_ or [], "helper_stop": rab.CFG_STOP,
@@ -572,6 +576,9 @@ def render(d, now):
                     "a command only in Anthropic's native build, and these do not run it, or it could not be shown that "
                     "they do):"]
         out += [f"- {n} (on {v}): {why}{read_said(d, n, now)}" for n, v, why in d["by_hand"]]
+    if d.get("untold"):
+        out += ["", "Could not tell which build these run (the helper types nothing into them until it can tell):"]
+        out += [f"- {n} (on {v}): {why}{read_said(d, n, now)}" for n, v, why in d["untold"]]
     if d.get("norestart"):
         out += ["", f"Asked to restart and did not ({_rab().NO_RESTART_STEP}):"]
         out += [f"- {n} (on {v}): {why}{read_said(d, n, now)}" for n, v, why in d["norestart"]]
@@ -622,7 +629,7 @@ def render(d, now):
     if d.get("open"):
         out += ["", "Can be written by another account, by the permission bits (access lists are not read; until it is closed, "
                     "this is said here each time):"] + d["open"]
-    if not (d["waiting"] or d["stuck"] or d.get("machine") or d.get("open") or d.get("helper_stop") or d.get("by_hand")
+    if not (d["waiting"] or d["stuck"] or d.get("machine") or d.get("open") or d.get("helper_stop") or d.get("by_hand") or d.get("untold")
             or d.get("no_python")
             or d.get("trust") or d.get("untrusted") or d.get("norestart") or d.get("machine_two") or d.get("tunes")
             or d.get("lost") or d.get("dialogs") or (d.get("helper") or {}).get("down")
@@ -651,6 +658,8 @@ def headline(d):
     if d.get("by_hand"):
         parts.append(f"{len(d['by_hand'])} to restart by hand " + (f"({pc.WIN_BY_HAND})" if sys.platform == "win32"
                                                                  else "once onto the native install"))
+    if d.get("untold"):
+        parts.append(f"{len(d['untold'])} whose build could not be told")
     if d.get("norestart"):
         parts.append(f"{len(d['norestart'])} did not restart when asked")
     if d.get("dialogs"):

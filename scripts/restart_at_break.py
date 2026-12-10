@@ -1807,6 +1807,9 @@ def handle(s, newest, target, now, counts):
         # session's own process; one that is not native, removed or unread gets no keys at all (no ask, no
         # /compact, no /restart), and the needs-you list names it.
         kind, what = pc.running_build(s.get("pid"))
+        if kind == "untold":   # G2.45 (row P198): not known to be another install, so no advice to restart by hand
+            log(f"{tag} skip: {pc.build_said(kind, what)}; nothing typed")
+            return
         if kind != "native":
             log(f"{tag} skip: {pc.build_said(kind, what)}; nothing typed (restart it by hand once onto the native "
                 f"install)")

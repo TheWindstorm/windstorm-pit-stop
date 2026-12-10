@@ -746,35 +746,61 @@ def pid_version(pid):
 
 
 NATIVE_VERSIONS = "/.local/share/claude/versions/"
+LSOF = "/usr/sbin/lsof"
+LSOF_LIMIT = 5   # seconds: lsof can hang on a stuck network mount; the read is then "could not tell"
+
+
+def mac_program(pid):
+    """G2.45 (row P198): the program file a macOS process runs, read with lsof (txt), never from ps: ps gives what the
+    session was started by ("claude", or the link ~/.local/bin/claude, which names the newest version, not the one
+    running). lsof lists libraries as txt too, so PROGRAM RULE: the txt entry under a Claude versions folder, else the
+    first txt entry. (path, None), or (None, why) when it could not be read."""
+    try:
+        out = subprocess.run([LSOF, "-p", str(pid), "-a", "-d", "txt", "-Fn"], capture_output=True, text=True,
+                             timeout=LSOF_LIMIT).stdout
+    except FileNotFoundError:
+        return None, "lsof is not there"
+    except subprocess.TimeoutExpired:
+        return None, f"lsof did not answer within {LSOF_LIMIT} s"
+    except Exception as e:   # noqa: BLE001
+        return None, f"lsof: {type(e).__name__}"
+    txt = [ln[1:] for ln in (out or "").splitlines() if ln.startswith("n")]
+    if not txt:
+        return None, "lsof showed no program file"
+    return next((x for x in txt if NATIVE_VERSIONS in x.replace(os.sep, "/")), txt[0]), None
 
 
 def running_build(pid):
     """G2.37: what a session's own process runs, read from the process, not from what is installed on disk.
     (kind, what): ("native", "2.1.332") for Anthropic's native install, its program file there; ("gone", path) when
-    the program file it runs was removed since it started; ("other", name) for any other program (an npm build runs
-    as node); ("unread", why) when the process could not be read. Linux reads /proc/<pid>/exe; macOS has no /proc
-    and reads the program's path from ps."""
+    the program file it runs was removed since it started; ("other", name) only when the program file itself is
+    another program (an npm build runs as node); ("unread", why) when the process could not be read; ("untold", why)
+    on macOS when its program file could not be read (G2.45: never "other" from what it was started by). Linux reads
+    /proc/<pid>/exe; macOS (no /proc) reads the program file with lsof."""
     try:
         pid = int(pid)
     except (TypeError, ValueError):
         return "unread", "no process id"
     if sys.platform == "win32":   # neither /proc nor ps knows a Windows process: never "no such process" for a live one
         return "unread", WIN_BUILD_UNREAD
-    try:
-        exe = os.readlink(f"/proc/{pid}/exe")
-    except OSError as e:
-        if os.path.isdir("/proc/self"):
-            return "unread", type(e).__name__
+    exe = None
+    if sys.platform != "darwin":
         try:
-            exe = subprocess.run(["ps", "-o", "comm=", "-p", str(pid)], capture_output=True, text=True,
-                                 timeout=10).stdout.strip()
-        except Exception as e2:   # noqa: BLE001
-            return "unread", type(e2).__name__
-        if not exe:
+            exe = os.readlink(f"/proc/{pid}/exe")
+        except OSError as e:
+            if os.path.isdir("/proc/self"):
+                return "unread", type(e).__name__
+    if exe is None:
+        if pid_state(pid) == "gone":
             return "unread", "no such process"
+        exe, why = mac_program(pid)
+        if exe is None:
+            return "untold", why
     deleted = exe.endswith(" (deleted)")
     path = exe[: -len(" (deleted)")] if deleted else exe
-    if deleted or (os.path.isabs(path) and not os.path.exists(path)):
+    if not os.path.isabs(path):   # G2.45: a name with no path is not a program file
+        return "untold", f"the process showed only {path!r}"
+    if deleted or not os.path.exists(path):
         return "gone", path
     base = os.path.basename(path)
     if NATIVE_VERSIONS in path.replace(os.sep, "/") and re.fullmatch(r"\d+\.\d+\.\d+", base):
@@ -786,7 +812,8 @@ def build_said(kind, what):
     """One plain phrase for a running_build() answer that is not native (log, needs-you, status)."""
     return {"gone": "its program file was removed since it started",
             "other": f"it runs {what}, not Anthropic's native install",
-            "unread": f"its running program could not be read ({what})"}.get(kind, f"it runs {what}")
+            "unread": f"its running program could not be read ({what})",
+            "untold": f"could not tell which build it runs ({what})"}.get(kind, f"it runs {what}")
 
 
 _TRUST = {}    # what was read of the account file: {(path, size, time): {folder: True} or an error's name}
