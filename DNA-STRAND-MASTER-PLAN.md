@@ -216,6 +216,10 @@ An automatic compaction is held by a PreCompact hook until the session reaches a
 
 **G2.42 An unset window is Claude Code's own, and a raise above it is said (open).** In a folder with no `CLAUDE_CODE_AUTO_COMPACT_WINDOW`, the window in force is the user's `modelSettings.<model>.autoCompactWindow` or `autoCompactWindow` when it is a number, else Claude Code's auto for that model and version as seen, else "not known". Optimize and the checkup compare with it: a suggestion above it is said as a raise with its cost. No `modelSettings` key is written. Row P166. Proof: `test_G2_42_an_unset_window_is_claude_codes_own`.
 
+**G2.43 On Windows a live session's program is read (open).** On Windows the session reader asks the process itself for its program (QueryFullProcessImageNameW through ctypes, no new dependency), so a live session's version is read there as on Linux; a process that cannot be opened stays "not read". Row P178. Proof: `test_G2_43_on_windows_a_live_sessions_program_is_read`.
+
+**G2.44 The words give a folder's window back in order (open).** Setup's plan and the README say that in a tuned folder Pit Stop's window wins over /autocompact, and how to take it back there: first a `deny_paths` entry for the folder (with its fleet-mode effect said), then remove the two keys; `--undo` switches tuning off machine-wide and puts back only setup's folders; `--no-auto-tune` leaves tuning as it is. No line says that flag stops tuning. Row P184. Proof: `test_G2_44_the_words_give_a_folders_window_back_in_order`.
+
 ### G3 Shared readers
 One shared module, `scripts/pitstop_common.py`, plus the hook generation file, reads Claude Code's transcripts, session listings, plugin records and Pit Stop's own state the same way for every part of the plugin.
 
@@ -407,6 +411,10 @@ The helper `scripts/restart_at_break.py` types `/compact`, `/restart` or a short
 **G4.78 The jobs note asks for only what is missing (open).** After a restart the note never says a listed job is down, still running or survived: it says the jobs may have stopped and asks the session to compare its list with its own scheduled and background tasks and start only what is missing, in every form, within the note limit. Row P173. Proof: `test_G4_78_the_jobs_note_asks_for_only_what_is_missing`.
 **G4.79 A session that stopped its jobs goes first (open).** `walk_order()` puts sessions that stopped their jobs first, in the order they stopped. No ask is left or typed while a hold (`~/.claude/pit-stop/restart/hold`, unreadable counts) is there, or while more stand ahead than `run_room()` allows (`run_every_min`, else the timer; neither: one run). The needs-you list names the hold with its age and each waiting session. Row P174. Proof: `test_G4_79_a_session_that_stopped_its_jobs_goes_first`, three more `test_G4_79_*`.
 
+**G4.80 A dialog where Enter applies a setting gets no key (open).** After a restart, a Claude Code screen whose Enter applies a change to the person's settings (the "Autocompact now defaults to 400k" dialog: Apply / Keep) is read as that dialog: the helper types nothing, and its log and the needs-you list name it with the one step: open the session and answer it yourself. Row P176. Proof: `test_G4_80_a_dialog_where_enter_applies_a_setting_gets_no_key`.
+
+**G4.81 A pane not in ASCII reads the same from launchd (open).** On a Mac, the helper started by launchd (no locale of the person's) reads a pane whose text is not ASCII as it does from a terminal. Row P189. Proof: `test_G4_81_a_pane_not_in_ascii_reads_the_same_from_launchd`.
+
 ### G5 Hook reload
 
 With `reload_plugins: true` in `restart.json`, the helper types `/reload-plugins` (no turn starts) into a session whose Pit Stop hooks are missing or of the wrong hook generation, at a break, and confirms it from the screen.
@@ -539,6 +547,10 @@ Pit Stop switches on Claude Code's own updates for the marketplace it came from,
 
 **G7.15 Plugin updates say when the timer cannot follow them (open).** `update_plugins()` logs one warning when `PIT_STOP_LAUNCHER` is not set in the run's environment, because the next run then starts this version's folder again; started by the launcher it logs none. Proof: `test_G7_15_updates_warn_without_the_launcher`.
 
+**G7.16 The cache check says what git said (open).** `cache_problems()` in `scripts/restart_at_break.py` reads what `git ls-tree` printed and gives one of three answers: the commit is not in the marketplace clone (git said so), the check could not be done (with git's first line), or the files compared. A non-zero exit alone names no cause. Row P177. Proof: `test_G7_16_the_cache_check_says_what_git_said`.
+
+**G7.17 Pit Stop says whether it is the newest released (open).** Status and the checkup say for Pit Stop itself: the newest released (X, read from the catalog at TIME), newer released (Y, you have X), the catalog not read (not known), installed without a catalog (no release check), or the older-catalog line; never "newest" on a failed read. Row P188. Proof: `test_G7_17_pit_stop_says_whether_it_is_the_newest_released`.
+
 ### G8 Needs-you list
 
 Pit Stop keeps a short list, `~/.claude/pit-stop/needs-you.md`, of what only a person can fix (sessions waiting on a prompt, sessions it cannot update and why, sessions without its hooks, this machine's Claude Code held behind), and tells the person when a new name appears.
@@ -616,6 +628,8 @@ Pit Stop keeps a short list, `~/.claude/pit-stop/needs-you.md`, of what only a p
 **G9.15 The older-install line runs as printed, whatever the folder is named (open).** The `cd <folder> && <command>` line `/pit-stop checkup` prints on Linux and macOS for an older install that wins gives the folder's path as one shell word (shlex.quote); seen 2026-12-06: unquoted since 0.6.2, a folder named with & ran part of its name when the line was pasted. On Windows the folder is said in words. Row P164 (RUNS, due 0.6.4). Proof: `test_G9_15_the_older_install_line_runs_as_printed_whatever_the_folder_is_named`.
 
 **G9.16 The report carries what a person can paste (open).** `scripts/report.py` prints, with the home shown as `~` and no key or private name: the system and shell, the claude program's real path and install method, each session's running version against the newest installed, whether Pit Stop is enabled, its helpers alive and those whose parent is gone, free memory and disk, and Pit Stop's last errors: what an issue needs, with no ssh. Proof: `test_G9_16_the_report_carries_what_a_person_can_paste`.
+
+**G9.17 The checkup says each session since the boot (open).** For each session seen since the machine's last boot, the checkup says one of: back, Pit Stop loaded, or waiting at the folder-trust question. Row P187. Proof: `test_G9_17_the_checkup_says_each_session_since_the_boot`.
 
 ### G10 Reading check
 
@@ -797,6 +811,8 @@ The `/pit-stop` skill's frontmatter avoids what strict YAML parsers reject (G12.
 
 **G12.73 The README's launcher step names this version's setup (open).** The README's step that brings the fleet launcher up to date after an update gives the path of the setup of the version in `.claude-plugin/plugin.json`, and its words name no version to update to. Row P175. Proof: `test_G12_73_the_readme_names_the_launcher_path_of_this_version`.
 
+**G12.74 INSTALL-FOR-AGENTS names the catalog's switch (open).** INSTALL-FOR-AGENTS.md says, in G12.43's words, that setup's update switch belongs to the marketplace entry and covers every plugin installed from that marketplace; no line there calls it Pit Stop's own updates alone. Row P183. Proof: `test_G12_74_install_for_agents_names_the_catalogs_switch`.
+
 ### G13 Self-update for everyone (open)
 
 Every install, not only fleet mode, moves to a new Pit Stop release by itself and tells the person once.
@@ -808,6 +824,10 @@ Every install, not only fleet mode, moves to a new Pit Stop release by itself an
 **G13.3 Auto-update switched off is named (open).** When `DISABLE_UPDATES`, `DISABLE_AUTOUPDATER` or `CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC` is set and `FORCE_AUTOUPDATE_PLUGINS` is not `1`, `/pit-stop checkup` shows the line `Plugin auto-update is off on this computer (<variable>), so Pit Stop updates only when you update it.` Proof: `test_G13_3_checkup_names_switched_off_plugin_updates`.
 
 **G13.4 Proven on a fresh install (open).** On a test machine, an install of the previous release with auto-update on for `thewindstorm` reaches the newest release within one interactive session plus ten minutes, and the person sees Claude Code's `Plugin updated` line. Seen 2026-11-22 on Claude Code 2.1.280: a headless `claude -p` session did not refresh the catalog, so only an interactive one counts. Needs: G16.1. Proof: `test_G13_4_conformance_kit_sees_the_plugin_update`.
+
+**G13.5 Undo says a gone catalog entry is gone (open).** Where the marketplace entry whose `autoUpdate` setup set is no longer in `~/.claude/settings.json`, undo's step 4 says the entry is gone and nothing was put back; never "left as you set it" or "nothing setup changed". Row P179. Proof: `test_G13_5_undo_says_a_gone_catalog_entry_is_gone`.
+
+**G13.6 The checkup names a catalog entry that is gone (open).** Where setup's record says it set a marketplace entry's `autoUpdate` and the entry is gone, the checkup says so, that removing and adding the marketplace drops it, and names /pit-stop setup to set it again; it changes nothing. Row P186. Proof: `test_G13_6_the_checkup_names_a_catalog_entry_that_is_gone`.
 
 ### G14 Agent install file (open)
 
@@ -822,6 +842,10 @@ An agent in any harness, told "add Windstorm Pit Stop", can do it from one file.
 **G14.4 An agent of another kind is told so first.** `INSTALL-FOR-AGENTS.md`'s step 0 and the README's Install section stop an agent reached through a gateway or a chat app before its first command, with one exact sentence. They stop the install only, never taking Pit Stop off. Proof: `test_G14_4_an_agent_of_another_kind_is_told_so_first`.
 
 **G14.5 The README's opening says who Pit Stop is for (open).** Within the README's first 20 lines, one sentence tells any reader, a session installing for someone else included, that Pit Stop is built for a person's own Claude Code, has not been tried inside a chat-gateway agent, and should not be installed into one. Row P154. Proof: `test_G14_5_the_readme_opening_says_who_pit_stop_is_for`.
+
+**G14.6 The README says git is needed (open).** The README says: "You also need git: Claude Code's plugin install clones with it. A stock Ubuntu desktop has none: sudo apt install git, typed in a terminal of your own." Row P180. Proof: `test_G14_6_the_readme_says_git_is_needed`.
+
+**G14.7 The README says what brings sessions back after a reboot (open).** The README says Pit Stop works inside sessions and has no part that runs at boot, and names Windstorm Tardigrade, with its repository link, for bringing sessions back after a reboot. Row P181. Proof: `test_G14_7_the_readme_says_what_brings_sessions_back_after_a_reboot`.
 
 ### G15 Restart where /restart is missing (open)
 
@@ -859,7 +883,9 @@ A person knows, before installing, whether Pit Stop works where they are. The Wi
 
 **G17.4 Adapter study (open).** Each `cannot` row names which of H11, H12 and H13 is missing there, so an adapter can be judged. Pit Stop promises no adapter. Proof: `test_G17_4_cannot_rows_name_the_missing_capability`.
 
-**G17.5 Other terminal multiplexers (open).** The file has a row for terminal multiplexers other than tmux (for example Herdr, zellij, screen), whose verdict says `hooks only` (the hooks run, fleet mode does not) or `fleet mode too`. Proof: `test_G17_5_other_multiplexers_have_a_row`.
+**G17.5 Other terminal multiplexers (open).** The file has a row for terminal multiplexers other than tmux (for example Herdr, zellij, screen), whose verdict says `hooks only` (the hooks run, fleet mode does not) or `fleet mode too`. The README's "Sessions in Herdr" says in one sentence that fleet mode in Herdr needs tmux (row P182). Proof: `test_G17_5_other_multiplexers_have_a_row`.
+
+**G17.6 Herdr with no tmux (open).** With Herdr and no tmux, the helper says it reaches Herdr panes only through tmux, and does nothing there. Row P192, filed: waits for a real report. Proof: `test_G17_6_herdr_with_no_tmux_is_said`.
 
 ### G18 Topic-switch refresh offer (open)
 
@@ -906,6 +932,12 @@ A codon or a PROMISES row counts as proven only by a test the runner collected a
 **G19.16 The gate stops at its own limit (open).** On every system where the suite's gate runs, its own time limit stops the run and every child the run started there (on Windows a Job Object), and the gate names the test that was running. Row P160. Proof: `test_G19_16_the_gate_stops_at_its_own_limit`.
 
 **G19.17 The Windows job is green only when every named test passed (open).** A step outside the test process fails the Windows job when any test it names skipped or did not run; each of the three hook commands is run with a stand-in python3 and a working python and must reach its script. Row P163. Proof: `test_G19_17_the_windows_job_is_green_only_when_every_named_test_passed`.
+
+**G19.18 CI runs the suite on Python 3.14 (open).** `.github/workflows/tests.yml` has a leg on ubuntu-24.04 with Python 3.14 that runs the whole suite. Row P185. Proof: `test_G19_18_ci_runs_the_suite_on_python_3_14`.
+
+**G19.19 The Windows job runs setup, undo and uninstall (open).** The Windows CI job runs setup --apply, then --undo, then a planted uninstall, and finds every file setup wrote put back or removed and nothing left that it made. Row P190. Proof: `test_G19_19_the_windows_job_runs_setup_undo_and_uninstall`.
+
+**G19.20 Python 3.14 (open).** Pit Stop runs on Python 3.14 as on the versions CI runs: the hooks, setup, the checkup and the tune. Row P191, filed: waits for a real report. Proof: `test_G19_20_python_3_14_runs_the_suite`.
 
 ## Part 5. Milestones
 
