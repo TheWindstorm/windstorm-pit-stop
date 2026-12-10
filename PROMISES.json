@@ -2659,6 +2659,36 @@
    "proven": "",
    "moved_why": "",
    "moved_by_person": ""
+  },
+  {
+   "id": "P195",
+   "codon": "G12.75",
+   "issue": 277,
+   "owner": "maintainer",
+   "first_ship_in": "0.6.5",
+   "ship_in": "0.6.5",
+   "seen": "2026-12-10, in a test on macOS CI (0.6.5's rows head): with the group read stood in by the test as not readable, setup said \"~/.config (775) can be written by another account (the members of group 0 could not be read)\". Read in `exposure()` in `scripts/setup.py`: a group whose members cannot be read is counted as holding writers, and the line says so as a claim.",
+   "promise": "The open-folder check gives one of three answers for each folder: it can be written by another account, it cannot, or whether it can could not be told because a group's members could not be read (with that group). A group that could not be read is never said as writers.",
+   "test": "",
+   "proven": "",
+   "moved_why": "",
+   "moved_by_person": "",
+   "filed": "By the maintainer's word, 2026-12-10: waits for a real report. An unread group's members are counted as writers and said as a claim; seen only in a test's stand-in."
+  },
+  {
+   "id": "P196",
+   "codon": "G12.76",
+   "issue": 278,
+   "owner": "maintainer",
+   "first_ship_in": "0.6.5",
+   "ship_in": "0.6.5",
+   "seen": "2026-12-10, read in 0.6.5's rows code (`schedule_read()` and the step 6 and 7 lines in `scripts/setup.py`): setup looks for systemd unit files under ~/.config/systemd/user on every system. On a Mac a match there means setup writes no launch agent and tells the person to run `launchctl print gui/<uid>/<name>.timer`, a command that cannot find a systemd timer.",
+   "promise": "On a Mac, setup reads only launchd and crontab for what runs the helper; a systemd unit file found in the home is named as one macOS does not run, and never stops setup from writing its launch agent.",
+   "test": "",
+   "proven": "",
+   "moved_why": "",
+   "moved_by_person": "",
+   "filed": "By the maintainer's word, 2026-12-10: waits for a real report. Needs a systemd unit file inside a Mac home; read in code only."
   }
  ],
  "declined": []

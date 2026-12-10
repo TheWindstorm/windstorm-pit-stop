@@ -815,6 +815,10 @@ The `/pit-stop` skill's frontmatter avoids what strict YAML parsers reject (G12.
 
 **G12.74 INSTALL-FOR-AGENTS names the catalog's switch (open).** INSTALL-FOR-AGENTS.md says, in G12.43's words, that setup's update switch belongs to the marketplace entry and covers every plugin installed from that marketplace; no line there calls it Pit Stop's own updates alone. Row P183. Proof: `test_G12_74_install_for_agents_names_the_catalogs_switch`.
 
+**G12.75 A group that could not be read is not said as writers (open).** `exposure()` in `scripts/setup.py` gives three answers for each folder: another account can write it, none can, or not known because a group's members could not be read (that group named). Row P195. Proof: `test_G12_75_an_unread_group_is_not_said_as_writers`.
+
+**G12.76 A systemd file in a Mac home does not stop setup (open).** On a Mac, setup reads launchd and crontab for what runs the helper; a systemd unit file found under ~/.config/systemd/user is named as one macOS does not run, and setup still writes its launch agent. Row P196. Proof: `test_G12_76_a_systemd_file_in_a_mac_home_does_not_stop_setup`.
+
 ### G13 Self-update for everyone (open)
 
 Every install, not only fleet mode, moves to a new Pit Stop release by itself and tells the person once.
