@@ -11750,3 +11750,47 @@ def test_G4_80_a_dialog_where_enter_applies_a_setting_gets_no_key(tmp_path, monk
         assert len(typed) == 1 and "pit-stop restart" in typed[0], typed
         assert "Autocompact now defaults" not in needs_you.render(needs_you.collect([], "2.1.322", time.time()),
                                                                   time.time())
+
+
+def test_G2_39_a_window_set_at_the_start_is_said(tmp_path, monkeypatch):
+    """G2.39 (P120): a window passed at the session's start (CLAUDE_CODE_AUTO_COMPACT_WINDOW in the checkup's
+    own environment) that is not the one Pit Stop gives: both numbers said, the start named, nothing written.
+    Unset or equal: silent."""
+    import checkup
+    import pitstop_common as pc
+    folder = tmp_path / "proj"
+    folder.mkdir()
+    prof = pc.folder_profile_path(str(folder))
+    os.makedirs(os.path.dirname(prof), exist_ok=True)
+    with open(prof, "w") as f:
+        json.dump({"window": 200000}, f)
+    monkeypatch.chdir(folder)
+    monkeypatch.setattr(pc, "live_sessions", lambda use_cli=True: ([], "registry"))
+    monkeypatch.setattr(pc, "newest_local_version", lambda: "2.1.341")
+    monkeypatch.delenv("CLAUDE_CODE_SESSION_ID", raising=False)
+
+    def said(value):
+        if value is None:
+            monkeypatch.delenv(pc.WINDOW_ENV, raising=False)
+        else:
+            monkeypatch.setenv(pc.WINDOW_ENV, value)
+        before = {p: open(p, "rb").read() for p in glob.glob(str(tmp_path / "**"), recursive=True) if os.path.isfile(p)}
+        before_cfg = sorted(os.listdir(os.path.dirname(prof)))
+        text = checkup.render_text(checkup.collect(days=14), [])
+        after = {p: open(p, "rb").read() for p in glob.glob(str(tmp_path / "**"), recursive=True) if os.path.isfile(p)}
+        assert after == before and sorted(os.listdir(os.path.dirname(prof))) == before_cfg   # writes nothing
+        return [x for x in text.split("\n") if "session's start" in x]
+
+    lines = said("400000")
+    assert len(lines) == 1, lines
+    assert "400K" in lines[0] and "200K" in lines[0] and pc.WINDOW_ENV in lines[0], lines
+    assert said("200000") == [] and said(None) == [] and said("lots") == []
+    # a lane's own profile is what Pit Stop gives that session: read by the session's id
+    lane = os.path.join(pc.LANES, pc.safe_id("s-39") + ".json")
+    os.makedirs(pc.LANES, exist_ok=True)
+    with open(lane, "w") as f:
+        json.dump({"window": 400000}, f)
+    monkeypatch.setenv("CLAUDE_CODE_SESSION_ID", "s-39")
+    assert said("400000") == []
+    lines = said("700000")
+    assert len(lines) == 1 and "700K" in lines[0] and "400K" in lines[0], lines

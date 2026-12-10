@@ -189,6 +189,32 @@ def older_install_lines(o, share=False):
                              o["command"].replace(shlex.quote(o["folder"]), where).replace(o["folder"], where))]
 
 
+def start_window(folder, environ=None):
+    """G2.39: the window this session's start set (CLAUDE_CODE_AUTO_COMPACT_WINDOW in the checkup's own
+    environment: a value passed with --settings, or a host program's launch environment, puts it there) when
+    it is not the one Pit Stop gives this session (its lane profile, then the folder's). Unset, not a number,
+    or equal: None. Reads only; writes nothing."""
+    env = os.environ if environ is None else environ
+    v = str(env.get(pc.WINDOW_ENV) or "").strip()
+    if not v.isdigit() or int(v) <= 0:
+        return None
+    given = pc.points(folder, env.get("CLAUDE_CODE_SESSION_ID") or None).get("window")
+    if given == int(v):
+        return None
+    return {"folder": folder, "start": int(v), "given": given}
+
+
+def start_window_lines(w, share=False):
+    if not w:
+        return []
+    where = label(w["folder"]) if share else w["folder"]
+    mine = (f"Pit Stop's window for {where} is {pc.fmt_k(w['given'])}, for sessions started without that value"
+            if w.get("given") else f"Pit Stop sets no window for {where}")
+    return [f"This session runs with a {pc.fmt_k(w['start'])} window: the session's start set it "
+            f"({pc.WINDOW_ENV}={w['start']}, passed with --settings or by the program that started it). "
+            f"{mine}. Nothing was changed."]
+
+
 def registry_lines(claude_dir=None):
     """G12.8: while Claude Code's plugin registry cannot be read, the fleet helper changes no session; say so."""
     import launcher
@@ -231,6 +257,7 @@ def collect(days=14, now=None, sessions=None):
                        "saving_tokens_day": sum(s.get("saving_tokens_day") or 0 for s in stats)},
             "pitstop": {"auto_tune": cfg.get("auto_tune") is True, "fleet": pc.fleet_active()},
             "machine": machine_info(now), "older_install": older_install(os.getcwd()),
+            "start_window": start_window(os.getcwd()),
             "registry": registry_lines(), "login_items": login_items_now()}
 
 
@@ -300,6 +327,8 @@ def render_text(d, cmp_lines):
         out += [""] + d["machine"]["lines"]
     if d.get("older_install"):
         out += [""] + older_install_lines(d["older_install"])
+    if d.get("start_window"):
+        out += [""] + start_window_lines(d["start_window"])
     if d.get("registry"):
         out += [""] + d["registry"]
     waiting = sorted((r for r in d["sessions"] if r["waiting_s"] is not None), key=lambda r: -r["waiting_s"])
@@ -408,7 +437,7 @@ def render_html(d, cmp_lines, share=False):
               f"An estimate from your own history, not a measurement.</p>" if t["saving_usd_month"] > 0 else "")
     m = d.get("machine") or {}
     lines = (m.get("lines") if not share else m.get("share_lines")) or []
-    lines = lines + older_install_lines(d.get("older_install"), share) + (d.get("registry") or [])
+    lines = lines + older_install_lines(d.get("older_install"), share) + start_window_lines(d.get("start_window"), share) + (d.get("registry") or [])
     mach = ("<div class='card'><h2>Claude Code on this machine</h2><ul>" + "".join(f"<li>{e(x)}</li>" for x in lines)
             + "</ul></div>") if lines else ""
     sent = ("Pit Stop asked Anthropic's download server for the newest version number; like any web request, "
