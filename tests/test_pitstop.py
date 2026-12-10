@@ -2452,7 +2452,20 @@ def test_G4_6_a_mismatch_never_keeps_clearing_text_that_is_not_its_own(tmp_path,
     assert not any(a[-1] == "Enter" for a in sent)
 
 
-def test_G4_21_live_restart_with_a_long_list_names_the_file_and_a_mismatch_stops_carrying_the_list(tmp_path, monkeypatch):
+def test_G4_21_live_restart_with_a_long_list_names_the_file_and_a_mismatch_stops_carrying_the_list(monkeypatch):
+    """The note that names the file fits only under a short home path (a longer one gets the short form, as
+    rearm_note says): pytest's own temp folder on a Mac runner is over 150 characters, so this runs in /tmp."""
+    import pathlib
+    import shutil
+    import tempfile
+    base = tempfile.mkdtemp(prefix="pitstop-g4-", dir="/tmp")
+    try:
+        _g4_21(pathlib.Path(base), monkeypatch)
+    finally:
+        shutil.rmtree(base)
+
+
+def _g4_21(tmp_path, monkeypatch):
     import re
     import time
     import pitstop_common as pc
@@ -2460,6 +2473,7 @@ def test_G4_21_live_restart_with_a_long_list_names_the_file_and_a_mismatch_stops
     now, counts = time.time(), {"restart": 0, "compact": 0}
     key = rab.lane_key("Lane One", "abcd1234-0000")
     okf, mmf = os.path.join(rab.BASE, "ok", key), os.path.join(rab.BASE, "state", key + ".mismatch")
+    assert len(okf) < 100, okf                                          # the premise: a short home path
     os.makedirs(pc.ASKS)
 
     def asked():
