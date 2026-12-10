@@ -415,6 +415,8 @@ The helper `scripts/restart_at_break.py` types `/compact`, `/restart` or a short
 
 **G4.81 A pane not in ASCII reads the same from launchd (open).** On a Mac, the helper started by launchd (no locale of the person's) reads a pane whose text is not ASCII as it does from a terminal. Row P189. Proof: `test_G4_81_a_pane_not_in_ascii_reads_the_same_from_launchd`.
 
+**G4.82 No restart while the account is at a usage limit (open).** Before restarting, the helper reads the newest usage-limit stop in this machine's transcripts in three answers: at a limit (5-hour, weekly or a model's week, reset ahead) or could not tell: no restart, said which; not at a limit: it goes on. A screen waiting out a limit or at its dialog gets no key; a lost own continue is said after the restart. Row P194. Proof: `test_G4_82_no_restart_while_the_account_is_at_a_usage_limit`.
+
 ### G5 Hook reload
 
 With `reload_plugins: true` in `restart.json`, the helper types `/reload-plugins` (no turn starts) into a session whose Pit Stop hooks are missing or of the wrong hook generation, at a break, and confirms it from the screen.
