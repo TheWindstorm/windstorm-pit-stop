@@ -4230,6 +4230,25 @@ def test_G4_73_a_held_folder_is_held_in_any_case_where_the_disk_is_case_blind(tm
     monkeypatch.setattr(pc, "case_blind", lambda p: None)            # the disk could not be asked: as written only
     assert pc.held_path(X, [R]) and not pc.held_path(X, [swap(R)])
 
+
+def test_G4_73_the_disk_is_asked_only_below_its_mount_point(tmp_path, monkeypatch):
+    """The walk up for a name with a letter case stops at a mount point: a mount point's own name and every name above
+    it live on another disk, whose answer is not this one's. With no such name below it, the answer is None, so the
+    entry is held only as written. A name below the mount point is still asked."""
+    import pitstop_common as pc
+    mnt = tmp_path / "Mnt"
+    deep = mnt / "1" / "2"
+    deep.mkdir(parents=True)
+    blind = os.path.exists(str(mnt).swapcase())                       # what the disk above would answer
+    same = lambda p: os.path.abspath(p).casefold() == str(mnt).casefold()   # a case-blind disk names it in any case
+    monkeypatch.setattr(pc.os.path, "ismount", same)
+    assert pc.case_blind(str(deep)) is None and pc.case_blind(str(deep / "gone")) is None
+    assert pc.case_blind(str(mnt)) is None
+    cased = mnt / "Held"
+    cased.mkdir()
+    assert pc.case_blind(str(cased / "x")) is blind                    # a cased name below the mount point is asked
+    assert pc.held_path(str(deep / "x"), [str(deep)]) and not pc.held_path(str(deep / "x"), [str(deep).swapcase()])
+
 def test_G2_29_a_folder_can_be_left_out_of_daily_tuning(tmp_path, monkeypatch):
     """Daily tuning and setup's first fit leave out every folder under a held path (deny_paths), also through a link,
     and autotune.log names it with the reason; a restart.json that is there and cannot be read leaves every folder

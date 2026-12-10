@@ -561,8 +561,8 @@ def tune_wanted(folder, cfg=None):
 def case_blind(path):
     """G4.73 (row P128): whether the disk that holds PATH names a folder the same in another letter case, asked of the
     disk itself in the nearest folder of PATH that exists (its own name, or the nearest above it with a letter that
-    has a case, swapped and compared by identity), never from the system's name. True, False, or None when the disk
-    could not be asked there."""
+    has a case, swapped and compared by identity), never from the system's name. The walk stops at a mount point: its
+    own name and those above it are another disk's. True, False, or None when the disk could not be asked there."""
     d = os.path.abspath(os.path.expanduser(path))
     while not os.path.isdir(d):
         up = os.path.dirname(d)
@@ -570,6 +570,8 @@ def case_blind(path):
             return None
         d = up
     while True:
+        if os.path.ismount(d):
+            return None
         base = os.path.basename(d)
         if base.swapcase() != base:
             other = os.path.join(os.path.dirname(d), base.swapcase())
