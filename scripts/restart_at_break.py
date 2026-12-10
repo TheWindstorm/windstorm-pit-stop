@@ -742,12 +742,26 @@ LIMIT_HOLD = None          # what usage_limit said this run when it was not "not
 NO_LIMIT_READ = "could not tell whether the account is at a usage limit"
 
 
+def stop_reset(d):
+    """(reset, kind) of a usage-limit stop line: apiErrorParams.rate_limit_info, else quotaLimits (Claude Code 2.1.280
+    writes its reset only there, seen 2026-12-10), else (None, the kind if either names one)."""
+    a = (d.get("apiErrorParams") or {}).get("rate_limit_info") or {}
+    q = d.get("quotaLimits") or {}
+    for info in (a, q):
+        if isinstance(info, dict) and isinstance(info.get("resetsAt"), (int, float)):
+            return info["resetsAt"], info.get("rateLimitType")
+    return None, (a.get("rateLimitType") if isinstance(a, dict) else None) or (q.get("rateLimitType") if isinstance(q, dict) else None)
+
+
 def usage_limit(now):
     """G4.82: the newest usage-limit stop in this machine's newest transcripts, in three answers: ("at a limit", said),
     its reset still ahead; ("not at a limit", said); ("could not tell", said). A stop is the entry Claude Code
-    2.1.337, 2.1.340 and 2.1.341 were seen to write (2026-12-10): error "rate_limit" with
-    apiErrorParams.rate_limit_info.resetsAt (epoch seconds) and rateLimitType. Reads at most LIMIT_TRANSCRIPTS
-    files, the newest written, and of each its last LIMIT_TAIL bytes."""
+    2.1.337, 2.1.340 and 2.1.341 were seen to write (2026-12-10): error "rate_limit" with its reset (epoch seconds) in
+    apiErrorParams.rate_limit_info, or in quotaLimits (2.1.280). A stop is cleared by any ordinary assistant reply later
+    by its timestamp in any transcript read here (the same Claude config folder: one login at a time; a session stuck
+    at its limit never writes again). Ordered by timestamps, never by file order; a line with no readable time is
+    skipped and counted in the reason. Reads at most LIMIT_TRANSCRIPTS files, the newest written, and of each its last
+    LIMIT_TAIL bytes."""
     root = pc.PROJECTS
     try:
         dirs = [os.path.join(root, d) for d in os.listdir(root)]
@@ -762,7 +776,7 @@ def usage_limit(now):
             return os.path.getmtime(p)
         except OSError:
             return 0
-    stops = []
+    stops, replied, untimed = [], None, 0
     for p in sorted(files, key=written, reverse=True)[:LIMIT_TRANSCRIPTS]:
         try:
             with open(p, "rb") as f:
@@ -771,31 +785,46 @@ def usage_limit(now):
                 tail = f.read()
         except OSError as e:
             return "could not tell", f"{NO_LIMIT_READ} (a transcript could not be read: {type(e).__name__})"
-        for line in tail.splitlines():
-            if b'"rate_limit"' not in line:
+        newest_reply = None      # this file's newest ordinary reply: read from its end, one is enough
+        for line in reversed(tail.splitlines()):
+            stop = b'"rate_limit"' in line
+            if not stop and (newest_reply is not None or b'"assistant"' not in line):
                 continue
             try:
                 d = json.loads(line)
             except ValueError:
                 continue
-            if not isinstance(d, dict) or d.get("error") != "rate_limit":
+            if not isinstance(d, dict) or d.get("type") != "assistant":
                 continue
-            info = (d.get("apiErrorParams") or {}).get("rate_limit_info") or {}
-            reset = info.get("resetsAt")
-            stops.append((utc_ts(d.get("timestamp") or "") or 0, reset if isinstance(reset, (int, float)) else None,
-                          info.get("rateLimitType")))
+            at = utc_ts(d.get("timestamp") or "")
+            if d.get("error") == "rate_limit":
+                if at is None:
+                    untimed += 1
+                    continue
+                reset, kind = stop_reset(d)
+                stops.append((at, reset, kind))
+            elif not (d.get("error") or d.get("isApiErrorMessage")) and newest_reply is None:
+                if at is None:
+                    untimed += 1
+                    continue
+                newest_reply = at
+        if newest_reply is not None and (replied is None or newest_reply > replied):
+            replied = newest_reply
+    skipped = f"; {untimed} line{'s' if untimed != 1 else ''} with no readable time skipped" if untimed else ""
     if not stops:
-        return "not at a limit", "no usage-limit stop in the newest transcripts"
+        return "not at a limit", "no usage-limit stop in the newest transcripts" + skipped
     stops.sort(key=lambda x: x[0], reverse=True)
+    if replied is not None and replied > stops[0][0]:
+        return "not at a limit", "the account answered after its newest usage-limit stop" + skipped
     if stops[0][1] is None:
-        return "could not tell", f"{NO_LIMIT_READ} (its newest stop gives no reset Pit Stop can read)"
-    ahead = [x for x in stops if x[1] is not None and x[1] > now]
+        return "could not tell", f"{NO_LIMIT_READ} (its newest stop gives no reset Pit Stop can read){skipped}"
+    ahead = [x for x in stops if x[1] is not None and x[1] > now and (replied is None or x[0] >= replied)]
     if not ahead:
-        return "not at a limit", "the newest usage-limit stop has reset"
+        return "not at a limit", "the newest usage-limit stop has reset" + skipped
     at, reset, kind = ahead[0]
     name = LIMIT_NAMES.get(kind) or f"usage limit ({kind or 'kind not given'})"
     return "at a limit", (f"the account is at its {name}, which resets {time.strftime('%Y-%m-%dT%H:%MZ', time.gmtime(reset))}"
-                          f" (Claude Code's own record of a stop, {int(max(0, now - at) // 60)} min ago)")
+                          f" (Claude Code's own record of a stop, {int(max(0, now - at) // 60)} min ago){skipped}")
 
 
 def zone_name():
@@ -904,7 +933,7 @@ def lost_continue(path, now):
             continue
         if not isinstance(d, dict) or d.get("type") not in ("user", "assistant"):
             continue
-        reset = ((d.get("apiErrorParams") or {}).get("rate_limit_info") or {}).get("resetsAt")
+        reset = stop_reset(d)[0]
         if d.get("error") != "rate_limit" or not isinstance(reset, (int, float)) or reset <= now:
             return "none", None
         return "lost", local_said(reset)

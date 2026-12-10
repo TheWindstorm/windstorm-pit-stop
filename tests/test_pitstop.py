@@ -11639,6 +11639,72 @@ def test_G4_82_no_restart_while_the_account_is_at_a_usage_limit(tmp_path, monkey
     assert typed == ["/restart"], typed
 
 
+
+def _reply(path, at, error=False):
+    """One assistant line after a stop: an ordinary reply, or (error=True) another API error line."""
+    row = {"type": "assistant", "timestamp": time.strftime("%Y-%m-%dT%H:%M:%S.000Z", time.gmtime(at)),
+           "message": {"role": "assistant", "content": [{"type": "text", "text": "ok"}]}, "version": "2.1.341"}
+    if error:
+        row.update({"isApiErrorMessage": True, "error": "server_error"})
+    with open(path, "a", encoding="utf-8") as f:
+        f.write(json.dumps(row) + "\n")
+
+
+def test_G4_82_a_later_reply_ends_a_stop_and_an_older_build_s_reset_is_read(tmp_path, monkeypatch):
+    """P194, seen 2026-12-10 on a Linux machine's real transcripts (the cure, read only): two weekly-limit stops from the
+    day before, reset three days ahead, each followed by ordinary replies from four minutes later; the read said "at a
+    limit" for three days (FALSE, and no restart at all). The maintainer's ruling: (a) a stop is cleared by any
+    ordinary assistant reply later by its timestamp, in ANY transcript read under the same Claude config folder (one
+    login at a time; a session stuck at its limit never writes again). Order by timestamps, never by file order; a
+    line with no readable time is skipped and counted in the reason. (b) Claude Code 2.1.280 writes the reset only
+    under quotaLimits: read there when apiErrorParams has none, else "could not tell"."""
+    rab = _rab(tmp_path, monkeypatch)
+    import pitstop_common as pc
+    now = time.time()
+    proj = os.path.join(pc.PROJECTS, "-work")
+    A, B, C = (os.path.join(proj, f"{x}.jsonl") for x in "ABC")
+    ahead = int(now + 3 * 86400)
+    _limit_stop(A, now - 3600, ahead)
+    assert rab.usage_limit(now)[0] == "at a limit"                            # stop only, reset ahead
+    _reply(B, now - 4000)                                                     # a reply in B BEFORE the stop in A
+    _reply(A, now - 3000, error=True)                                         # an error line is no answer
+    assert rab.usage_limit(now)[0] == "at a limit"
+    os.utime(B, (now, now))                                                   # B written last: file order is not time order
+    assert rab.usage_limit(now)[0] == "at a limit"
+    _reply(B, now - 2800)                                                     # stop in A, a later reply in B
+    answer, said = rab.usage_limit(now)
+    assert answer == "not at a limit", said
+    os.remove(B)
+    _reply(A, now - 2800)                                                     # stop, then a reply in the same transcript
+    assert rab.usage_limit(now)[0] == "not at a limit"
+    os.remove(A)
+    _limit_stop(A, now - 600, int(now - 60))                                  # a stop whose reset has passed
+    assert rab.usage_limit(now)[0] == "not at a limit"
+    # (b) the stop as 2.1.280 writes it: no apiErrorParams, the reset under quotaLimits
+    row = {"type": "assistant", "timestamp": time.strftime("%Y-%m-%dT%H:%M:%S.000Z", time.gmtime(now - 300)),
+           "isApiErrorMessage": True, "apiErrorStatus": 429, "error": "rate_limit",
+           "quotaLimits": {"status": "rejected", "resetsAt": int(now + 7200), "rateLimitType": "seven_day"},
+           "message": {"model": "<synthetic>", "role": "assistant",
+                       "content": [{"type": "text", "text": "You've hit your weekly limit · resets 5am (America/New_York)"}]},
+           "version": "2.1.280"}
+    with open(C, "w", encoding="utf-8") as f:
+        f.write(json.dumps(row) + "\n")
+    answer, said = rab.usage_limit(now)
+    reset = time.strftime("%Y-%m-%dT%H:%MZ", time.gmtime(int(now + 7200)))
+    assert answer == "at a limit" and "weekly limit" in said and reset in said, said
+    del row["quotaLimits"]                                                    # neither place: could not tell
+    row["timestamp"] = time.strftime("%Y-%m-%dT%H:%M:%S.000Z", time.gmtime(now - 200))
+    with open(C, "a", encoding="utf-8") as f:
+        f.write(json.dumps(row) + "\n")
+    assert rab.usage_limit(now)[0] == "could not tell"
+    _reply(C, now - 100)
+    with open(C, "a", encoding="utf-8") as f:     # a reply with no readable time, the newest line: skipped, counted
+        f.write(json.dumps({"type": "assistant", "message": {"role": "assistant", "content": []}}) + "\n")
+    answer, said = rab.usage_limit(now)
+    assert answer == "not at a limit" and "1 line with no readable time skipped" in said, said
+
+
+
 def test_G4_82_the_limit_read_reads_only_the_newest_transcripts(tmp_path, monkeypatch):
     """P194, the maintainer's bound: the read opens at most LIMIT_TRANSCRIPTS transcripts, the newest by time written, and
     of each only its last LIMIT_TAIL bytes; one it cannot read makes the answer "could not tell"."""
@@ -12055,13 +12121,14 @@ def test_G2_45_a_build_read_not_from_the_program_file_is_not_other(tmp_path, mon
          ("untold", f"lsof did not answer within {pc_real.LSOF_LIMIT} s")),
         ("claude", "", ("untold", "lsof showed no program file")),                    # no permission: nothing listed
     ]
-    monkeypatch.setattr(pc_real, "sys", _MacView())
-    monkeypatch.setattr(pc_real, "pid_state", lambda pid: "alive")
-    for comm, lsof, want in cases:
-        calls.clear()
-        monkeypatch.setattr(pc_real.subprocess, "run", runner(comm, lsof))
-        assert pc_real.running_build(4242) == want, (comm, lsof)
-        assert [t for a, t in calls if a[0] == pc_real.LSOF] == [pc_real.LSOF_LIMIT], calls
+    with monkeypatch.context() as m:              # the stand-ins hold for the reader's cases only
+        m.setattr(pc_real, "sys", _MacView())
+        m.setattr(pc_real, "pid_state", lambda pid: "alive")
+        for comm, lsof, want in cases:
+            calls.clear()
+            m.setattr(pc_real.subprocess, "run", runner(comm, lsof))
+            assert pc_real.running_build(4242) == want, (comm, lsof)
+            assert [t for a, t in calls if a[0] == pc_real.LSOF] == [pc_real.LSOF_LIMIT], calls
     assert pc_real.LSOF == "/usr/sbin/lsof" and pc_real.LSOF_LIMIT == 5
     assert pc_real.build_said("untold", "lsof is not there") == "could not tell which build it runs (lsof is not there)"
 
