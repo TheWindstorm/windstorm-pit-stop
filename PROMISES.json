@@ -331,7 +331,7 @@
    "first_ship_in": "0.6.3",
    "ship_in": "0.6.4",
    "test": "test_G12_27_undo_stops_only_the_timer_and_says_off_only_when_it_read_both_off",
-   "proven": "",
+   "proven": "2026-12-10, on stock Ubuntu 24.04 guests (throwaway VMs, two sittings), Pit Stop 0.6.4 installed from the public catalog and checked file by file against tag 2fa6557, systemd 255, fleet setup in ~/work: with no user bus, setup --undo exited 1 saying the timer could not be read and nothing was removed, with the command lines to read it and to run it again; with a run in flight (held by a drop-in's 150 s ExecStartPre, STEERED), it said it was waiting, up to 1290 s, and when left with Ctrl-C (SIGINT to its exact pid (STEERED)) it exited 1 saying the timer was stopped and nothing was removed, every file of setup's still there; with the run waited out, it stopped and removed the timer and its service and said Done, and the journal had no Stopping line for the run while the undo waited.",
    "moved_why": "Renumbered on 2026-11-25: a cure release took the number 0.6.3; the day this row is due did not change.",
    "moved_by_person": ""
   },
@@ -1457,7 +1457,7 @@
    "seen": "2026-12-01, in a made home: a folder on deny_paths was not held when the session's folder was written through a symbolic link, or the entry was. Released 0.6.3 does the same. Not seen on a real machine.",
    "promise": "A session is held when its folder, as written or by its real path, starts with the entry as written or by the entry's real path. Nothing held before comes loose.",
    "test": "test_G4_63_a_held_folder_is_held_however_its_path_is_written",
-   "proven": "2026-12-10, on a stock Ubuntu 24.04 guest (a throwaway VM), Pit Stop 0.6.4 installed from the public catalog and checked file by file against tag 2fa6557, Claude Code 2.1.332 and 2.1.341 not signed in, sessions in tmux: a session started in a folder written in deny_paths as its real path, and again as \"~/lnk\" (a link to it), got 0 keys, no restart.log line and no look stamp, its screen unchanged; with deny_paths empty, the next run typed /restart. Seen again 2026-12-10 in a second sitting.",
+   "proven": "2026-12-10, on a stock Ubuntu 24.04 guest (a throwaway VM), Pit Stop 0.6.4 installed from the public catalog and checked file by file against tag 2fa6557, Claude Code 2.1.332 and 2.1.341 not signed in, sessions in tmux: a session started in a folder written in deny_paths as its real path, and again as \"~/lnk\" (a link to it), got 0 keys, no restart.log line and no look stamp, its screen unchanged; with deny_paths empty, the next run typed /restart. Seen again 2026-12-10 in a second sitting. Its red read 2026-12-10 in a third sitting, under 0.6.3 with only P114's script cure patched in (STEERED, not a release; 0.6.3 alone stopped first at its own P114 fault): with \"~/lnk\" in deny_paths it said \"DRY would /restart Lane P110\"; with the folder's real path it said nothing.",
    "moved_why": "",
    "moved_by_person": ""
   },
