@@ -798,16 +798,38 @@ def usage_limit(now):
                           f" (Claude Code's own record of a stop, {int(max(0, now - at) // 60)} min ago)")
 
 
+def zone_name():
+    """This machine's time zone by its name (America/New_York), as Claude Code names it in a stop; else its short form."""
+    z = os.environ.get("TZ") or ""
+    if not z:
+        try:
+            z = os.path.realpath("/etc/localtime").split("zoneinfo/", 1)[1]
+        except (OSError, IndexError):
+            z = ""
+    return z.lstrip(":") or time.strftime("%Z")
+
+
+def local_said(epoch):
+    """A reset in this machine's local time with the zone's name, the way a stop says it: "Dec 10, 5am
+    (America/New_York)". Built from the number alone (G4.82: nothing a session says or shows is read out)."""
+    t = time.localtime(epoch)
+    hour = f"{t.tm_hour % 12 or 12}" + (f":{t.tm_min:02d}" if t.tm_min else "") + ("am" if t.tm_hour < 12 else "pm")
+    return f"{time.strftime('%b', t)} {t.tm_mday}, {hour} ({zone_name()})"
+
+
 def lost_continue(path, now):
-    """G4.82 (c): the reset, in the stop's own words, when the session's newest entry (a prompt or a reply) is a
-    usage-limit stop whose reset is still ahead: a restart now cancels the continue Claude Code set for it. Else None."""
+    """G4.82 (c), three answers: ("lost", reset said in local time) when the session's newest entry (a prompt or a
+    reply) is a usage-limit stop whose resetsAt is still ahead: a restart now cancels the continue Claude Code set for
+    it; ("none", None) when it is not; ("unread", why) when the transcript cannot be read. Only resetsAt is used."""
     try:
         with open(path, "rb") as f:
             f.seek(0, 2)
             f.seek(max(0, f.tell() - LIMIT_TAIL))
             tail = f.read()
-    except OSError:
-        return None
+    except FileNotFoundError:
+        return "none", None
+    except OSError as e:
+        return "unread", type(e).__name__
     for line in reversed(tail.splitlines()):
         try:
             d = json.loads(line)
@@ -817,11 +839,9 @@ def lost_continue(path, now):
             continue
         reset = ((d.get("apiErrorParams") or {}).get("rate_limit_info") or {}).get("resetsAt")
         if d.get("error") != "rate_limit" or not isinstance(reset, (int, float)) or reset <= now:
-            return None
-        text = " ".join(c.get("text") or "" for c in (d.get("message") or {}).get("content") or [] if isinstance(c, dict))
-        m = re.search(r"resets (.+?)\s*$", text)
-        return m.group(1) if m else time.strftime("%Y-%m-%dT%H:%MZ", time.gmtime(reset))
-    return None
+            return "none", None
+        return "lost", local_said(reset)
+    return "none", None
 
 
 def lost_said(name, reset):
@@ -1828,10 +1848,12 @@ def handle(s, newest, target, now, counts):
         return
     counts["restart"] += 1
     stamp(lastf, now)  # tried: whatever happens next, leave it alone for restart_cooldown
-    if lost:   # nothing typed for it: a note now would meet Claude Code's limit dialog; the needs-you list says it
-        log(f"{lost_said(name, lost)}: type a prompt there")
+    if lost[0] != "none":   # nothing typed for it: a note now would meet Claude Code's limit dialog; needs-you says it
+        log(f"{lost_said(name, lost[1])}: type a prompt there" if lost[0] == "lost"
+            else f"{name}: could not read whether a usage-limit continue was lost ({lost[1]})")
         with open(os.path.join(st_dir, key + ".lost"), "w", encoding="utf-8") as f:
-            json.dump({"name": name, "at": now, "reset": lost, "transcript": transcript_path(s)}, f)
+            json.dump({"name": name, "at": now, "reset": lost[1] if lost[0] == "lost" else None,
+                       "unread": lost[0] == "unread", "transcript": transcript_path(s)}, f)
     time.sleep(6)
     refusal = refused_rows(screen(target))
     if len(refusal) > denied:                      # it can pass, so it is no try of the two: four in a row

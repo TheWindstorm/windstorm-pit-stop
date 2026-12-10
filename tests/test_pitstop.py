@@ -11483,12 +11483,14 @@ def test_G4_82_a_restart_that_lost_its_own_continue_is_said_where_a_person_looks
     rab.LIMIT_HOLD = None
     s, now = _sess(), time.time()
     tp = rab.transcript_path(s)
-    _limit_stop(tp, now - 120, int(now + 3600))
-    capsys.readouterr()
+    _limit_stop(tp, now - 120, int(now + 3600), text="You've hit your weekly limit")   # no "resets" part: the
+    capsys.readouterr()                                       # reset is said from resetsAt, never from the stop's text
     rab.handle(s, "2.1.322", "pane", now, {"restart": 0, "compact": 0})
     out = capsys.readouterr().out
     assert typed == ["/restart"], out
-    said = "Lane One was restarted while it waited out a usage limit; its own continue at 5am (America/New_York) was lost"
+    said = f"Lane One was restarted while it waited out a usage limit; its own continue at {rab.local_said(int(now + 3600))} was lost"
+    lt = time.localtime(int(now + 3600))
+    assert f"{time.strftime('%b', lt)} {lt.tm_mday}, " in said and "(" in said, said
     assert said in out, out
     import needs_you
     importlib = __import__("importlib")
@@ -11508,3 +11510,25 @@ def test_G4_82_a_restart_that_lost_its_own_continue_is_said_where_a_person_looks
     capsys.readouterr()
     rab2.handle(_sess(), "2.1.322", "pane", time.time(), {"restart": 0, "compact": 0})
     assert typed2 == ["/restart"] and "was lost" not in capsys.readouterr().out
+
+
+def test_G4_82_a_continue_that_could_not_be_read_is_said_as_not_known(tmp_path, monkeypatch, capsys):
+    """P194 (c), the third answer: when the session's transcript cannot be read before the /restart, the run says
+    it could not read whether a usage-limit continue was lost, and the needs-you list says so as not known, never as
+    clear."""
+    rab, typed = _live(tmp_path, monkeypatch, ctx=50_000, idle=4000)
+    monkeypatch.setattr(rab, "usage_limit", lambda now: ("not at a limit", ""))
+    rab.LIMIT_HOLD = None
+    s = _sess()
+    os.makedirs(rab.transcript_path(s))                       # a folder where the transcript should be: no read
+    assert rab.lost_continue(rab.transcript_path(s), time.time())[0] == "unread"
+    capsys.readouterr()
+    rab.handle(s, "2.1.322", "pane", time.time(), {"restart": 0, "compact": 0})
+    out = capsys.readouterr().out
+    assert typed == ["/restart"] and "Lane One: could not read whether a usage-limit continue was lost" in out, out
+    import importlib
+    import needs_you
+    importlib.reload(needs_you)
+    text = needs_you.render(needs_you.collect([], "2.1.322", time.time()), time.time())
+    assert "Lane One" in text and "could not be read" in text and "was lost" not in text, text
+    assert "Nothing needs you" not in text, text

@@ -283,7 +283,7 @@ def lost_continues(rab, now):
                     (rab.utc_ts(e.get("timestamp") or "") or 0) > (d.get("at") or 0):
                 replied = True
         if not replied:
-            out.append((d["name"], d.get("reset") or "its reset"))
+            out.append((d["name"], None if d.get("unread") else (d.get("reset") or "its reset")))
     return out
 
 
@@ -482,7 +482,9 @@ def render(d, now):
     if d.get("lost"):
         out += ["", "Restarted while waiting out a usage limit (Claude Code cancels a session's own continue when it "
                     "is restarted):"]
-        out += [f"- {_rab().lost_said(n, r)}: type a prompt there" for n, r in d["lost"]]
+        out += [f"- {_rab().lost_said(n, r)}: type a prompt there" if r else
+                f"- {n}: whether it waited out a usage limit when it was restarted could not be read (not known); "
+                f"look at its pane, and if it did, type a prompt there" for n, r in d["lost"]]
     if d.get("untrusted"):
         out += ["", "Not restarted, because Claude Code could ask whether the folder is trusted and the session would wait at "
                     "that question (the helper types no restart into these and never answers it or marks a folder trusted):"]

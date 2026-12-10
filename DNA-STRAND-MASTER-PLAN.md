@@ -415,7 +415,7 @@ The helper `scripts/restart_at_break.py` types `/compact`, `/restart` or a short
 
 **G4.81 A pane not in ASCII reads the same from launchd (open).** On a Mac, the helper started by launchd (no locale of the person's) reads a pane whose text is not ASCII as it does from a terminal. Row P189. Proof: `test_G4_81_a_pane_not_in_ascii_reads_the_same_from_launchd`.
 
-**G4.82 No restart while the account is at a usage limit.** The helper reads the newest 20 transcripts, 1 MB each, for usage-limit stops: a reset ahead, or a stop it cannot read: no restart, said once; a later reply does not lift it (safe side). A screen waiting out a limit gets no key. A restart that met such a stop is logged and the needs-you list says the continue was lost. Row P194. Proof: `test_G4_82_no_restart_while_the_account_is_at_a_usage_limit`, `test_G4_82_the_limit_read_reads_only_the_newest_transcripts`, `test_G4_82_a_screen_waiting_out_a_limit_gets_no_key`, `test_G4_82_a_restart_that_lost_its_own_continue_is_said_where_a_person_looks`.
+**G4.82 No restart while the account is at a usage limit.** The helper reads the newest 20 transcripts, 1 MB each, for usage-limit stops: a reset ahead, or an unreadable stop: no restart, said once; a later reply does not lift it (safe side). A screen waiting out a limit gets no key. A restart that met such a stop, or could not tell, is logged and needs-you says so. Row P194. Proof: `test_G4_82_no_restart_while_the_account_is_at_a_usage_limit`, `test_G4_82_the_limit_read_reads_only_the_newest_transcripts`, `test_G4_82_a_screen_waiting_out_a_limit_gets_no_key`, `test_G4_82_a_restart_that_lost_its_own_continue_is_said_where_a_person_looks`, `test_G4_82_a_continue_that_could_not_be_read_is_said_as_not_known`.
 
 ### G5 Hook reload
 
