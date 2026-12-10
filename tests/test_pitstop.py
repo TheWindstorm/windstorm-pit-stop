@@ -7302,6 +7302,31 @@ def test_G1_17_a_tool_call_cut_off_by_a_restart_is_a_break(tmp_path):
     assert run_hook(pay, tmp_path)[0] == 2
 
 
+def test_G1_23_an_added_line_is_not_a_prompt(tmp_path):
+    """Row P131, part 1 (the cause read 2026-12-10: in about 20 of 34 automatic compactions the hook let run at a
+    "break", the newest line it could see was a user line Claude Code adds itself, isMeta, after a tool result the
+    model had not answered). Built from that real tail (fixture, text removed): such a line is not a prompt; the hook
+    judges from the newest line that is not one, so it holds. The controls: an added line after a turn that ended
+    is still that break, and a person's own prompt after a tool result is still a new prompt."""
+    fx = os.path.join(ROOT, "tests", "fixtures", "meta_after_tool_result.jsonl")
+    pay = {"trigger": "auto", "transcript_path": fx, "session_id": "meta-1"}
+    assert run_hook(pay, tmp_path)[0] == 2
+    log = (tmp_path / "cfg" / "pit-stop" / "precompact.log").read_text()
+    assert log.rstrip().endswith("mid-action:tool-result ceiling=" + log.rstrip().rsplit("ceiling=", 1)[1]), log
+    lines = [json.loads(x) for x in open(fx, encoding="utf-8")]
+    ended = tmp_path / "ended.jsonl"          # the reply ends in text, then an added line: the turn ended
+    ended.write_text("".join(json.dumps(x) + "\n" for x in lines[:2] + [
+        {"type": "assistant", "timestamp": "2026-11-22T06:36:58Z", "message": {"id": "m9", "content": [{"type": "text"}],
+                                                                          "usage": lines[1]["message"]["usage"]}},
+        dict(lines[3], timestamp="2026-11-22T06:36:59Z")]))
+    assert run_hook(dict(pay, transcript_path=str(ended)), tmp_path)[0] == 0
+    asked = tmp_path / "asked.jsonl"          # a person's own prompt after the tool result: a new prompt
+    asked.write_text("".join(json.dumps(x) + "\n" for x in lines[:3] + [
+        {"type": "user", "timestamp": "2026-11-22T06:37:10Z", "message": {"content": "(text removed)"}}]))
+    assert run_hook(dict(pay, transcript_path=str(asked)), tmp_path)[0] == 0
+    assert "break:new-prompt" in (tmp_path / "cfg" / "pit-stop" / "precompact.log").read_text().splitlines()[-1]
+
+
 def test_G7_9_update_checks_the_cache_folder_against_the_registry_commit(tmp_path, monkeypatch):
     """After an update the helper runs, the cache folder the registry names must hold the files of the commit it
     names. A stale folder is reported (log and notify, with the uninstall and install lines) and the update counts

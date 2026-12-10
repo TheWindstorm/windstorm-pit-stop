@@ -351,7 +351,8 @@ def decide(payload):
     tokens = context_tokens(msgs)
     if tokens is None:
         return 0, trigger, None, "no-usage"
-    last = msgs[-1]
+    said = [o for o in msgs if not o.get("isMeta")]   # G1.23: a line Claude Code adds itself (isMeta) is no prompt
+    last = said[-1] if said else msgs[-1]
     k = kinds(last)
     if last.get("type") == "user":
         mid = "tool_result" in k
@@ -372,7 +373,7 @@ def decide(payload):
     first = first_hold(payload, tokens)
     if (first is not None and ceiling > first and tokens >= first + (ceiling - first) * CHECKPOINT_AFTER
             and user_config().get("checkpoint_break", True) is not False):
-        cp = checkpoint(msgs)
+        cp = checkpoint(said or msgs)
         if cp:
             return 0, trigger, tokens, f"checkpoint:{cp}"
     return 2, trigger, tokens, f"{why} ceiling={ceiling}({src})"
