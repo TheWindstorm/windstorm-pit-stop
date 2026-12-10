@@ -3022,6 +3022,63 @@ def test_G8_3_needs_you_counts_sessions_whose_hooks_are_missing_or_wrong(tmp_pat
     assert ny.collect(sessions, "2.1.322", now)["unloaded"] == ["NoHook"]            # merely older is not listed
 
 
+def test_G8_18_reasons_say_when_they_were_read(tmp_path, monkeypatch):
+    """Row P168 (seen 2026-12-09 on a Linux machine with about a hundred sessions, Pit Stop 0.6.3: the helper's timer
+    stopped for almost three days, and the status still gave each session a reason, "never quiet long enough" among
+    them, with no time on any). A status that names reasons says when the helper last ran. When its timer or launch
+    agent is not running, or its last run is older than twice its interval (setup's timer value, or where another
+    scheduler runs it, the gap between its last two runs), the first line says the helper has not run since then and
+    nothing below is current, and each reason carries when it was read: the helper's own judgement at the time it
+    made it, what status reads itself "read now". The controls: a helper that runs keeps reasons without times, and
+    a timer that could not be read is judged by the age of the last run alone."""
+    pc, rab, ny = _needs(tmp_path, monkeypatch, {"allow_names": ["D", "J"]})
+    now = time.time()
+    monkeypatch.setattr(ny, "STATUS", str(tmp_path / "status.json"))
+    os.utime(os.path.join(pc.VERSIONS, "2.1.322"), (now - 3 * 86400, now - 3 * 86400))   # behind for three days
+    d_s = _s("D", status="idle", version="2.1.319", st_age=44 * 3600, now=now)   # idle for 44 hours
+    j_s = _s("J", status="busy", version="2.1.319", st_age=60, now=now)
+    stamp = pc.looked_file(rab.BASE, rab.lane_key("D", pc.safe_id(d_s["sessionId"])))
+    os.makedirs(os.path.dirname(stamp), exist_ok=True)
+    with open(stamp, "w") as f:
+        f.write("1")
+    looked_at = now - 2.9 * 86400                  # its last look: before the timer stopped
+    os.utime(stamp, (looked_at, looked_at))
+    first = "The restart helper has not run since "
+
+    def status(ran_at, before, timer, every):
+        json.dump({"at": int(ran_at), "previous_at": int(before) if before else None}, open(ny.STATUS, "w"))
+        monkeypatch.setattr(ny, "_timer_now", lambda: timer)
+        monkeypatch.setattr(rab, "timer_interval", lambda home=None: every)
+        d = ny.collect([d_s, j_s], "2.1.322", now)
+        d["helper"] = ny.helper_run_now(now)
+        return ny.render(d, now)
+    stopped = now - 2.8 * 86400
+    for world, timer, every, before in (("setup's timer stopped", ("stopped", "inactive (enabled)"), 10, None),
+                                        ("its own scheduler, runs 10 min apart", None, None, stopped - 600)):
+        text = status(stopped, before, timer, every)
+        body = [l for l in text.splitlines() if l.strip() and not l.startswith("# ")]
+        assert body[0] == first + ny._clock(stopped) + ": nothing below is current", (world, text)
+        d_line = [l for l in body if l.startswith("- D ")]
+        j_line = [l for l in body if l.startswith("- J ")]
+        assert len(d_line) == 1 and ny.NO_BREAK in d_line[0] and f"(read {ny._clock(looked_at)})" in d_line[0], (world, text)
+        assert not j_line or "(read now)" in j_line[0], (world, text)
+        assert "Nothing needs you" not in text, (world, text)
+    # the controls: a helper that runs (last run 4 min ago, every 10): its last run is said, no line first, no times
+    for world, timer in (("running", ("running", "active (enabled)")), ("timer not read", ("unread", "no answer"))):
+        text = status(now - 240, now - 840, timer, 10)
+        assert first not in text and "(read " not in text, (world, text)
+        assert "The restart helper last ran at " + ny._clock(now - 240) in text, (world, text)
+    # a timer that could not be read, and a last run older than twice its interval: judged by its age
+    text = status(now - 1500, now - 2100, ("unread", "no answer"), 10)
+    assert first + ny._clock(now - 1500) in text, text
+    # no run on record (a run that fails writes no status file; its own lines say how it ended): no time is made up
+    os.remove(ny.STATUS)
+    d = ny.collect([d_s, j_s], "2.1.322", now)
+    d["helper"] = ny.helper_run_now(now)
+    text = ny.render(d, now)
+    assert d["helper"] is None and "The restart helper has not run since" not in text and "(read " not in text, text
+
+
 def test_G8_15_the_list_never_says_the_helper_looked_when_it_did_not(tmp_path, monkeypatch):
     """Seen in a planted world on 0.6.4's code: a session three days behind, idle, trusted and on the list, on a machine
     where the helper never ran (no restart.log). The list said the helper "found no break it could use when it last

@@ -288,7 +288,64 @@ def lost_continues(rab, now):
 
 
 def _clock(t):
-    return time.strftime("%a %H:%M %Z", time.localtime(float(t))) if t else "a time not recorded"
+    """A time in local time: its day name within the last six days, its date before that."""
+    if not t:
+        return "a time not recorded"
+    return time.strftime("%a %H:%M %Z" if time.time() - float(t) < 6 * 86400 else "%a %Y-%m-%d %H:%M %Z",
+                         time.localtime(float(t)))
+
+
+def _timer_now():
+    """G8.18: (state, what was read) for the timer or launch agent setup wrote, read now by setup.timer_state; None
+    where setup wrote none (another scheduler may run the helper: its runs are then judged by their own gaps)."""
+    try:
+        import setup as su
+        if sys.platform == "darwin":
+            return su.timer_state(su.LAUNCHD_LABEL) if os.path.isfile(su.PLIST) else None
+        unit = "pit-stop-restart.timer"
+        return su.timer_state(unit) if os.path.isfile(os.path.join(su.UNIT_DIR, unit)) else None
+    except Exception as e:
+        return "unread", f"it could not be read ({type(e).__name__})"
+
+
+def helper_run_now(now):
+    """G8.18 (row P168): {"at": the helper's last live run (from the status file each live run writes), "down": why
+    nothing a status lists is current, or None}. Down when setup's timer or launch agent is read as not running, or when
+    the last run is older than twice its interval: setup's timer value, or, where another scheduler runs the helper,
+    the gap between its last two runs. A timer that could not be read is judged by that age alone. None when no run
+    is on record: a run that fails writes no status file, and how the last run ended is said by last_run_lines."""
+    st = pc.read_json(status_path(), None)
+    st = st if isinstance(st, dict) else {}
+    at, before = st.get("at"), st.get("previous_at")
+    at = at if isinstance(at, (int, float)) and not isinstance(at, bool) else None
+    if at is None:
+        return None
+    before = before if isinstance(before, (int, float)) and not isinstance(before, bool) else None
+    timer = _timer_now()
+    every = _rab().timer_interval()
+    every_s = every * 60 if every else (at - before if before and at > before else None)
+    down = None
+    if timer and timer[0] in ("stopped", "unknown"):
+        down = f"its timer is not running: {timer[1]}"
+    elif every_s and now - at > 2 * every_s:
+        down = f"its last run is older than twice its interval ({int(every_s // 60)} min)"
+    return {"at": at, "down": down}
+
+
+def helper_lines(d, now):
+    """G8.18: the first lines of a status whose helper is down; [] otherwise."""
+    h = d.get("helper") or {}
+    if not h.get("down"):
+        return []
+    return [f"The restart helper has not run since {_clock(h['at'])}: nothing below is current", f"- Why: {h['down']}. Each reason below says when it was read."]
+
+
+def read_said(d, name, now):
+    """G8.18: " (read <time>)" after a reason while the helper is down; "" otherwise."""
+    if not (d.get("helper") or {}).get("down"):
+        return ""
+    t = (d.get("read_at") or {}).get(name)
+    return f" (read {_clock(t)})" if t else " (read now)"
 
 
 def settings_dialogs(rab):
@@ -316,7 +373,7 @@ def collect(sessions, newest, now, panes=None, machine=None, machine_behind_s=No
     except Exception:
         info = {"root": None, "gen": None, "versions": []}
     waiting, stuck, behind_new, unloaded, nohook, by_hand, untrusted, norestart = [], [], [], [], [], [], [], []
-    reasons = {}
+    reasons, read_at = {}, {}
 
     def count(code):
         reasons[code] = reasons.get(code, 0) + 1
@@ -385,6 +442,11 @@ def collect(sessions, newest, now, panes=None, machine=None, machine_behind_s=No
                              "unread": (LOOK_UNREAD, "whether the helper looked could not be read")}[
                     pc.looked(rab.BASE, key, since)]
             count(code)
+            # G8.18: when the reason was read. None: read now, by this status; the helper's own judgement carries its time
+            if code == "no break it could use yet":
+                read_at[name] = pc.looked_at(rab.BASE, key)
+            elif tried != "none" and isinstance(rec, dict) and (rec.get("tries") or rec.get("refused")):
+                read_at[name] = max(rec.get("tries", []) + rec.get("refused", []))
             if code == NO_RESTART:
                 norestart.append((name, ver, why))
             elif code in TRUST_CODES.values():
@@ -407,7 +469,7 @@ def collect(sessions, newest, now, panes=None, machine=None, machine_behind_s=No
     return {"newest": newest, "total": len(sessions), "on_newest": on_newest, "waiting": waiting, "stuck": stuck,
             "behind_new": behind_new, "by_hand": by_hand, "untrusted": untrusted, "norestart": norestart, "unloaded": unloaded, "nohook": nohook, "off_reasons": off_reasons(cfg), "reload_on": bool(cfg.get("reload_plugins")),
             "machine": machine if machine_behind_s is not None and machine_behind_s >= STUCK_AFTER else None,
-            "reasons": reasons, "machine_said": machine_said(machine), "machine_two": len((machine or {}).get("running") or []) > 1,
+            "reasons": reasons, "read_at": read_at, "machine_said": machine_said(machine), "machine_two": len((machine or {}).get("running") or []) > 1,
             "machine_behind_s": machine_behind_s, "open": open_ or [], "helper_stop": rab.CFG_STOP,
             "not_read": None if sessions else pc.CLI_NOT_READ,
             "no_python": bool(nohook) and sys.platform == "win32" and not hook_python_answers(),
@@ -443,11 +505,15 @@ def ask_seconds(ask, typed):
 
 def render(d, now):
     out = [f"# Pit Stop: what needs you ({time.strftime('%a %Y-%m-%d %H:%M %Z', time.localtime(now))})", ""]
+    down = helper_lines(d, now)          # G8.18: first, before anything it makes old
+    out += down + ([""] if down else [])
     if d.get("not_read"):   # G6.35: never "0 of 0", and never "Nothing needs you" from it
         out.append(f"{d['not_read']}.")
     else:
         out.append(f"{d['on_newest']} of {d['total']} sessions are on the newest Claude Code ({d['newest'] or pc.COULD_NOT_TELL})."
                    + pc.unread_said(d.get("unread", 0)))
+    if (d.get("helper") or {}).get("at") and not down:      # G8.18: the reasons below are of this run
+        out.append(f"The restart helper last ran at {_clock(d['helper']['at'])}.")
     hold = pc.read_hold(now)
     if hold is not None:   # G4.79: said with its age at every read; only a person, or the tool that wrote it, lifts it
         age = "its age not known" if hold["age"] is None else f"{int(hold['age'] // 60)} min old"
@@ -490,10 +556,10 @@ def render(d, now):
                     "Restart by hand once onto the native install (the helper types nothing into these: /restart is "
                     "a command only in Anthropic's native build, and these do not run it, or it could not be shown that "
                     "they do):"]
-        out += [f"- {n} (on {v}): {why}" for n, v, why in d["by_hand"]]
+        out += [f"- {n} (on {v}): {why}{read_said(d, n, now)}" for n, v, why in d["by_hand"]]
     if d.get("norestart"):
         out += ["", f"Asked to restart and did not ({_rab().NO_RESTART_STEP}):"]
-        out += [f"- {n} (on {v}): {why}" for n, v, why in d["norestart"]]
+        out += [f"- {n} (on {v}): {why}{read_said(d, n, now)}" for n, v, why in d["norestart"]]
     if d.get("dialogs"):
         out += ["", "At a Claude Code dialog where Enter changes your settings (the helper types nothing there):"]
         for n, t, seen, unread in d["dialogs"]:
@@ -511,10 +577,10 @@ def render(d, now):
     if d.get("untrusted"):
         out += ["", "Not restarted, because Claude Code could ask whether the folder is trusted and the session would wait at "
                     "that question (the helper types no restart into these and never answers it or marks a folder trusted):"]
-        out += [f"- {n} (on {v}): {why}" for n, v, why in d["untrusted"]]
+        out += [f"- {n} (on {v}): {why}{read_said(d, n, now)}" for n, v, why in d["untrusted"]]
     if d["stuck"]:
         out += ["", "Cannot be updated by Pit Stop (behind for a day or more):"]
-        out += [f"- {n} (on {v}, {hours(a)}): {why}" for n, v, a, why in sorted(d["stuck"], key=lambda x: -x[2])
+        out += [f"- {n} (on {v}, {hours(a)}): {why}{read_said(d, n, now)}" for n, v, a, why in sorted(d["stuck"], key=lambda x: -x[2])
                 if why != NOT_LISTED]
         off = [n for n, _, _, why in d["stuck"] if why == NOT_LISTED]
         if off:
@@ -544,7 +610,7 @@ def render(d, now):
     if not (d["waiting"] or d["stuck"] or d.get("machine") or d.get("open") or d.get("helper_stop") or d.get("by_hand")
             or d.get("no_python")
             or d.get("trust") or d.get("untrusted") or d.get("norestart") or d.get("machine_two") or d.get("tunes")
-            or d.get("lost") or d.get("dialogs")
+            or d.get("lost") or d.get("dialogs") or (d.get("helper") or {}).get("down")
             or d.get("off_allow") or (d.get("last_run") or (None,))[0] == "failed" or d.get("not_read")):
         out += ["", "Nothing else here needs you." if run_said or d.get("login_items") else "Nothing needs you."]
     return "\n".join(out) + "\n"
@@ -601,7 +667,11 @@ def machine_said(m):
     return (im.describe(m)[:1] if first else []) + im.disagreement(m) + im.mark_lines(m)
 
 
-STATUS = os.path.join(pc.STATE_DIR, "status.json")
+STATUS = None   # the status file's path, read when used (pitstop_common's folders may be set after this loads)
+
+
+def status_path():
+    return STATUS or os.path.join(pc.STATE_DIR, "status.json")
 
 
 def plugin_version():
@@ -618,12 +688,14 @@ def write_status(sessions, newest, now, panes=None, herdr=None, stopped=None):
     (fixed words). No session's name or folder, no path, no host name. STOPPED: why this run did nothing, in fixed
     words. A machine whose file is missing or old is itself the finding. Readable by the account only."""
     d = collect(sessions, newest, now, panes, None, None, herdr=herdr) if sessions and not stopped else None
-    out = {"pit_stop": plugin_version(), "at": int(now), "at_utc": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(now)),
+    before = pc.read_json(status_path(), None)
+    before = before.get("at") if isinstance(before, dict) else None
+    out = {"pit_stop": plugin_version(), "at": int(now), "previous_at": before, "at_utc": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(now)),
            "newest_claude_code": newest, "stopped": stopped, "sessions": d["total"] if d else 0 if not stopped else None,
            "on_newest": d["on_newest"] if d else 0 if not stopped else None,
            "behind": sum(d["reasons"].values()) if d else 0 if not stopped else None,
            "behind_by_reason": dict(sorted(d["reasons"].items())) if d else {}}
-    pc.write_json_atomic(STATUS, out, 0o600)
+    pc.write_json_atomic(status_path(), out, 0o600)
     return out
 
 
@@ -731,6 +803,7 @@ def main():
         d["unread"] = pc.UNREAD_PIDS   # W2
         d["last_run"] = last_run_now()
         d["login_items"] = login_items_now()   # G12.64
+        d["helper"] = helper_run_now(now)      # G8.18
     sys.stdout.write(render(d, now))
     return 0
 

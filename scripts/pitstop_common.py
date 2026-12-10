@@ -1172,6 +1172,14 @@ def looked_file(base, key):
     return os.path.join(base, "state", key + ".looked")
 
 
+def looked_at(base, key):
+    """G8.18: when the helper last judged this session (its look stamp), or None when there is none to read."""
+    try:
+        return os.path.getmtime(looked_file(base, key))
+    except OSError:
+        return None
+
+
 def looked(base, key, since):
     """Has the helper looked at this session since it fell behind (SINCE, or None)? "yes", "no" or "unread"."""
     try:
