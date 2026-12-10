@@ -10044,6 +10044,7 @@ def test_G6_34_the_helpers_mise_update_keeps_the_version_sessions_run(tmp_path, 
     mise.chmod(0o755)
     monkeypatch.setattr(im, "machine", lambda **k: _mach(method="mise", installed="2.1.326", behind=False))
     stampf = os.path.join(rab.BASE, "state", "claude-update.json")
+    PRUNE = "mise's pages name no record of a removal an earlier `mise upgrade` scheduled"
     for pin, want in (("latest", "upgrade --no-prune claude"), ("2.1", "upgrade --no-prune claude"),
                       ("2.1.322", "use -g claude@2.1.326")):
         log.write_text("")
@@ -10053,6 +10054,18 @@ def test_G6_34_the_helpers_mise_update_keeps_the_version_sessions_run(tmp_path, 
                   pin=[None, pin])
         assert rab.update_claude_code(50_000.0, machine=m) == "2.1.326", pin
         assert log.read_text().splitlines() == [want], (pin, log.read_text())
+        said = open(rab.LOG).read().strip().splitlines()[-1]
+        # a removal an earlier `mise upgrade` scheduled cannot be read: said on the mise-upgrade path only
+        assert (PRUNE in said) is want.startswith("upgrade"), (pin, said)
+    if os.path.exists(stampf):
+        os.remove(stampf)
+
+    class R:
+        returncode, stdout, stderr = 0, "updated", ""
+    monkeypatch.setattr(im, "machine", lambda **k: _mach(installed="2.1.326", behind=False))
+    assert rab.update_claude_code(50_000.0, run=lambda c, t: R(), machine=_mach(released_seen=0.0)) == "2.1.326"
+    said = open(rab.LOG).read().strip().splitlines()[-1]
+    assert "update" in said and PRUNE not in said, said                  # the native path: no such clause
 
 def test_G6_35_a_read_runs_no_tool_that_writes(tmp_path, monkeypatch):
     """Status (the needs-you list, and install_method.py when the person asks why there is no update), the checkup and

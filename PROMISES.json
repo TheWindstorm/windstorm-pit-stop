@@ -2116,7 +2116,7 @@
    "first_ship_in": "0.6.5",
    "ship_in": "0.6.5",
    "seen": "2026-12-05, a Windows laptop of ours, mise with `claude = \"latest\"`: after a `mise upgrade claude` (run there by hand, not by Pit Stop), mise listed the version a running session still used as \"pruning pending\", and a later `mise ls claude` tried to uninstall it; only the running program's hold on its file stopped that. mise's help (2026.12.3) says `mise upgrade` removes the version it upgraded from after `upgrade.prune_after`, at a later mise command, unless `--no-prune` is passed. Read in the code at the 0.6.4 head: where Claude Code comes from mise and its pin is \"latest\" or a prefix, the restart helper's opt-in update runs `mise upgrade claude` with no such flag, so a session the helper does not restart (held, or a name it is told to leave) can be left on a version mise later removes. Not seen by us: Claude Code running on from a removed folder.",
-   "promise": "The helper's own update of Claude Code never leads to removing a version a running session still uses: its `mise upgrade` passes `--no-prune`. Where a later mise command can still remove that version, the update says so: until when it stays, how many sessions still run it, and the next step.",
+   "promise": "The helper's own update of Claude Code never leads to removing a version a running session still uses: its `mise upgrade` passes `--no-prune`. mise's pages name no record of a removal an earlier `mise upgrade` scheduled, so the update cannot tell whether one waits; its log line says so, with the owner's switch that stops such removals (`upgrade.auto_prune = false` in mise's config).",
    "test": "test_G6_34_the_helpers_mise_update_keeps_the_version_sessions_run",
    "proven": "",
    "moved_why": "",

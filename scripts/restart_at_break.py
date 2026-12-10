@@ -1916,6 +1916,12 @@ def claude_update_due(m, plan, last, now, cfg):
     return True
 
 
+# G6.34 (row P158): a removal an earlier `mise upgrade` scheduled has no record mise's pages name; said, never guessed
+MISE_PRUNE_SAID = ("mise's pages name no record of a removal an earlier `mise upgrade` scheduled, so the update cannot "
+                   "tell whether one waits; the owner's switch that stops such removals is `upgrade.auto_prune = false` "
+                   "in mise's config")
+
+
 def update_claude_code(now, run=None, machine=None):
     """When this machine's Claude Code is behind the newest release, run the one update its
     install method allows (install_method.update_plan), before this run restarts anyone. New
@@ -1948,10 +1954,11 @@ def update_claude_code(now, run=None, machine=None):
         ok, first = False, f"{type(e).__name__}: {str(e)[:120]}"
     after = im.machine(write=True)
     got = after.get("installed")
+    prune = f"; {MISE_PRUNE_SAID}" if m.get("method") == "mise" and plan[1:2] == ["upgrade"] else ""
     if ok and got and pc.vkey(got) >= pc.vkey(m.get("released") or "0.0.0"):
-        log(f"Claude Code update: {m.get('installed')} -> {got} ({m.get('method')}, {' '.join(plan[1:])}): ok")
+        log(f"Claude Code update: {m.get('installed')} -> {got} ({m.get('method')}, {' '.join(plan[1:])}): ok{prune}")
         return got
-    log(f"Claude Code update: FAILED ({m.get('method')}, {' '.join(plan)}): now {got}; {first}")
+    log(f"Claude Code update: FAILED ({m.get('method')}, {' '.join(plan)}): now {got}; {first}{prune}")
     notify(f"pit-stop: Claude Code update to {m.get('released')} failed here ({m.get('method')}): {first}")
     return None
 
