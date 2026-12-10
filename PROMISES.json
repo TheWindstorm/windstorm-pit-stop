@@ -2731,7 +2731,7 @@
    "proven": "",
    "moved_why": "",
    "moved_by_person": "",
-   "filed": "By the maintainer's word, 2026-12-10: kind FALSE, but it needs a coincidence (a session's own /proc/<pid>/exe unreadable by its own account), so filed by rule 37 for 0.6.6; read in code only. G2.37's test stays as it is until this row is built."
+   "filed": "By the maintainer's word, 2026-12-10: kind FALSE, but it needs a coincidence (a session's own /proc/<pid>/exe unreadable by its own account), so filed for 0.6.6; read in code only. G2.37's test stays as it is until this row is built."
   },
   {
    "id": "P200",
@@ -2740,7 +2740,7 @@
    "owner": "maintainer",
    "first_ship_in": "0.6.6",
    "ship_in": "0.6.6",
-   "seen": "2026-12-10, read in the code at the 0.6.5 head, not seen on a machine: on Windows `_win_pid_state()` in `scripts/pitstop_common.py` reads a process with `OpenProcess` and `GetExitCodeProcess` (G3.13) and answers \"alive\" whenever the exit code is 259 (`STILL_ACTIVE`), so a process that ended with exit code 259 is read as running; and the pid is not paired with the process's creation time, so a pid Windows has given to a new process is read as the old session. The two limits were to come from Windstorm Tardigrade (the reboot skill), as built and tested code, after its 0.1.11 (aimed for 2026-12-10). Asked on 2026-12-10, its answer: not built yet, design text only; that date was given and missed. Its Windows work is in its 0.1.13 (its row T237), due 2026-12-23.",
+   "seen": "2026-12-10, read in the code at the 0.6.5 head, not seen on a machine: on Windows `_win_pid_state()` in `scripts/pitstop_common.py` reads a process with `OpenProcess` and `GetExitCodeProcess` (G3.13) and answers \"alive\" whenever the exit code is 259 (`STILL_ACTIVE`), so a process that ended with exit code 259 is read as running; and the pid is not paired with the process's creation time, so a pid Windows has given to a new process is read as the old session. The two limits were to come from Windstorm Tardigrade (the reboot skill), as built and tested code, after its 0.1.11 (aimed for 2026-12-10). Asked on 2026-12-10, its answer: not built yet, design text only; that date was given and missed. Its Windows work is in its 0.1.13 (its row T237), due 2026-12-23. Kind MISS, not FALSE, because the README now says it: a wrong \"alive\" needs a session that ended without removing its file and, after it, a pid reused (or an exit code of 259), a coincidence, and the person has been told. If a real Windows report shows an ended session listed as running with no coincidence, the row turns FALSE and holds the version it is due in.",
    "promise": "On Windows, `pid_state` uses the two limits as built and tested in Windstorm Tardigrade's T237 (its Windows CI leg green), copied with its tests: (1) a process counts as running only when `WaitForSingleObject(handle, 0)` answers `WAIT_TIMEOUT`, so an exit code of 259 is never read as running; (2) the pid is paired with its creation time (`GetProcessTimes`) against the session file's start, as T237 builds it. Anything not read stays \"could not be read\" (G3.13).",
    "test": "",
    "proven": "",
