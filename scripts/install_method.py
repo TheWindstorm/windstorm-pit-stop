@@ -648,7 +648,8 @@ def update_plan(m, cfg=None, which=shutil.which, env=None, settings=None):
         if f and f not in (os.path.join(pc.HOME, ".config", "mise", "config.toml"),):
             return None, f"pinned in a project's own file ({f.replace(pc.HOME, '~')}); Pit Stop moves only the global pin"
         if v and not VER.fullmatch(v):   # "latest" or a prefix: install what it now resolves to
-            return [mise, "upgrade", "claude"], None
+            # G6.34 (row P158): --no-prune, so the version a session still runs is not scheduled for removal
+            return [mise, "upgrade", "--no-prune", "claude"], None
         return [mise, "use", "-g", f"claude@{rel}"], None
     if method == "winget":
         return None, "WinGet updates run on Windows, where the helper does not run yet"

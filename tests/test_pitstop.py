@@ -6733,7 +6733,7 @@ def test_G6_11_update_plan_per_method(monkeypatch):
     g = os.path.join(im.pc.HOME, ".config", "mise", "config.toml")
     assert im.update_plan(_mach(method="mise", pin=[g, "2.1.322"]), cfg={}, which=w)[0] == \
         ["/usr/bin/mise", "use", "-g", "claude@2.1.326"]
-    assert im.update_plan(_mach(method="mise", pin=[g, "latest"]), cfg={}, which=w)[0] == ["/usr/bin/mise", "upgrade", "claude"]
+    assert im.update_plan(_mach(method="mise", pin=[g, "latest"]), cfg={}, which=w)[0] == ["/usr/bin/mise", "upgrade", "--no-prune", "claude"]
     # the mise program found through the shim's real path when mise is not on PATH
     assert im.update_plan(_mach(method="mise", pin=[g, "2.1.322"], real="/opt/m/mise"), cfg={},
                           which=lambda n: None)[0][0] == "/opt/m/mise"
@@ -10025,6 +10025,34 @@ def test_G6_32_on_windows_claude_updates_with_fleet_names_the_real_cause(monkeyp
     assert "not on Windows yet: nothing switched on" in su.CLAUDE_UPDATES_WIN_SAID
     assert "needs --fleet" not in su.CLAUDE_UPDATES_WIN_SAID
 
+
+def test_G6_34_the_helpers_mise_update_keeps_the_version_sessions_run(tmp_path, monkeypatch):
+    """Where Claude Code comes from mise and its pin is "latest" or a prefix, the helper's own update runs `mise upgrade`
+    with --no-prune, so the version it upgraded from is not scheduled for removal (mise's upgrade page: "The old version
+    is left in place and is not scheduled for removal."), and a session the helper did not restart keeps its files. A
+    fake mise records the flags it was given. An exact pin moves with `mise use -g`, which removes nothing. Row P158."""
+    rab = _rab(tmp_path, monkeypatch)
+    import install_method as im
+    rab.CFG["claude_updates"] = "auto"
+    monkeypatch.setattr(rab, "LIVE", True)
+    monkeypatch.setattr(rab, "notify", lambda msg: None)
+    os.makedirs(os.path.join(rab.BASE, "state"), exist_ok=True)
+    log = tmp_path / "mise-calls.log"
+    mise = tmp_path / "bin" / "mise"
+    mise.parent.mkdir()
+    mise.write_text(f"#!{sys.executable}\nimport sys\nopen({str(log)!r}, 'a').write(' '.join(sys.argv[1:]) + '\\n')\n")
+    mise.chmod(0o755)
+    monkeypatch.setattr(im, "machine", lambda **k: _mach(method="mise", installed="2.1.326", behind=False))
+    stampf = os.path.join(rab.BASE, "state", "claude-update.json")
+    for pin, want in (("latest", "upgrade --no-prune claude"), ("2.1", "upgrade --no-prune claude"),
+                      ("2.1.322", "use -g claude@2.1.326")):
+        log.write_text("")
+        if os.path.exists(stampf):
+            os.remove(stampf)
+        m = _mach(method="mise", released_seen=0.0, path=str(tmp_path / "shims" / "claude"), real=str(mise),
+                  pin=[None, pin])
+        assert rab.update_claude_code(50_000.0, machine=m) == "2.1.326", pin
+        assert log.read_text().splitlines() == [want], (pin, log.read_text())
 
 def test_G6_35_a_read_runs_no_tool_that_writes(tmp_path, monkeypatch):
     """Status (the needs-you list, and install_method.py when the person asks why there is no update), the checkup and
