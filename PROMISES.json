@@ -624,7 +624,7 @@
    "proven": "",
    "moved_why": "2026-12-09: a real sighting came (a tmux that did not answer, said as tmux not on PATH); due 0.6.5 by the maintainer's word, as a false line.",
    "moved_by_person": "",
-   "filed": ""
+   "filed": "By the maintainer's word, 2026-12-10: waits for a real report. Seen only in a reading of the code, not on a machine."
   },
   {
    "id": "P53",
@@ -836,12 +836,12 @@
    "issue": 126,
    "owner": "maintainer",
    "first_ship_in": "0.6.3",
-   "ship_in": "0.6.5",
+   "ship_in": "0.6.6",
    "seen": "2026-11-25, the suite of the 0.6.2 release head run on a Mac mini (macOS 27.2.1, arm64) in a test account by the Mac's own `/usr/bin/python3`. In `test_G12_18_the_walk_covers_what_decides_what_runs` the child started by the test runs `os.chmod(os.path.dirname(sys.executable), 0o777)`, meant for the stand-in Python the test made (`made_python()` in `tests/test_pitstop.py`, which relies on bash's `exec -a` to make the stand-in `sys.executable`). Apple's framework Python reports its own framework path instead, so the child tried to open `/Applications/Xcode.app/Contents/Developer/Library/Frameworks/Python3.framework/Versions/3.9/bin` to every account, and was refused (`PermissionError: [Errno 1] Operation not permitted`) only because another account on that machine owns it; its mode was read after as 755, unchanged. `test_G19_7_the_suites_lists_do_not_lean_on_the_machines_python` runs the same line (read in its code; its child's error is not in the output). On a Mac whose Python the account running the suite owns (a Homebrew, pyenv or uv Python, or Xcode installed by that account), the change would have gone through and stayed. 2026-12-01: the README prints the test line, so a person can reach it.",
    "promise": "A child a test starts changes a mode only after it has read that the folder is the one the test made (its real path under the test's made folder). Otherwise it changes nothing, stops, and the test is reported as not run here, with the reason, never as passed. What the two tests hold on Linux stays exactly as it is. Until this is built, the suite runs on no Mac account whose Python that account owns, and every Mac run names its Python.",
    "test": "test_G19_11_a_test_changes_a_mode_only_on_the_folder_it_made",
    "proven": "",
-   "moved_why": "Moved on 2026-12-05 by the maintainer's reviewer: the suite's own world on a Mac, not a road a person reaches; first of 0.6.5. Until then every Mac run names its Python, and none runs in an account whose Python it owns.",
+   "moved_why": "Moved by the maintainer's ruling 2026-12-10: kind MISS, and only a fault that loses something, runs something not asked for or says something false holds a release. Its code ships in 0.6.5; only its proof is due later. Before: Moved on 2026-12-05 by the maintainer's reviewer: the suite's own world on a Mac, not a road a person reaches; first of 0.6.5. Until then every Mac run names its Python, and none runs in an account whose Python it owns.",
    "moved_by_person": ""
   },
   {
@@ -1043,7 +1043,8 @@
    "test": "",
    "proven": "",
    "moved_why": "Moved on 2026-12-01 by the maintainer's word: seen only in a planted world or in the code, on no real machine; first of 0.6.5. Until then the README's edge stays as it is.",
-   "moved_by_person": ""
+   "moved_by_person": "",
+   "filed": "By the maintainer's word, 2026-12-10: waits for a real report. Seen only in a made home, not on a machine in use."
   },
   {
    "id": "P82",
@@ -1086,7 +1087,8 @@
    "test": "",
    "proven": "",
    "moved_why": "Moved on 2026-12-01 by the maintainer's word: seen only in a planted world or in the code, on no real machine; first of 0.6.5. Until then the README's edge stays as it is.",
-   "moved_by_person": ""
+   "moved_by_person": "",
+   "filed": "By the maintainer's word, 2026-12-10: waits for a real report. Seen only in a made home, not on a machine in use."
   },
   {
    "id": "P85",
@@ -1158,7 +1160,8 @@
    "test": "",
    "proven": "",
    "moved_why": "Moved on 2026-12-01 by the maintainer's word: seen only in a planted world or in the code, on no real machine; first of 0.6.5. Until then the README's edge stays as it is.",
-   "moved_by_person": ""
+   "moved_by_person": "",
+   "filed": "By the maintainer's word, 2026-12-10: waits for a real report. Seen only in a reading of the code, not on a machine."
   },
   {
    "id": "P90",
@@ -1706,12 +1709,12 @@
    "issue": 191,
    "owner": "maintainer",
    "first_ship_in": "0.6.5",
-   "ship_in": "0.6.5",
+   "ship_in": "0.6.6",
    "seen": "2026-12-01: row P115 says what is so for every skip, not which skip it was. The list could name it.",
    "promise": "The list prints the helper's own words for its last skip of a session, when they are under an hour old.",
    "test": "",
    "proven": "",
-   "moved_why": "",
+   "moved_why": "Moved by the maintainer's ruling 2026-12-10: kind MISS, and only a fault that loses something, runs something not asked for or says something false holds a release.",
    "moved_by_person": ""
   },
   {
@@ -1720,12 +1723,12 @@
    "issue": 192,
    "owner": "maintainer",
    "first_ship_in": "0.6.5",
-   "ship_in": "0.6.5",
+   "ship_in": "0.6.6",
    "seen": "2026-12-01, seen on a stock Linux guest: the fleet helper typed its question into a session whose Pit Stop hooks were not loaded (the older road) and restart.log had no line of it; the next look only said it had asked in a typed note. On the hooked road the line was there.",
    "promise": "When the helper types its question into a session, the log says so, whether the session's hooks are loaded or not.",
    "test": "",
    "proven": "",
-   "moved_why": "",
+   "moved_why": "Moved by the maintainer's ruling 2026-12-10: kind MISS, and only a fault that loses something, runs something not asked for or says something false holds a release.",
    "moved_by_person": ""
   },
   {
@@ -1762,12 +1765,12 @@
    "issue": 195,
    "owner": "maintainer",
    "first_ship_in": "0.6.5",
-   "ship_in": "0.6.5",
+   "ship_in": "0.6.6",
    "seen": "2026-12-01, in made-up homes whose service manager refuses or is missing: fleet setup wrote its launcher, restart.json and the timer files, and only then found that nothing could be started. Released 0.6.3 and the 0.6.4 build do the same. Not seen on a real machine.",
    "promise": "Before its first fleet write, setup asks the user's service manager. Where it gets no answer, nothing of fleet mode is made, and the answer and the one step are printed.",
    "test": "test_G12_61_fleet_setup_asks_before_its_first_write",
    "proven": "",
-   "moved_why": "",
+   "moved_why": "Moved by the maintainer's ruling 2026-12-10: kind MISS, and only a fault that loses something, runs something not asked for or says something false holds a release. Its code ships in 0.6.5; only its proof is due later.",
    "moved_by_person": ""
   },
   {
@@ -1782,7 +1785,8 @@
    "test": "test_G12_62_after_a_refused_start_setup_names_what_it_left",
    "proven": "",
    "moved_why": "",
-   "moved_by_person": ""
+   "moved_by_person": "",
+   "filed": "By the maintainer's word, 2026-12-10: waits for a real report. Built and tested; seen only in made-up homes whose service manager refuses."
   },
   {
    "id": "P124",
@@ -1790,12 +1794,12 @@
    "issue": 197,
    "owner": "maintainer",
    "first_ship_in": "0.6.5",
-   "ship_in": "0.6.5",
+   "ship_in": "0.6.6",
    "seen": "2026-12-01, in made-up homes: where a folder could not be written, fleet setup ended with a Python traceback at its step 4 or 6, after it had written part of what it makes. Released 0.6.3 and the 0.6.4 build do the same. Not seen on a real machine.",
    "promise": "A failed write in setup's fleet steps is a named stop: what was written so far, the file that failed, a non-zero exit and no traceback.",
    "test": "test_G12_63_a_failed_write_is_a_named_stop",
    "proven": "",
-   "moved_why": "",
+   "moved_why": "Moved by the maintainer's ruling 2026-12-10: kind MISS, and only a fault that loses something, runs something not asked for or says something false holds a release. Its code ships in 0.6.5; only its proof is due later.",
    "moved_by_person": ""
   },
   {
@@ -1832,12 +1836,12 @@
    "issue": 206,
    "owner": "maintainer",
    "first_ship_in": "0.6.5",
-   "ship_in": "0.6.5",
+   "ship_in": "0.6.6",
    "seen": "2026-12-04, read in Claude Code 2.1.336's own code: /restart (alias /update) is offered only on macOS or Linux, with a terminal on both sides, the native install and a server setting on; on native Windows it is not offered; a /restart not typed at the prompt is refused. Not yet seen on Windows.",
    "promise": "At each new Claude Code version the maintainer checks again whether /restart is offered on Windows, by a sighting on a Windows test account or in Anthropic's published notes, since from 2.1.339 its code cannot be read (P171); when Claude Code offers /restart on Windows, fleet mode's Windows words change in the next release and a way to type it there is planned, with its own sighting on a Windows test account before it ships. Until then the row stays open.",
    "test": "",
    "proven": "",
-   "moved_why": "",
+   "moved_why": "Moved by the maintainer's ruling 2026-12-10: kind MISS, and only a fault that loses something, runs something not asked for or says something false holds a release.",
    "moved_by_person": ""
   },
   {
@@ -1874,12 +1878,12 @@
    "issue": 214,
    "owner": "maintainer",
    "first_ship_in": "0.6.5",
-   "ship_in": "0.6.5",
+   "ship_in": "0.6.6",
    "seen": "A session with Remote Control connected answered the helper's /restart with Claude Code's own words \"Can't restart while Remote Control is connected. To use the installed version, exit and start Claude Code again, then run /resume.\" (Claude Code 2.1.332, once). The helper logged only \"/restart refused by Claude Code (see its pane)\" and waited 6 hours.",
    "promise": "The helper says the reason in plain words, read from Claude Code's refusal line, and the one thing that ends it (Remote Control disconnects). It tries again at its next normal run after the refusal line no longer applies: never by typing /restart into a pane that still shows the refusal, never more than once per run.",
    "test": "",
    "proven": "",
-   "moved_why": "",
+   "moved_why": "Moved by the maintainer's ruling 2026-12-10: kind MISS, and only a fault that loses something, runs something not asked for or says something false holds a release.",
    "moved_by_person": ""
   },
   {
@@ -1888,12 +1892,12 @@
    "issue": 217,
    "owner": "maintainer",
    "first_ship_in": "0.6.5",
-   "ship_in": "0.6.5",
+   "ship_in": "0.6.6",
    "seen": "2026-12-04, read in the code of the 0.6.4 release head (not yet seen on a machine), after the suite's Windows run: the folder-trust reading in scripts/pitstop_common.py walks a folder's real path up to its root and compares each folder with the keys of Claude Code's account file as they are written on Linux and macOS. On Windows the root is a drive (C:\\), not \"/\", and the form Claude Code writes those keys in there (separator, drive letter case) has not been read, so a folder Claude Code trusts may read as untrusted. In 0.6.4 only the fleet helper and its needs-you page ask this, and neither runs on Windows.",
    "promise": "Before the fleet helper runs on Windows, the folder-trust reading compares folders in the form Claude Code itself writes them there, read on a Windows machine first, and walks up to the drive's root; a trusted folder reads as trusted and an untrusted one as untrusted.",
    "test": "",
    "proven": "",
-   "moved_why": "",
+   "moved_why": "Moved by the maintainer's ruling 2026-12-10: kind MISS, and only a fault that loses something, runs something not asked for or says something false holds a release.",
    "moved_by_person": ""
   },
   {
@@ -1902,12 +1906,12 @@
    "issue": 218,
    "owner": "maintainer",
    "first_ship_in": "0.6.5",
-   "ship_in": "0.6.5",
+   "ship_in": "0.6.6",
    "seen": "2026-12-04, read in the code of the 0.6.4 release head (not yet seen on a machine), after the suite's Windows run: on Windows npm installs Claude Code as a claude.cmd launcher in npm's own folder, which is not a link to the package. The install reading names an npm install only by a real path inside node_modules/@anthropic-ai/claude-code, so it reads that launcher as an install Pit Stop does not know, and status cannot name an npm install on Windows. (Python's PATH search does find .exe and .cmd launchers there; a mise launcher is named by its folder, whatever its extension.)",
    "promise": "On Windows an npm install of Claude Code, reached through its claude.cmd launcher, is named as npm with its version, and the one command that moves it is named where Pit Stop knows it.",
    "test": "",
    "proven": "",
-   "moved_why": "",
+   "moved_why": "Moved by the maintainer's ruling 2026-12-10: kind MISS, and only a fault that loses something, runs something not asked for or says something false holds a release.",
    "moved_by_person": ""
   },
   {
@@ -1958,12 +1962,12 @@
    "issue": 222,
    "owner": "maintainer",
    "first_ship_in": "0.6.5",
-   "ship_in": "0.6.5",
+   "ship_in": "0.6.6",
    "seen": "2026-12-04, read in tests/test_promises.py at the 0.6.4 release head: the gate asks for a 'proven' line only of a row due in an older version than the one being built. So a version can be tagged over a row due in it whose test leans on a stand-in for how Claude Code, tmux, the service manager, git or GitHub answers, with no real machine having seen it. Row P95 (G4.50), due 0.6.4, is one: its test types into a stand-in session, and its 'proven' line is empty. The rows do not say which tests lean on a stand-in.",
    "promise": "Every row says in 'stand_in' what its test stands in for when its verdict leans on how Claude Code, tmux, the service manager, git or GitHub answers, or 'none'. The tests refuse a version while a row due in it has a stand-in and an empty 'proven' line, so a row like that is seen on a real machine before its version is tagged, not after. A planted row with a stand-in and no 'proven' line turns the test red.",
    "test": "",
    "proven": "",
-   "moved_why": "",
+   "moved_why": "Moved by the maintainer's ruling 2026-12-10: kind MISS, and only a fault that loses something, runs something not asked for or says something false holds a release.",
    "moved_by_person": ""
   },
   {
@@ -1972,12 +1976,12 @@
    "issue": 223,
    "owner": "maintainer",
    "first_ship_in": "0.6.5",
-   "ship_in": "0.6.5",
+   "ship_in": "0.6.6",
    "seen": "2026-12-05, once, on one Windows 11 laptop in a test account, with Claude Code 2.1.336 and 2.1.337 from Anthropic's native installer: the native installer on Windows keeps each version as a file and its claude.exe is a copy, not a link. The install reading names a native install only by a real path inside .local/share/claude/, so it reads ~\\.local\\bin\\claude.exe as \"installed in a way Pit Stop does not know\", and status and setup cannot name the native install on Windows.",
    "promise": "On Windows a native install of Claude Code, reached through ~\\.local\\bin\\claude.exe, is named as Anthropic's native installer with its version, and the one command that moves it is named where Pit Stop knows it.",
    "test": "",
    "proven": "",
-   "moved_why": "",
+   "moved_why": "Moved by the maintainer's ruling 2026-12-10: kind MISS, and only a fault that loses something, runs something not asked for or says something false holds a release.",
    "moved_by_person": ""
   },
   {
@@ -2060,10 +2064,10 @@
    "issue": 275,
    "owner": "maintainer",
    "first_ship_in": "0.6.5",
-   "ship_in": "0.6.5",
+   "ship_in": "0.6.6",
    "test": "",
    "proven": "",
-   "moved_why": "",
+   "moved_why": "Moved by the maintainer's ruling 2026-12-10: kind MISS, and only a fault that loses something, runs something not asked for or says something false holds a release.",
    "moved_by_person": ""
   },
   {
@@ -2074,10 +2078,10 @@
    "issue": 276,
    "owner": "maintainer",
    "first_ship_in": "0.6.5",
-   "ship_in": "0.6.5",
+   "ship_in": "0.6.6",
    "test": "",
    "proven": "",
-   "moved_why": "",
+   "moved_why": "Moved by the maintainer's ruling 2026-12-10: kind MISS, and only a fault that loses something, runs something not asked for or says something false holds a release.",
    "moved_by_person": ""
   },
   {
@@ -2086,12 +2090,12 @@
    "issue": 229,
    "owner": "maintainer",
    "first_ship_in": "0.6.5",
-   "ship_in": "0.6.5",
+   "ship_in": "0.6.6",
    "seen": "2026-12-05, on a Mac test account and read in the code: open_scan walks every file of each Pit Stop copy and, for each file, calls pwd.getpwall() once per group on its folder chain, keeping nothing between files. Counted on Linux: about 2,600 calls for a tree of 1,300 files. On the Mac one call took 0.018 to 0.028 s, so one scan took about a minute (Linux: about 0.001 s a call). The restart helper's refresh and the needs-you list run it; no hook does. Not seen by us: on a Mac whose account list comes from a directory server, each call can be far slower than 0.02 s.",
    "promise": "One scan reads the account list once, and each group's members once, however many files it walks.",
    "test": "test_G12_72_one_scan_reads_the_account_list_once",
    "proven": "",
-   "moved_why": "",
+   "moved_why": "Moved by the maintainer's ruling 2026-12-10: kind MISS, and only a fault that loses something, runs something not asked for or says something false holds a release.",
    "moved_by_person": ""
   },
   {
@@ -2100,12 +2104,12 @@
    "issue": 230,
    "owner": "maintainer",
    "first_ship_in": "0.6.5",
-   "ship_in": "0.6.5",
+   "ship_in": "0.6.6",
    "seen": "2026-12-05, a Windows laptop of ours (Claude Code from mise; one session two days old on 2.1.322 while 2.1.337 was installed): the person was told to end the session and start it again with `claude --continue`, which takes the newest conversation in that folder, and the folder held two. On Windows, Pit Stop's needs-you list says only \"end each at a break and start it again with claude --resume\", naming neither the session's folder nor its id, though `~/.claude/sessions/<pid>.json` holds both there.",
    "promise": "On Windows, the needs-you list gives each session to restart by hand two lines to type in PowerShell at a break: `Set-Location '<its folder>'`, then `claude --resume <its session id>`, the folder quoted as PowerShell reads it (a single quote doubled). It never offers `--continue`.",
    "test": "test_G8_17_on_windows_each_session_to_restart_by_hand_has_its_own_two_lines",
    "proven": "",
-   "moved_why": "",
+   "moved_why": "Moved by the maintainer's ruling 2026-12-10: kind MISS, and only a fault that loses something, runs something not asked for or says something false holds a release.",
    "moved_by_person": ""
   },
   {
@@ -2114,12 +2118,12 @@
    "issue": 231,
    "owner": "maintainer",
    "first_ship_in": "0.6.5",
-   "ship_in": "0.6.5",
+   "ship_in": "0.6.6",
    "seen": "2026-12-05, a Windows laptop of ours, mise with `claude = \"latest\"`: after a `mise upgrade claude` (run there by hand, not by Pit Stop), mise listed the version a running session still used as \"pruning pending\", and a later `mise ls claude` tried to uninstall it; only the running program's hold on its file stopped that. mise's help (2026.12.3) says `mise upgrade` removes the version it upgraded from after `upgrade.prune_after`, at a later mise command, unless `--no-prune` is passed. Read in the code at the 0.6.4 head: where Claude Code comes from mise and its pin is \"latest\" or a prefix, the restart helper's opt-in update runs `mise upgrade claude` with no such flag, so a session the helper does not restart (held, or a name it is told to leave) can be left on a version mise later removes. Not seen by us: Claude Code running on from a removed folder.",
    "promise": "The helper's own update of Claude Code never leads to removing a version a running session still uses: its `mise upgrade` passes `--no-prune`. mise's pages name no record of a removal an earlier `mise upgrade` scheduled, so the update cannot tell whether one waits; its log line says so, with the owner's switch that stops such removals (`upgrade.auto_prune = false` in mise's config).",
    "test": "test_G6_34_the_helpers_mise_update_keeps_the_version_sessions_run",
    "proven": "",
-   "moved_why": "",
+   "moved_why": "Moved by the maintainer's ruling 2026-12-10: kind MISS, and only a fault that loses something, runs something not asked for or says something false holds a release. Its code ships in 0.6.5; only its proof is due later.",
    "moved_by_person": ""
   },
   {
@@ -2128,12 +2132,12 @@
    "issue": 232,
    "owner": "maintainer",
    "first_ship_in": "0.6.5",
-   "ship_in": "0.6.5",
+   "ship_in": "0.6.6",
    "seen": "2026-12-05, the same laptop: a `mise ls claude`, run there as a read by one of our own agents (not by Pit Stop), ran mise's deferred prune and tried to uninstall the version a running session used. Read in the code at the 0.6.4 head: Pit Stop's reads run no mise subcommand; where the first claude on PATH is mise's shim and its folder names no version, they run `<shim> --version`. On a Linux test box with mise 2026.12.3 that shim run installed nothing and removed nothing; a Windows shim is not seen. No test holds any of this.",
    "promise": "A read never runs a tool that writes: status, the checkup, the needs-you list and the report run nothing through mise, neither a mise subcommand nor a claude shim (a shim is mise itself, and can install a missing version). The version is read from the names in mise's installs folder; where it cannot be read so, it is said not known, never an error. Where claude's own list of sessions is therefore not read, each read says so, never that no session runs.",
    "test": "test_G6_35_a_read_runs_no_tool_that_writes",
    "proven": "",
-   "moved_why": "",
+   "moved_why": "Moved by the maintainer's ruling 2026-12-10: kind MISS, and only a fault that loses something, runs something not asked for or says something false holds a release. Its code ships in 0.6.5; only its proof is due later.",
    "moved_by_person": ""
   },
   {
@@ -2142,12 +2146,12 @@
    "issue": 233,
    "owner": "maintainer",
    "first_ship_in": "0.6.5",
-   "ship_in": "0.6.5",
+   "ship_in": "0.6.6",
    "seen": "2026-12-05, read in the tests and the workflow at the 0.6.4 head: the suite's gate (the report a run ends with, in `tests/conftest.py`) has no time limit of its own on any system, and the workflow's jobs set none, so GitHub's default of 360 minutes is the only end: a test whose child hangs holds the run that long. The Windows jobs read that day, 145693620952 and 145693621094 (run 47526342997), and the windows-answers jobs ran so.",
    "promise": "On every system where the gate runs, it has its own time limit; at that limit it stops the run and every child the run started there (on Windows by a Job Object), and says which test was running.",
    "test": "test_G19_16_the_gate_stops_at_its_own_limit",
    "proven": "",
-   "moved_why": "",
+   "moved_why": "Moved by the maintainer's ruling 2026-12-10: kind MISS, and only a fault that loses something, runs something not asked for or says something false holds a release.",
    "moved_by_person": ""
   },
   {
@@ -2213,12 +2217,12 @@
    "issue": 241,
    "owner": "maintainer",
    "first_ship_in": "0.6.5",
-   "ship_in": "0.6.5",
+   "ship_in": "0.6.6",
    "seen": "2026-12-08, read on a Linux machine with about a hundred Claude Code sessions, Claude Code 2.1.339 installed. Claude Code's folder of version locks, `~/.local/state/claude/locks`, held 115 files; 106 of them were one per process (named `<version>#<pid>.lock`). All 106 processes were running Claude Code, and 105 of them held a lock for a version older than the one installed (the oldest 2.1.332). Seen once, on 2026-12-07 at about 11:00 UTC, when the same folder held 778 files: the machine's load rose for about half an hour while the sessions checked the locks' processes one by one. That is a sighting; Claude Code's own code was not read. Pit Stop reads none of this: at 2ecf69d no code, row or codon reads that folder, so the checkup says nothing about it.",
    "promise": "On Linux the checkup prints one line about Claude Code's version locks: the folder it read, how many files it holds, how many running Claude Code sessions hold a lock for a version older than the one installed (and the oldest), and how many locks belong to sessions that have ended. A process counts as running only when it is alive and named as Claude Code (`claude`, or a bare version name); a process that is gone, or alive under another program's name (its number used again), counts as ended; when the process list cannot be read, the line says \"could not be read\" and counts nothing as ended. One process-list read covers every lock, never one per lock. The line reaches the needs-you list only when a lock belongs to an ended session or the folder holds more than 200 files; 200 is Pit Stop's own threshold, not a limit of Claude Code. Pit Stop never opens, changes or removes a lock file. On a Mac the line says the folder is not read on this system.",
    "test": "test_G6_37_the_checkup_counts_version_locks_and_the_sessions_that_hold_them",
    "proven": "",
-   "moved_why": "",
+   "moved_why": "Moved by the maintainer's ruling 2026-12-10: kind SEES, and only a fault that loses something, runs something not asked for or says something false holds a release.",
    "moved_by_person": "",
    "filed": ""
   },
@@ -2228,12 +2232,12 @@
    "issue": 242,
    "owner": "maintainer",
    "first_ship_in": "0.6.5",
-   "ship_in": "0.6.5",
+   "ship_in": "0.6.6",
    "seen": "2026-12-08, read on a Linux machine with Claude Code 2.1.340 in an empty home, no sign-in, with an API key the service refused (so no model answered). `/autocompact` showed Opus 5.5's window as \"auto (400k tokens)\". Choosing 500k there wrote `\"modelSettings\": {\"claude-opus-5-5\": {\"autoCompactWindow\": 500000}}` to the user's `~/.claude/settings.json`. With `CLAUDE_CODE_AUTO_COMPACT_WINDOW` at 700000 in the folder's `.claude/settings.local.json`, `/autocompact` showed \"700k tokens (from CLAUDE_CODE_AUTO_COMPACT_WINDOW)\" and said the variable takes precedence. Seen earlier on another Linux machine, signed in, after restarts into 2.1.335 and 2.1.337 (2026-12-03, 2026-12-06): Claude Code's dialog \"Autocompact now defaults to 400k tokens\" with Apply and Keep choices, drawn in the input box's place; read from 2.1.335's code (not run), it is asked once per account per computer, an Apply saves the same `modelSettings` key, and the variable outranks it. At 2d516bc Pit Stop reads only the variable: in a folder that sets none, its first window for a 1M model is 500K, above Claude Code's 400K auto, and it gives no \"instead of\" and no cost; `modelSettings` is not read.",
    "promise": "In a folder that sets no window, the checkup and /pit-stop optimize say the window Claude Code uses there: the user's `modelSettings.<model>.autoCompactWindow` or top-level `autoCompactWindow` when it is a number, otherwise Claude Code's auto, by the size seen for that model and version, or \"not known\". A window Pit Stop suggests above that number is said as a raise, with the estimated rise in cache reads, as a lowering says its saving. Pit Stop writes no `modelSettings` key.",
    "test": "test_G2_42_an_unset_window_is_claude_codes_own",
    "proven": "",
-   "moved_why": "",
+   "moved_why": "Moved by the maintainer's ruling 2026-12-10: kind SEES, and only a fault that loses something, runs something not asked for or says something false holds a release.",
    "moved_by_person": "",
    "filed": ""
   },
@@ -2303,12 +2307,12 @@
    "issue": 247,
    "owner": "maintainer",
    "first_ship_in": "0.6.5",
-   "ship_in": "0.6.5",
+   "ship_in": "0.6.6",
    "seen": "2026-12-09, on a Linux machine, at 0.6.4's tag-day re-read: /restart's platform gate was read again for the newest Claude Code. The gate's function was found in 2.1.337's native program, which carries readable JavaScript, and not in 2.1.340's. From 2.1.339 or earlier, after 2.1.337, the native program is about 295 MB against 428 MB, holds far fewer occurrences of `function ` and of the word macos, and the gate's function is not found; 2.1.338 was not on that disk. The npm package of 2.1.340 holds only a native wrapper. So reading Claude Code's code, the maintainer's road to settle what it does, is closed from that version.",
    "promise": "Where Claude Code's code cannot be read, a claim about what it does rests on a sighting (a test account, a stock machine, a scratch home) or on Anthropic's published notes, and Pit Stop's words name which, with the version seen. A claim read in an older version's code names that version and says nothing of newer ones. The open rows whose re-read leaned on reading Claude Code's code move to a sighting: P129 (whether /restart is offered on Windows, at each version), P139 (the version fleet mode's Windows words name) and P128 (a session's folder taken from its process's working folder, read in 2.1.336's code). Words already shipped that name the version read stay as they are until a release touches them.",
    "test": "test_G4_76_a_claim_about_claude_code_names_its_road",
    "proven": "",
-   "moved_why": "",
+   "moved_why": "Moved by the maintainer's ruling 2026-12-10: kind MISS, and only a fault that loses something, runs something not asked for or says something false holds a release.",
    "moved_by_person": ""
   },
   {
@@ -2443,12 +2447,12 @@
    "issue": 259,
    "owner": "maintainer",
    "first_ship_in": "0.6.5",
-   "ship_in": "0.6.5",
+   "ship_in": "0.6.6",
    "seen": "2026-11-25 to 2026-12-03: a stock Ubuntu desktop has no git, and Claude Code's plugin install clones with it.",
    "promise": "The README says, word for word: \"You also need git: Claude Code's plugin install clones with it. A stock Ubuntu desktop has none: sudo apt install git, typed in a terminal of your own.\"",
    "test": "test_G14_6_the_readme_says_git_is_needed",
    "proven": "",
-   "moved_why": "",
+   "moved_why": "Moved by the maintainer's ruling 2026-12-10: kind MISS, and only a fault that loses something, runs something not asked for or says something false holds a release. Its code ships in 0.6.5; only its proof is due later.",
    "moved_by_person": ""
   },
   {
@@ -2457,12 +2461,12 @@
    "issue": 260,
    "owner": "maintainer",
    "first_ship_in": "0.6.5",
-   "ship_in": "0.6.5",
+   "ship_in": "0.6.6",
    "seen": "2026-12-03, three reboots of a fresh desktop: a person asked what brings sessions back after a reboot; the README does not say.",
    "promise": "The README says: \"Pit Stop works inside sessions; it has no part that runs at boot. To bring sessions back after a reboot, use [Windstorm Tardigrade](https://github.com/TheWindstorm/windstorm-tardigrade).\"",
    "test": "test_G14_7_the_readme_says_what_brings_sessions_back_after_a_reboot",
    "proven": "",
-   "moved_why": "",
+   "moved_why": "Moved by the maintainer's ruling 2026-12-10: kind MISS, and only a fault that loses something, runs something not asked for or says something false holds a release. Its code ships in 0.6.5; only its proof is due later.",
    "moved_by_person": ""
   },
   {
@@ -2471,12 +2475,12 @@
    "issue": 261,
    "owner": "maintainer",
    "first_ship_in": "0.6.5",
-   "ship_in": "0.6.5",
+   "ship_in": "0.6.6",
    "seen": "2026-12-03, read in code: fleet mode reaches Herdr panes only through tmux; the README's \"Sessions in Herdr\" does not say so.",
    "promise": "The README's \"Sessions in Herdr\" says in one sentence that fleet mode in Herdr needs tmux.",
    "test": "",
    "proven": "",
-   "moved_why": "",
+   "moved_why": "Moved by the maintainer's ruling 2026-12-10: kind MISS, and only a fault that loses something, runs something not asked for or says something false holds a release.",
    "moved_by_person": ""
   },
   {
@@ -2517,7 +2521,7 @@
    "seen": "2026-12-03, a fresh desktop on Python 3.14.4 ran the hooks. CI runs Linux on 3.9, 3.10 and 3.13, Windows on 3.10 and 3.13, macOS on Apple's python3 and 3.13 (`.github/workflows/tests.yml`); no 3.14.",
    "promise": "CI runs the whole suite on Python 3.14 (ubuntu-24.04).",
    "test": "test_G19_18_ci_runs_the_suite_on_python_3_14",
-   "proven": "",
+   "proven": "2026-12-10, CI only: run 48526128764 on 70f6bd2, job \"test (3.14)\" on GitHub's ubuntu-24.04 image, Python 3.14.10: test_G19_18_ci_runs_the_suite_on_python_3_14 PASSED by name and the whole suite ran (458 passed). No stand-in: the leg runs the suite itself.",
    "moved_why": "",
    "moved_by_person": ""
   },
@@ -2627,12 +2631,12 @@
    "issue": 272,
    "owner": "maintainer",
    "first_ship_in": "0.6.5",
-   "ship_in": "0.6.5",
+   "ship_in": "0.6.6",
    "seen": "2026-12-10, a stock Ubuntu 24.04 guest, Pit Stop 0.6.4 with Claude Code 2.1.341: `/pit-stop setup --undo` printed \"5. ~/work: window and idle point left as you set them since (None, None)\" for a folder whose settings file held neither of the two points after it was changed by hand. The program's own value None reaches the person (`scripts/setup.py` line 1815 in 0.6.4's code).",
    "promise": "Where undo says a folder's window and idle point were left as the person set them since, each one not set in that folder now is said as \"not set in this folder now\", never as a program value such as None.",
    "test": "test_G13_7_undo_says_a_point_not_set_now_in_words",
    "proven": "",
-   "moved_why": "",
+   "moved_why": "Moved by the maintainer's ruling 2026-12-10: kind MISS, and only a fault that loses something, runs something not asked for or says something false holds a release. Its code ships in 0.6.5; only its proof is due later.",
    "moved_by_person": ""
   },
   {
