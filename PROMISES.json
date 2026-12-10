@@ -1440,10 +1440,10 @@
    "owner": "maintainer",
    "first_ship_in": "0.6.4",
    "ship_in": "0.6.4",
-   "seen": "2026-12-01, read in the code and in a made session list: the list of sessions is keyed by session id, and a resumed session can leave its old row beside its new one. Read last, the dead row hid the live session from every list while the needs-you list said that nothing needs you. Released 0.6.3 does the same. Not seen on a real machine. 2026-12-10, on a stock Ubuntu 24.04 guest with Pit Stop 0.6.4: not made: on Claude Code 2.1.332 and 2.1.341, resuming the killed session removed its row, so two rows with one id did not stand.",
+   "seen": "2026-12-01, read in the code and in a made session list: the list of sessions is keyed by session id, and a resumed session can leave its old row beside its new one. Read last, the dead row hid the live session from every list while the needs-you list said that nothing needs you. Released 0.6.3 does the same. Not seen on a real machine.",
    "promise": "Of two rows with one session id, the row whose process runs is the session's, whichever file is read first.",
    "test": "test_G3_12_a_dead_row_never_hides_the_live_one",
-   "proven": "",
+   "proven": "2026-12-10, on a stock Ubuntu 24.04 guest (a throwaway VM), Pit Stop 0.6.4 installed from the public catalog and checked file by file against tag 2fa6557, Claude Code 2.1.332 and 2.1.341: the world this row guards did not arise; resuming a killed session removed its old row, so two rows with one id did not stand. The code's choice is held by its test. A real sighting of two rows with one id reopens this row.",
    "moved_why": "",
    "moved_by_person": ""
   },
