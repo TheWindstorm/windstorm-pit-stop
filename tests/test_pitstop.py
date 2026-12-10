@@ -10476,6 +10476,10 @@ def test_G4_69_a_stall_while_typing_is_read_again(tmp_path, monkeypatch):
     with no Enter, anything else is left alone and the person is told, and an Enter with no answer counts as sent."""
     import subprocess
     text = "[AUTOMATED pit-stop restart, not your user] a note"
+    marks = []
+
+    def target(herdr):
+        return "herdr://p1" if herdr else "%1"
 
     def run(stall, box0="", lands=True, herdr=False):
         """STALL: the steps that get no answer ("text", "check", "enter", "reread"). BOX0: the box before typing
@@ -10529,8 +10533,12 @@ def test_G4_69_a_stall_while_typing_is_read_again(tmp_path, monkeypatch):
         monkeypatch.setattr(rab, "herdr", herdr_)
         monkeypatch.setattr(rab, "screen", screen)
         rab.TYPED.clear()
-        got = rab.type_line(rab.HERDR + "p1" if herdr else "%1", text)
+        got = rab.type_line(target(herdr), text)
         log = open(rab.LOG).read() if os.path.exists(rab.LOG) else ""
+        d = os.path.join(rab.BASE, "state", "stalled")
+        for n in sorted(os.listdir(d)) if os.path.isdir(d) else []:
+            m = json.load(open(os.path.join(d, n)))
+            marks.append({k: m[k] for k in ("target", "text", "why")})
         return got, keys, box[0], told, log
 
     for herdr in (False, True):
@@ -10539,9 +10547,11 @@ def test_G4_69_a_stall_while_typing_is_read_again(tmp_path, monkeypatch):
             got, keys, box, told, log = run(st, herdr=herdr)
             assert got == (False, "stall") and "enter" not in keys and "ctrl-u" in keys and box == "", (st, keys, box)
             assert told == [] and "stopped answering" in log and "cleared" in log, log
-        # (2) the text got no answer and did not land: the box is empty, nothing to clear, no Enter
+        # (2) the text got no answer and did not land: the box is empty, nothing to clear, no Enter; the session is
+        # marked, so the next run reads its box again (the text may land later)
         got, keys, box, told, log = run(["text"], lands=False, herdr=herdr)
         assert got == (False, "stall") and keys == ["text"] and box == "" and told == [], (keys, told)
+        assert marks[-1] == {"target": target(herdr), "text": text, "why": "empty"}, marks
         # (3) someone else's text is in the box with ours: left alone (no Ctrl-U), the person is told, no Enter
         got, keys, box, told, log = run(["text"], box0="my own words ", herdr=herdr)
         assert got == (False, "stall") and keys == ["text"] and box.startswith("my own words"), (keys, box)
@@ -10549,15 +10559,83 @@ def test_G4_69_a_stall_while_typing_is_read_again(tmp_path, monkeypatch):
         # (4) the screen cannot be read again either: nothing more is pressed, the person is told
         got, keys, box, told, log = run(["text", "reread"], herdr=herdr)
         assert got == (False, "stall") and keys == ["text"] and len(told) == 1, (keys, told)
-        # (5) the Enter got no answer: counted as sent, so the note is never typed a second time
+        # (5) the Enter got no answer: not known whether it went in (never said sent); the list is put away all the
+        # same, so the note is never typed a second time, and the session is marked for the next run's read
         got, keys, box, told, log = run(["enter"], herdr=herdr)
-        assert got == (True, "") and keys == ["text", "enter"] and told == [], (got, keys)
-        assert "no answer to the Enter" in log and "counted as sent" in log, log
+        assert got == (True, "unknown") and keys == ["text", "enter"] and told == [], (got, keys)
+        assert "no answer to the Enter; not known whether it went in" in log and "sent" not in log, log
+        assert marks[-1] == {"target": target(herdr), "text": text, "why": "enter"}, marks
         # no stall: as before
         got, keys, box, told, log = run([], herdr=herdr)
         assert got == (True, "") and keys == ["text", "enter"] and told == []
     import restart_at_break
     assert "stall" in restart_at_break.TYPED_WHY        # the one line after a note names it (G4.77)
+    assert restart_at_break.typed_said("the note", True, "unknown") == (
+        "the note: not known whether it went in (no answer to the Enter)")
+
+
+def test_G4_69_the_next_run_reads_a_stalled_box_again(tmp_path, monkeypatch):
+    """Ruled for P121 (2026-12-10): a session marked after an Enter with no answer, or after an empty
+    read once its typing stalled, has its box read again at the next run. A note of ours alone, whole or in part, is
+    cleared and said as not sent, and the person is told; anything else is left and the person is told; an empty box
+    is said and nobody is told. A gone pane or a dry run presses nothing; a screen still giving no answer keeps the
+    mark for the run after."""
+    import subprocess
+    text = "[AUTOMATED pit-stop restart, not your user] a note that may not have gone in"
+
+    def run(name, box0, why="enter", target="%1", live_targets=("%1",), live=True, stall=False):
+        rab = _rab(tmp_path / name, monkeypatch)
+        box, keys, told = [box0], [], []
+        monkeypatch.setattr(rab, "LIVE", True)
+        monkeypatch.setattr(rab.time, "sleep", lambda n: None)
+        monkeypatch.setattr(rab, "notify", lambda m: told.append(m))
+
+        def tmux(*a):
+            keys.append(a[-1])
+            if a[-1] == "C-u":
+                box[0] = box[0][:-30]
+
+        def screen(t, escapes=False):
+            if stall:
+                raise subprocess.TimeoutExpired("capture-pane", 15)
+            return [rab.PROMPT + (" " + box[0] if box[0] else "")]
+        monkeypatch.setattr(rab, "tmux", tmux)
+        monkeypatch.setattr(rab, "screen", screen)
+        d = os.path.join(rab.BASE, "state", "stalled")
+        os.makedirs(d, exist_ok=True)
+        mark = os.path.join(d, "_1.json")
+        json.dump({"target": target, "text": text, "why": why, "at": time.time() - 300}, open(mark, "w"))
+        monkeypatch.setattr(rab, "LIVE", live)
+        rab.read_again(set(live_targets), time.time())
+        log = open(rab.LOG).read() if os.path.exists(rab.LOG) else ""
+        return keys, box[0], told, log, os.path.exists(mark)
+
+    for why in ("enter", "empty"):
+        # our whole note is still there: cleared, said as not sent, the person told
+        keys, box, told, log, kept = run("whole" + why, text, why)
+        assert box == "" and "C-u" in keys and "Enter" not in keys and not kept, (keys, box)
+        assert "our note was still in the box: not sent" in log and len(told) == 1, (log, told)
+        # a part of it (the rest went in, or came out wrapped): the same
+        keys, box, told, log, kept = run("part" + why, text[:40], why)
+        assert box == "" and "C-u" in keys and "our note was still in the box: not sent" in log and len(told) == 1
+        # anything else in the box: left alone, the person told
+        keys, box, told, log, kept = run("other" + why, "a person's own words", why)
+        assert keys == [] and box == "a person's own words" and len(told) == 1 and not kept, (keys, told)
+        assert "left as it is" in log, log
+        keys, box, told, log, kept = run("mixed" + why, "my words " + text, why)
+        assert keys == [] and box.startswith("my words") and len(told) == 1
+        # an empty box: said, nobody told, mark put away
+        keys, box, told, log, kept = run("empty" + why, "", why)
+        assert keys == [] and told == [] and not kept and "the input box is empty" in log, log
+    # its pane is gone: nothing pressed, the mark put away
+    keys, box, told, log, kept = run("gone", text, live_targets=("%2",))
+    assert keys == [] and told == [] and not kept and "pane is gone" in log, log
+    # the screen still gives no answer: nothing pressed, the mark kept for the next run
+    keys, box, told, log, kept = run("still", text, stall=True)
+    assert keys == [] and kept and "the next run reads it again" in log, log
+    # a dry run reads and presses nothing, and keeps the mark
+    keys, box, told, log, kept = run("dry", text, live=False)
+    assert keys == [] and kept and told == []
 
 
 def _elf64(size, sh_end=None, load_end=None):

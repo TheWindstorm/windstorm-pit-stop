@@ -516,8 +516,10 @@ def type_line(target, text):
             herdr("pane", "send-keys", target[len(HERDR):], "enter")
         else:
             tmux("send-keys", "-t", target, "Enter")
-    except subprocess.TimeoutExpired:   # G4.69: it may have gone in; typing the note again could give it twice
-        log(f"{target}: the terminal gave no answer to the Enter; counted as sent, so the note is not typed twice")
+    except subprocess.TimeoutExpired:   # G4.69: it may or may not have gone in; never said sent, never typed twice
+        log(f"{target}: no answer to the Enter; not known whether it went in")
+        mark_stalled(target, text, "enter", time.time())
+        return True, "unknown"   # True: the list is put away as after a send, so the note is not typed a second time
     return True, ""
 
 
@@ -527,7 +529,9 @@ STALL_WAIT = 5   # seconds to wait after the terminal stopped answering, before 
 def stalled(target, text):
     """G4.69 (row P121): the terminal gave no answer while the helper typed TEXT, before its Enter. Our text may
     still reach the box later, so the screen is read again: text of ours is cleared with no Enter; anything else,
-    or a screen that cannot be read, is left alone and the person is told. Never presses Enter. (False, "stall")."""
+    or a screen that cannot be read, is left alone and the person is told. Never presses Enter. (False, "stall").
+    A box read empty here is marked (mark_stalled), as is a session whose Enter got no answer: the next run reads
+    its box again (read_again), so text of ours that lands later is cleared then and the person is told."""
     head = f"{target}: the terminal stopped answering while the helper typed; no Enter"
     time.sleep(STALL_WAIT)
     try:
@@ -537,7 +541,8 @@ def stalled(target, text):
     else:
         seen = "no input box found" if got is None else "the input box holds text that is not the helper's"
     if got == "":
-        log(f"{head}; read again: the input box is empty, nothing of ours is left")
+        log(f"{head}; read again: the input box is empty, nothing of ours is left; the next run reads it again")
+        mark_stalled(target, text, "empty", time.time())
         return False, "stall"
     if got is not None and "".join(got.split()) in "".join(text.split()):
         try:
@@ -551,6 +556,73 @@ def stalled(target, text):
     notify(f"pit-stop: {target}: the terminal stopped answering while the helper typed a note, so it pressed no "
            f"Enter; {seen}. Look at its input box before pressing Enter; Ctrl-U clears it.")
     return False, "stall"
+
+
+def stall_dir():
+    return os.path.join(BASE, "state", "stalled")
+
+
+def mark_stalled(target, text, why, now):
+    """G4.69: mark TARGET for a second read at the next run (WHY: "enter", no answer to the Enter; "empty", the box
+    read empty after a stall), with the note typed, so only that note is ever cleared."""
+    if not LIVE:
+        return
+    os.makedirs(stall_dir(), exist_ok=True)
+    with open(os.path.join(stall_dir(), re.sub(r"[^A-Za-z0-9_.-]", "_", target) + ".json"), "w") as f:
+        json.dump({"target": target, "text": text, "why": why, "at": now}, f)
+
+
+def read_again(targets, now):
+    """G4.69 (row P121), at the start of a run: each session marked after a stall has its box read again. A note of
+    ours alone, whole or in part, is cleared and said as not sent; anything else is left as it is; in both the person
+    is told. An empty box is said. A gone pane puts the mark away; a screen still giving no answer, or a dry run,
+    keeps it for the next run. TARGETS: the panes alive this run."""
+    try:
+        names = sorted(os.listdir(stall_dir()))
+    except OSError:
+        return
+    for n in names:
+        f = os.path.join(stall_dir(), n)
+        m = pc.read_json(f, None)
+        if not isinstance(m, dict) or not isinstance(m.get("target"), str) or not isinstance(m.get("text"), str):
+            log(f"a mark after a stall ({n}) could not be read; put away")
+            if LIVE:
+                os.remove(f)
+            continue
+        t, text = m["target"], m["text"]
+        if not LIVE:
+            log(f"DRY would read {t} again after a stall")
+            continue
+        if t not in targets:
+            log(f"{t}: marked after a stall, its pane is gone; the mark is put away")
+            os.remove(f)
+            continue
+        head = f"{t}: read again after a stall"
+        try:
+            got = input_box_text(screen(t, escapes=True))
+        except subprocess.TimeoutExpired:
+            log(f"{head}: the terminal gives no answer; the next run reads it again")
+            continue
+        os.remove(f)
+        if got == "":
+            log(f"{head}: the input box is empty")
+            continue
+        if got is not None and "".join(got.split()) in "".join(text.split()):
+            try:
+                cleared = clear_ours(t, text)
+            except subprocess.TimeoutExpired:
+                cleared = False
+            if cleared:
+                log(f"{head}: our note was still in the box: not sent; cleared it, no Enter")
+                notify(f"pit-stop: {t}: a note the helper typed was still in the input box at its next run, so it "
+                       f"was not sent; the helper cleared it.")
+                continue
+            seen = "our note was still in the box: not sent; clearing did not empty it"
+        else:
+            seen = "no input box found" if got is None else "the input box holds text that is not the helper's"
+        log(f"{head}: {seen}; left as it is")
+        notify(f"pit-stop: {t}: after the terminal stopped answering while the helper typed, {seen}. Look at its "
+               f"input box before pressing Enter; Ctrl-U clears it.")
 
 
 CLEAR_TRIES = 6   # Ctrl-U presses at most, after a mismatch (each can take one wrapped line of a long note)
@@ -586,6 +658,8 @@ TYPED_WHY = {"mismatch": "the input box read back other text; Enter not pressed"
 
 def typed_said(note, sent, how):
     """G4.77 (row P172): the one log line after a typed note, saying whether it went in."""
+    if how == "unknown":   # G4.69: the Enter got no answer
+        return f"{note}: not known whether it went in (no answer to the Enter)"
     return f"{note}: went in" if sent else f"{note}: did not go in ({TYPED_WHY.get(how, how or 'not sent')})"
 
 
@@ -2219,6 +2293,10 @@ def main():
             except Exception as e:
                 log(f"needs-you list: skip: error {type(e).__name__}: {str(e)[:120]}")
         return
+    try:   # G4.69: boxes marked after a stall last run are read again before anything is typed
+        read_again(set(tty_map.values()) | set(hmap.values()), now)
+    except Exception as e:
+        log(f"second read after a stall: skip: error {type(e).__name__}: {str(e)[:120]}")
     counts = {"restart": 0, "compact": 0, "reload": 0}
     if ONLY is None and CFG.get("claude_updates") == "auto":
         try:   # first: a new Claude Code on disk now is one the restarts below can move sessions onto

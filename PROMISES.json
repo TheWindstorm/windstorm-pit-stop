@@ -1750,7 +1750,7 @@
    "first_ship_in": "0.6.5",
    "ship_in": "0.6.5",
    "seen": "2026-12-01, seen in a container, with the terminal program's server stopped for a moment while the helper typed: when its answer ran out between the text and its Enter, the text arrived later and stayed in the session's input box with nobody told; when it ran out at the Enter, the note was delivered and counted as not sent, so it could be typed again. Released 0.6.3 does the same. Not seen: a real session of a person.",
-   "promise": "When the terminal stops answering while the helper types, it reads the screen again: text of its own is cleared with no Enter, anything else is left alone and the person is told, and an Enter that got no answer counts as sent.",
+   "promise": "When the terminal stops answering while the helper types, it reads the screen again: text of its own is cleared with no Enter, anything else is left alone and the person is told, and an Enter that got no answer is said as not known whether it went in, never as sent, and is not typed again. At the next run a session marked so, or whose box read empty after a stall, has its box read again: a note of ours alone, whole or in part, is cleared and said as not sent; anything else is left; in both the person is told.",
    "test": "test_G4_69_a_stall_while_typing_is_read_again",
    "proven": "",
    "moved_why": "",
