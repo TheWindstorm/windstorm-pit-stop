@@ -1880,12 +1880,19 @@ def undo(ledger=None, run_cmd=None, word=False):
             if not (isinstance(ent, dict) and ent.get("autoUpdate") is True):
                 prior, found = (ent if isinstance(ent, dict) else None), True
                 break
-    if not name or not isinstance(now_entry, dict):
+    if mk and name and not isinstance(now_entry, dict):
+        # G13.5 (row P179): setup's record holds its change, and the entry is gone: said, never "nothing setup changed"
+        out.append(f"4. marketplace entry {name}: gone from {home(settings_path)}; nothing was put back")
+    elif not name or not isinstance(now_entry, dict):
         out.append("4. marketplace entry: nothing setup changed")
     elif now_entry.get("autoUpdate") is not True and not mk:
         # G12.47 (rows P72, P105): setup's record holds no change to this entry, so setup wrote nothing there
         out.append(f"4. marketplace entry {name}: no change to it in setup's record; left as it is (autoUpdate "
                    f"{json_word(now_entry.get('autoUpdate', MISSING))})")
+    elif "autoUpdate" not in now_entry:
+        # G13.5 (row P179): nobody set it: removing and adding the marketplace writes the entry back without it
+        out.append(f"4. marketplace entry {name}: the autoUpdate setup wrote is gone (removing and adding the marketplace "
+                   f"drops it); nothing was put back")
     elif now_entry.get("autoUpdate") is not True:
         out.append(f"4. marketplace entry {name}: left as you set it since (autoUpdate "
                    f"{json_word(now_entry.get('autoUpdate', MISSING))}); setup wrote true")

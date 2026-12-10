@@ -2432,7 +2432,7 @@
    "ship_in": "0.6.5",
    "seen": "2026-12-03, read in setup's code (undo, step 4, `scripts/setup.py` lines 1759 to 1761 in 0.6.4's code): where the catalog entry setup changed is gone (removing and adding the marketplace drops it), undo can say \"left as you set it since (autoUpdate <not set>)\" or \"nothing setup changed\".",
    "promise": "When the catalog entry is gone, undo says the entry is gone and nothing was put back; never \"left as you set it\" or \"nothing setup changed\".",
-   "test": "",
+   "test": "test_G13_5_undo_says_a_gone_catalog_entry_is_gone",
    "proven": "",
    "moved_why": "",
    "moved_by_person": ""

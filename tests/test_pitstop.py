@@ -5716,6 +5716,38 @@ def test_G12_47_undo_says_setup_wrote_the_entry_only_when_its_record_holds_it(tm
     assert json.loads(sp.read_text()) == with_auto(False)
 
 
+def test_G13_5_undo_says_a_gone_catalog_entry_is_gone(tmp_path, monkeypatch, capsys):
+    """Row P179 (read 2026-12-03 in setup's code, after a fresh desktop where the catalog was removed and added again and
+    its autoUpdate was gone): where setup's record holds that it switched the catalog's autoUpdate on, and the switch or
+    the whole entry is gone, undo says so and that nothing was put back; never "left as you set it" of a value nobody
+    set, nor "nothing setup changed". A value the person set since (false) is still theirs."""
+    h, declared, with_auto, run, undo_line = _undo_entry_world(tmp_path, monkeypatch, capsys)
+    sp, undo = h["sp"], h["st"] / "setup-undo.json"
+
+    def setup_then(now):
+        sp.write_text(json.dumps(declared))
+        run("--apply", "--fleet")
+        assert json.loads(undo.read_text())["marketplace"]["name"] == "thewindstorm"   # the premise: the record holds it
+        sp.write_text(json.dumps(now))
+        line = undo_line()
+        assert json.loads(sp.read_text()) == now, "nothing is put back"
+        assert "left as you set it" not in line and "nothing setup changed" not in line, line
+        return line
+    # the catalog removed and added again: the entry is back as the add writes it, without autoUpdate
+    assert setup_then(declared) == ("4. marketplace entry thewindstorm: the autoUpdate setup wrote is gone (removing and "
+                                    "adding the marketplace drops it); nothing was put back")
+    # the entry itself gone from settings.json
+    gone = dict(declared, extraKnownMarketplaces={k: v for k, v in declared["extraKnownMarketplaces"].items()
+                                                  if k != "thewindstorm"})
+    where = str(sp).replace(h["pc"].HOME, "~")
+    assert setup_then(gone) == (f"4. marketplace entry thewindstorm: gone from {where}; nothing was put back")
+    # switched off by the person since: still theirs (G12.47's world (c))
+    sp.write_text(json.dumps(declared))
+    run("--apply", "--fleet")
+    sp.write_text(json.dumps(with_auto(False)))
+    assert undo_line() == "4. marketplace entry thewindstorm: left as you set it since (autoUpdate false); setup wrote true"
+
+
 def test_G12_56_undo_catalog_line_from_the_record(tmp_path, monkeypatch, capsys):
     """Row P105 (seen 2026-11-30 twice, each on a fresh stock guest): setup --fleet --apply --no-self-update said
     Pit Stop's own updates were left as they are, settings.json's sum never changed, and --undo printed "setup wrote
