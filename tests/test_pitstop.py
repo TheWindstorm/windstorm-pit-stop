@@ -414,6 +414,8 @@ def test_G10_3_the_trim_counts_what_it_drops_and_loses_no_link(tmp_path, monkeyp
         return rcode, capsys.readouterr().out
     real.write_text(text, encoding="utf-8")
     os.chmod(real, 0o664)
+    found = os.stat(real).st_mode & 0o777          # the mode the trim finds: 0o664, or on Windows (read-only bit only) 0o666
+    assert found == 0o664 or os.name == "nt", oct(found)
     mi.symlink_to(real)
     keep = ("--keep-single", "feedback_x_9.md")
     counted = "Dropped from the index's own words (no memory file is touched; the backup keeps them): " + \
@@ -422,7 +424,7 @@ def test_G10_3_the_trim_counts_what_it_drops_and_loses_no_link(tmp_path, monkeyp
     assert code == 0 and counted in out and "(dry run" in out and real.read_text(encoding="utf-8") == text
     code, out = run("--trim", "--write", *keep)
     assert code == 0 and counted in out and real.read_text(encoding="utf-8") == rc.trim(text, {"feedback_x_9.md"})
-    assert mi.is_symlink() and os.stat(real).st_mode & 0o777 == 0o664 and not list(home.rglob("*.tmp-pitstop"))
+    assert mi.is_symlink() and os.stat(real).st_mode & 0o777 == found and not list(home.rglob("*.tmp-pitstop"))
     baks = list(home.rglob("*.bak-pitstop-*"))
     assert len(baks) == 1 and baks[0].read_text(encoding="utf-8") == text                                  # the words are kept
     mi.write_text("- [A](user_a.md)\n", encoding="utf-8")
