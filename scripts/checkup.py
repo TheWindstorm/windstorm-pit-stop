@@ -371,7 +371,7 @@ def render_text(d, cmp_lines):
         out += ["", f"{len(mem)} project(s) have a memory index past the {pc.MEMORY_LOAD_LINES} lines Claude Code loads: "
                     f"run /pit-stop reading in each."]
     out += ["", "What Pit Stop does now:",
-            "- holds an automatic refresh while a tool call is in flight (in every session with its hooks); it can let one run just after a tool result, due to be fixed in 0.6.5",
+            "- holds an automatic refresh while a tool call is in flight or its result is not yet answered (in every session with its hooks)",
             ("- daily tuning is ON: each project moves one step toward its fitted point and the step is measured"
              if d["pitstop"]["auto_tune"] else "- daily tuning is OFF: /pit-stop setup switches it on"),
             ("- sessions behind: " + pc.FLEET_WIN_SAID if sys.platform == "win32" else
@@ -464,7 +464,7 @@ your sessions on this computer only · counts and times, never what was said · 
 </div>
 <div class="card"><h2>Where your {t['compactions']} automatic refreshes landed</h2>
 <svg viewBox="0 0 760 54" width="100%" role="img" aria-label="Where refreshes landed">{''.join(bars)}</svg>
-<p class="mut">A refresh in the middle of a task summarises half-done work. Pit Stop holds it while a tool call is in flight; it can let one run just after a tool result (due to be fixed in 0.6.5).</p></div>
+<p class="mut">A refresh in the middle of a task summarises half-done work. Pit Stop holds it while a tool call is in flight or its result is not yet answered.</p></div>
 {since}
 {mach}
 {'<div class="card"><h2>Waiting on you</h2><ul>' + people + '</ul></div>' if people else ''}

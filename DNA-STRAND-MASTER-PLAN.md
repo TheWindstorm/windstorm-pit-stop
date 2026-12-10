@@ -127,7 +127,7 @@ An automatic compaction is held by a PreCompact hook until the session reaches a
 
 **G1.22 Where no Python answers, the first hook says so once (open).** On a machine where no Python answers a hook (on Windows, the Microsoft Store's app alias alone), the first hook prints one line, written by the shell alone, with the one step that makes Pit Stop work there, and never again; every other hook still exits 0 and makes nothing. Row P153. Proof: `test_G1_22_where_no_python_answers_the_first_hook_says_so_once`.
 
-**G1.23 The hook judges the session as it is, not a tail written late (open).** `hooks/precompact_wait_for_break.py` decides from the transcript's tail; seen on a Linux machine over two weeks, that tail was behind the session, so it allowed compaction just after a tool result, which its own `decide()` calls mid-action. The cause is read first, then fixed. Row P131. Proof: `test_G1_23_the_hook_reads_a_tail_written_late`.
+**G1.23 The hook judges the session as it is, not a tail written late (open).** The hook's tail lagged, so it allowed compaction just after a tool result. Cause, seen once: Claude Code wrote the newest line 0.10 to 0.15 s into the hook. An automatic ask now waits for the transcript to stop growing (50 ms reads, an unchanged 200 ms or 1 s), logs the wait, then judges; a manual one never waits. Row P131. Proof: `test_G1_23_the_hook_reads_a_tail_written_late`.
 
 ### G2 Refresh point tuned per folder
 `/pit-stop optimize` and a daily background tune read a folder's own session history and set its idle point, window and hook ceiling, moving one step at a time and checking each move before the next.

@@ -14,7 +14,7 @@ The scripts live in this plugin's `scripts/` folder, two levels above this skill
 
 Claude Code compacts in two ways, and each folder gets a point for each:
 - the **idle point** (`CLAUDE_CODE_IDLE_COMPACT_MIN_TOKENS`): a session that has gone quiet compacts by itself, shortly before its prompt cache expires, if its context is at least this big. Claude Code's default is 200K; it never goes under 100K.
-- the **window** (`CLAUDE_CODE_AUTO_COMPACT_WINDOW`): the hard point for a session that never goes quiet. The hook holds that compaction while a tool call is in flight, up to a ceiling; it can let one run just after a tool result (due to be fixed in 0.6.5).
+- the **window** (`CLAUDE_CODE_AUTO_COMPACT_WINDOW`): the hard point for a session that never goes quiet. The hook holds that compaction while a tool call is in flight or its result is not yet answered, up to a ceiling.
 
 ## Commands
 
@@ -67,7 +67,7 @@ Tell them plainly:
 - Its log (`~/.claude/pit-stop/restart/restart.log`) says why each session was skipped.
 
 ## The hooks (on when the plugin is enabled)
-- `hooks/precompact_wait_for_break.py` holds AUTOMATIC compaction while a tool call is in flight; it can let one run just after a tool result, before the model has answered it (due to be fixed in 0.6.5). It never blocks a manual `/compact`, allows anything at or above the ceiling, and allows on any error. When an automatic compaction goes ahead it prints a keep-list for the summary. Log, counts only: `~/.claude/pit-stop/precompact.log`.
+- `hooks/precompact_wait_for_break.py` holds AUTOMATIC compaction while a tool call is in flight or its result is not yet answered; it first waits up to 1 s for the transcript to stop growing. It never blocks a manual `/compact`, allows anything at or above the ceiling, and allows on any error. When an automatic compaction goes ahead it prints a keep-list for the summary. Log, counts only: `~/.claude/pit-stop/precompact.log`.
 - `hooks/session_start.py` adds a three-line checklist after a compaction, and starts the daily tune in the background when it is switched on.
 - `hooks/stop_pit_stop.py` hands over a waiting background-jobs ask once, or shows the user one line when an update is waiting and fleet mode is not running.
 - `hooks/stop_pit_stop.py` also shows the person one line, once, a week after the first checkup.

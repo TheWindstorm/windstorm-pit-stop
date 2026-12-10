@@ -7303,6 +7303,72 @@ def test_G1_17_a_tool_call_cut_off_by_a_restart_is_a_break(tmp_path):
     assert run_hook(pay, tmp_path)[0] == 2
 
 
+def test_G1_23_the_hook_reads_a_tail_written_late(tmp_path):
+    """G1.23 (P131 part 2): Claude Code can write the newest line DURING the hook (seen once, 0.10 to 0.15 s after
+    its start). Before its read the hook re-reads the transcript's size every 50 ms and stops at the first unchanged
+    200 ms or after 1 s in all, then judges as before; its log line carries the settle time, and the limit is logged
+    as "settle: limit" and judged, never a reason to allow. A manual /compact never waits."""
+    import threading
+    logf = tmp_path / "cfg" / "pit-stop" / "precompact.log"
+
+    def logged():
+        return logf.read_text().splitlines()[-1] if logf.exists() else ""
+
+    def settle_ms(line):
+        m = re.search(r"settle=(\d+)ms", line)
+        return int(m.group(1)) if m else None
+
+    tool_use = {"type": "assistant", "message": {"content": [{"type": "tool_use", "id": "t1"}], "usage": usage(50000)}}
+    result = {"type": "user", "message": {"content": [{"type": "tool_result", "tool_use_id": "t1"}]}}
+    payload = lambda tr, trig="auto": {"trigger": trig, "transcript_path": tr, "session_id": "settle01"}
+
+    # 1. a planted writer appends the tool_result 150 ms after the hook starts: the hook judges from the result
+    tr = transcript(tmp_path, "late", [tool_use])
+
+    def late():
+        time.sleep(0.15)
+        with open(tr, "a") as f:
+            f.write(json.dumps(result) + "\n")
+    w = threading.Thread(target=late)
+    w.start()
+    code, _ = run_hook(payload(tr), tmp_path)
+    w.join()
+    line = logged()
+    assert code == 2 and "mid-action:tool-result" in line and "tool-use" not in line, line
+    assert settle_ms(line) is not None and "settle: limit" not in line, line
+
+    # 2. a file that keeps growing past 1 s: the bound holds, "settle: limit" is logged, the session is still judged
+    tr = transcript(tmp_path, "grow", [tool_use])
+    stop = threading.Event()
+
+    def grow():
+        while not stop.is_set():
+            with open(tr, "a") as f:
+                f.write("\n")
+            time.sleep(0.03)
+    w = threading.Thread(target=grow)
+    w.start()
+    t0 = time.monotonic()
+    code, _ = run_hook(payload(tr), tmp_path)
+    took = time.monotonic() - t0
+    stop.set()
+    w.join()
+    line = logged()
+    assert code == 2 and "mid-action:tool-use" in line and "settle: limit" in line, line
+    assert 1000 <= settle_ms(line) <= 1100 and took < 2.0, (line, took)
+
+    # 3. an unchanged file adds about 200 ms
+    tr = transcript(tmp_path, "still", [tool_use, result, a("text")])
+    code, _ = run_hook(payload(tr), tmp_path)
+    line = logged()
+    assert code == 0 and "break:turn-ended" in line and 200 <= settle_ms(line) <= 320, line
+
+    # 4. a manual /compact never waits
+    code, _ = run_hook(payload(tr, "manual"), tmp_path)
+    line = logged()
+    assert code == 0 and "manual-or-unknown" in line and "settle=" not in line, line
+
+
 def test_G1_23_an_added_line_is_not_a_prompt(tmp_path):
     """Row P131, part 1 (the cause read 2026-12-10: in about 20 of 34 automatic compactions the hook let run at a
     "break", the newest line it could see was a user line Claude Code adds itself, isMeta, after a tool result the
@@ -9622,14 +9688,15 @@ def test_G1_18_a_record_is_read_whole_to_its_line_feed(tmp_path):
         for char in ("\u2028", "\u2029", "\u0085"):
             got = run(name, char, recs)
             assert got[0] == want, (name, hex(ord(char)), got, control)
-            assert got[1].split(" ", 4)[-1] == control[1].split(" ", 4)[-1], (name, hex(ord(char)), got, control)
+            same = lambda line: re.sub(r" settle=\d+ms", "", line.split(" ", 4)[-1])   # G1.23's wait varies by a ms
+            assert same(got[1]) == same(control[1]), (name, hex(ord(char)), got, control)
     # a line that cannot be read is no longer dropped with no word: the log line counts it (no text of it)
     fn = tmp_path / "broken.jsonl"
     fn.write_text(json.dumps(prompt) + "\n" + json.dumps(asst("m1", [{"type": "text", "text": "Done."}])) + "\n{not json\n")
     subprocess.run([sys.executable, "-I", hook], input=json.dumps({"trigger": "auto", "transcript_path": str(fn),
                    "session_id": "s-broken"}), env=env, capture_output=True, text=True, encoding="utf-8", timeout=30)
     last = logf.read_text().splitlines()[-1]
-    assert last.endswith("ALLOW break:turn-ended unreadable-lines=1") and "not json" not in last, last
+    assert re.sub(r" settle=\d+ms$", "", last).endswith("ALLOW break:turn-ended unreadable-lines=1") and "not json" not in last, last
 
 
 # Claude Code's folder-trust question as a restarted session showed it on a Linux desktop (2026-11-29), its rows as
@@ -10284,46 +10351,77 @@ def test_G12_69_a_persons_file_keeps_its_own_line_ends(tmp_path, monkeypatch, ca
         assert len(baks) == 1 and baks[0].read_bytes() == planted, kind
 
 
-# P131 (issue 209): until 0.6.5's cure, these sentences say only what the compaction hook holds. (file, old words, words now)
+# P131 (issue 209): what the compaction hook holds, said as it is in 0.6.5 (it waits up to 1 s for the transcript to
+# settle, G1.23). (file, old words that must not come back, words now). The olds: the first promise of the next break,
+# and 0.6.4's "due to be fixed in 0.6.5" sentence.
 P131_SAID = (
-    ("README.md", "Pit Stop waits for the break. On the machine we measured, it moved 34 refreshes off the middle of work in one day.",
-     "Pit Stop holds it while a tool call is in flight (it can still let one run just after a tool result; 0.6.5 is due to "
-     "fix that). On the machine we measured, it held 34 refreshes that came in the middle of work, in one day."),
-    ("README.md", "if the session is in the middle of a task, Pit Stop holds that to the next break, which can be a little past "
-     "500K, never past the ceiling.",
-     "if the session is in the middle of a task, Pit Stop holds it while a tool call is in flight and lets it run at the next "
-     "break, which can be a little past 500K, never past the ceiling. It can let one run just after a tool result, before "
-     "the model has answered it; 0.6.5 is due to fix that."),
-    ("README.md", "Pit Stop's hook holds that until the next break, up to a ceiling.",
-     "Pit Stop's hook holds that while a tool call is in flight, up to a ceiling; it can let one run just after a tool "
-     "result (due to be fixed in 0.6.5)."),
-    ("README.md", "Holds *automatic* compaction while a tool call is in flight, and lets it run at the next break.",
-     "Holds *automatic* compaction while a tool call is in flight. It can let one run just after a tool result, before the "
-     "model has answered it; 0.6.5 is due to fix that."),
-    ("skills/pit-stop/SKILL.md", "The hook holds that compaction until the next break, up to a ceiling.",
-     "The hook holds that compaction while a tool call is in flight, up to a ceiling; it can let one run just after a tool "
-     "result (due to be fixed in 0.6.5)."),
-    ("skills/pit-stop/SKILL.md", "holds AUTOMATIC compaction while a tool call is in flight and lets it run at the next break.",
-     "holds AUTOMATIC compaction while a tool call is in flight; it can let one run just after a tool result, before the "
-     "model has answered it (due to be fixed in 0.6.5)."),
-    (".claude-plugin/plugin.json", "compaction held until a break",
+    ("README.md",
+     ("Pit Stop waits for the break. On the machine we measured, it moved 34 refreshes off the middle of "
+      "work in one day.",
+      "Pit Stop holds it while a tool call is in flight (it can still let one run just after a tool "
+      "result; 0.6.5 is due to fix that). On the machine we measured, it held 34 refreshes that came in "
+      "the middle of work, in one day.",),
+     "Pit Stop holds it while a tool call is in flight or its result is not yet answered; it first waits "
+     "up to a second for a line Claude Code is still writing. On the machine we measured, it held 34 "
+     "refreshes that came in the middle of work, in one day."),
+    ("README.md",
+     ("if the session is in the middle of a task, Pit Stop holds that to the next break, which can be a "
+      "little past 500K, never past the ceiling.",
+      "if the session is in the middle of a task, Pit Stop holds it while a tool call is in flight and "
+      "lets it run at the next break, which can be a little past 500K, never past the ceiling. It can let "
+      "one run just after a tool result, before the model has answered it; 0.6.5 is due to fix that.",),
+     "if the session is in the middle of a task, Pit Stop holds it while a tool call is in flight and "
+     "lets it run at the next break, which can be a little past 500K, never past the ceiling. Before it "
+     "judges, it waits up to a second for a line Claude Code is still writing."),
+    ("README.md",
+     ("Pit Stop's hook holds that until the next break, up to a ceiling.",
+      "Pit Stop's hook holds that while a tool call is in flight, up to a ceiling; it can let one run just "
+      "after a tool result (due to be fixed in 0.6.5).",),
+     "Pit Stop's hook holds that while a tool call is in flight or its result is not yet answered, up to "
+     "a ceiling."),
+    ("README.md",
+     ("Holds *automatic* compaction while a tool call is in flight, and lets it run at the next break.",
+      "Holds *automatic* compaction while a tool call is in flight. It can let one run just after a tool "
+      "result, before the model has answered it; 0.6.5 is due to fix that.",),
+     "Holds *automatic* compaction while a tool call is in flight or its result is not yet answered, "
+     "after waiting up to a second for a line Claude Code is still writing."),
+    ("skills/pit-stop/SKILL.md",
+     ("The hook holds that compaction until the next break, up to a ceiling.",
+      "The hook holds that compaction while a tool call is in flight, up to a ceiling; it can let one run "
+      "just after a tool result (due to be fixed in 0.6.5).",),
+     "The hook holds that compaction while a tool call is in flight or its result is not yet answered, up "
+     "to a ceiling."),
+    ("skills/pit-stop/SKILL.md",
+     ("holds AUTOMATIC compaction while a tool call is in flight and lets it run at the next break.",
+      "holds AUTOMATIC compaction while a tool call is in flight; it can let one run just after a tool "
+      "result, before the model has answered it (due to be fixed in 0.6.5).",),
+     "holds AUTOMATIC compaction while a tool call is in flight or its result is not yet answered; it "
+     "first waits up to 1 s for the transcript to stop growing."),
+    (".claude-plugin/plugin.json",
+     ("compaction held until a break",),
      "automatic compaction held while a tool call is in flight"),
-    ("scripts/checkup.py", "- holds an automatic refresh that arrives mid-task until the next break whenever it can (in every "
-     "session with its hooks)",
-     "- holds an automatic refresh while a tool call is in flight (in every session with its hooks); it can let one run just "
-     "after a tool result, due to be fixed in 0.6.5"),
-    ("scripts/checkup.py", "Pit Stop holds it until the next break whenever it can.",
-     "Pit Stop holds it while a tool call is in flight; it can let one run just after a tool result (due to be fixed in "
-     "0.6.5)."),
+    ("scripts/checkup.py",
+     ("- holds an automatic refresh that arrives mid-task until the next break whenever it can (in every "
+      "session with its hooks)",
+      "- holds an automatic refresh while a tool call is in flight (in every session with its hooks); it "
+      "can let one run just after a tool result, due to be fixed in 0.6.5",),
+     "- holds an automatic refresh while a tool call is in flight or its result is not yet answered (in "
+     "every session with its hooks)"),
+    ("scripts/checkup.py",
+     ("Pit Stop holds it until the next break whenever it can.",
+      "Pit Stop holds it while a tool call is in flight; it can let one run just after a tool result (due "
+      "to be fixed in 0.6.5).",),
+     "Pit Stop holds it while a tool call is in flight or its result is not yet answered."),
 )
 
 
 def _p131_wrong(texts):
     """What in {file: text} says more than the hook holds: an old sentence back, or a sentence of now gone."""
     out = []
-    for f, old, now in P131_SAID:
-        if old in texts[f]:
-            out.append(f"{f}: the old promise is back: {old[:50]}")
+    for f, olds, now in P131_SAID:
+        for old in olds:
+            if old in texts[f]:
+                out.append(f"{f}: the old promise is back: {old[:50]}")
         if texts[f].count(now) != 1:
             out.append(f"{f}: not said once: {now[:50]}")
     return out
@@ -10331,16 +10429,17 @@ def _p131_wrong(texts):
 
 def test_G1_21_words_say_only_what_the_hook_holds():
     """P131 (issue 209, seen on a Linux machine's sessions over two weeks): the hook can let an automatic compaction run
-    just after a tool result, before the model has answered it, so no sentence may promise the next break until 0.6.5's
-    cure. Each sentence of now is said once and no old one is back. Planted: each old sentence put back in place of its
+    just after a tool result, before the model has answered it, so no sentence promised the next break; 0.6.5 waits up to
+    1 s for a line still being written (G1.23), and the sentences say that, never "due to be fixed". Each sentence of now is said once and no old one is back. Planted: each old sentence put back in place of its
     sentence of now, one at a time, is refused, so the check is not blind."""
     texts = {f: open(os.path.join(ROOT, f), encoding="utf-8").read() for f in {p[0] for p in P131_SAID}}
     assert _p131_wrong(texts) == [], _p131_wrong(texts)
-    for f, old, now in P131_SAID:
-        planted = dict(texts)
-        planted[f] = planted[f].replace(now, old)
-        wrong = _p131_wrong(planted)
-        assert any("old promise is back" in w for w in wrong) and any("not said once" in w for w in wrong), (f, wrong)
+    for f, olds, now in P131_SAID:
+        for old in olds:
+            planted = dict(texts)
+            planted[f] = planted[f].replace(now, old)
+            wrong = _p131_wrong(planted)
+            assert any("old promise is back" in w for w in wrong) and any("not said once" in w for w in wrong), (f, wrong)
 
 
 def test_G6_32_on_windows_claude_updates_with_fleet_names_the_real_cause(monkeypatch, capsys):
