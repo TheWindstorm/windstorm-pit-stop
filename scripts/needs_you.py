@@ -287,6 +287,10 @@ def lost_continues(rab, now):
     return out
 
 
+def _clock(t):
+    return time.strftime("%a %H:%M %Z", time.localtime(float(t))) if t else "a time not recorded"
+
+
 def settings_dialogs(rab):
     """G4.80: sessions whose screen showed Claude Code's dialog that changes the person's settings, as the helper last
     saw it (it removes the record once the screen no longer shows it)."""
@@ -294,7 +298,7 @@ def settings_dialogs(rab):
     for f in sorted(glob.glob(os.path.join(rab.BASE, "state", "*.dialog"))):
         d = pc.read_json(f, None)
         if isinstance(d, dict) and d.get("name"):
-            out.append((d["name"], d.get("title") or "a Claude Code dialog"))
+            out.append((d["name"], d.get("title") or "a Claude Code dialog", d.get("at"), d.get("unread_at")))
     return out
 
 
@@ -492,7 +496,12 @@ def render(d, now):
         out += [f"- {n} (on {v}): {why}" for n, v, why in d["norestart"]]
     if d.get("dialogs"):
         out += ["", "At a Claude Code dialog where Enter changes your settings (the helper types nothing there):"]
-        out += [f"- {n}: \"{t}\" is on its screen; {_rab().SETTINGS_STEP}" for n, t in d["dialogs"]]
+        for n, t, seen, unread in d["dialogs"]:
+            if unread:   # the helper could not read the screen at its last run: not known, said so
+                out.append(f"- {n}: \"{t}\" was on its screen at {_clock(seen)}; not known whether it still is (its "
+                           f"screen could not be read at {_clock(unread)}); if it is, {_rab().SETTINGS_STEP}")
+            else:
+                out.append(f"- {n}: \"{t}\" is on its screen; {_rab().SETTINGS_STEP}")
     if d.get("lost"):
         out += ["", "Restarted while waiting out a usage limit (Claude Code cancels a session's own continue when it "
                     "is restarted):"]

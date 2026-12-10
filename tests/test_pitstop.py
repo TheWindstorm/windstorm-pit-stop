@@ -11545,6 +11545,59 @@ SETTINGS_DIALOG_ROWS = [
     "  Enter to confirm · Esc to close"]
 
 
+# The same screen once the person answered the dialog: the input box is back in its place.
+SETTINGS_ANSWERED_ROWS = SETTINGS_DIALOG_ROWS[:3] + ["❯ ", "─" * 60, "  ? for shortcuts"]
+
+
+def test_G4_80_the_dialog_line_goes_with_the_dialog_and_an_unread_screen_says_not_known(tmp_path, monkeypatch):
+    """P176, three answers at the helper's next run after a dialog was named: the screen read with no dialog on it
+    removes state/<key>.dialog and needs-you's line goes (whether a re-arm list is still there or not); a screen that
+    could not be read (an empty capture, or the read failing) keeps the file, types nothing, and needs-you says it
+    is not known whether the dialog is still there, with when it was seen and when the read failed."""
+    import importlib
+    import subprocess
+    import needs_you
+    import pitstop_common as pc
+    sid = "abcd1234-0000"
+
+    def failed(t, escapes=False):
+        raise subprocess.TimeoutExpired("tmux", 15)
+    for world, rows, with_list in (("answered, list", SETTINGS_ANSWERED_ROWS, True),
+                                   ("answered, no list", SETTINGS_ANSWERED_ROWS, False),
+                                   ("empty capture", [], True), ("read failed", failed, True)):
+        rab, typed = _live(tmp_path / world.replace(" ", "").replace(",", ""), monkeypatch, ctx=60_000, idle=90)
+        monkeypatch.setattr(rab, "screen_busy", lambda t: rab.rows_busy(rab.screen(t)))
+        importlib.reload(needs_you)
+        now = time.time()
+        key = rab.lane_key("Lane One", sid)
+        okf = os.path.join(rab.BASE, "ok", key)
+        dialogf = os.path.join(rab.BASE, "state", key + ".dialog")
+        with open(okf, "w") as f:
+            f.write("inbox watcher: ./watch.sh\n")
+        os.utime(okf, (now - 600, now - 600))
+        monkeypatch.setattr(rab, "screen", lambda t, escapes=False: SETTINGS_DIALOG_ROWS)
+        rab.handle(_sess(version="2.1.322", started=(now - 60) * 1000), "2.1.322", "pane", now,
+                   {"restart": 0, "compact": 0})
+        assert typed == [] and os.path.exists(dialogf), (world, typed)
+        if not with_list:
+            os.remove(okf)
+        monkeypatch.setattr(rab, "screen", rows if callable(rows) else (lambda t, escapes=False, r=rows: r))
+        rab.handle(_sess(version="2.1.322", started=(now - 60) * 1000), "2.1.322", "pane", now + 300,
+                   {"restart": 0, "compact": 0})
+        text = needs_you.render(needs_you.collect([], "2.1.322", time.time()), time.time())
+        if world.startswith("answered"):
+            assert not os.path.exists(dialogf), world
+            assert "Autocompact now defaults" not in text and "settings dialog" not in needs_you.headline(
+                needs_you.collect([], "2.1.322", time.time())), (world, text)
+            if with_list:
+                assert len(typed) == 1 and "pit-stop restart" in typed[0], (world, typed)
+        else:
+            assert typed == [] and os.path.exists(dialogf), (world, typed)
+            line = [l for l in text.splitlines() if "Autocompact now defaults to 400k tokens" in l]
+            assert len(line) == 1 and "not known" in line[0] and "could not be read" in line[0], (world, text)
+            assert pc.read_json(dialogf, {}).get("at") == now, world      # when it was last seen stays as it was
+
+
 def test_G4_80_a_dialog_where_enter_applies_a_setting_gets_no_key(tmp_path, monkeypatch, capsys):
     """P176: a session whose screen shows Claude Code's dialog where Enter applies a settings change gets no key (not
     the jobs note, not /restart), at a later run and right after the restart that landed on it; the log and the
@@ -11585,7 +11638,7 @@ def test_G4_80_a_dialog_where_enter_applies_a_setting_gets_no_key(tmp_path, monk
             needs_you.collect([], "2.1.322", time.time()))
         # the control: the dialog answered, the next run types the note and the line goes
         typed.clear()
-        monkeypatch.setattr(rab, "screen", lambda t, escapes=False: [])
+        monkeypatch.setattr(rab, "screen", lambda t, escapes=False: SETTINGS_ANSWERED_ROWS)
         os.utime(okf, (now - 600, now - 600))
         rab.handle(_sess(version="2.1.322", started=(now - 60) * 1000), "2.1.322", "pane", now + 1,
                    {"restart": 0, "compact": 0})

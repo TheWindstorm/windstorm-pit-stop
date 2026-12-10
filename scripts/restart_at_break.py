@@ -841,6 +841,49 @@ def mark_settings_dialog(st_dir, key, name, title, now):
         pc.write_json_atomic(os.path.join(st_dir, key + ".dialog"), {"name": name, "title": title, "at": now})
 
 
+UNREAD = "unread"
+
+
+def dialog_seen(target):
+    """G4.80, three answers: ("on", title) when the screen shows the settings dialog, ("gone", None) when the screen
+    was read and does not, ("unread", why) when it could not be read (the read failed, or it came back empty: a
+    session's screen is never blank)."""
+    try:
+        rows = screen(target)
+    except (subprocess.SubprocessError, OSError) as e:
+        return UNREAD, type(e).__name__
+    if not rows:
+        return UNREAD, "an empty capture"
+    title = settings_dialog(rows)
+    return ("on", title) if title else ("gone", None)
+
+
+def dialog_now(st_dir, key, name, target, now, want):
+    """G4.80: read the screen when this run wants to type into it (want) or a dialog is on record. The dialog's title
+    when it is on screen; None when it is not (a record is removed: the needs-you line goes with the dialog); UNREAD
+    when a dialog is on record and the screen could not be read: the record stays, marked with when the read failed,
+    and nothing is typed (whether the dialog is still there is not known). With nothing on record, an unread screen
+    is None: the other reads of the screen decide as before."""
+    f = os.path.join(st_dir, key + ".dialog")
+    known = os.path.exists(f)
+    if not (want or known):
+        return None
+    seen, what = dialog_seen(target)
+    if seen == "on":
+        return what
+    if seen == UNREAD and known:
+        if LIVE:
+            d = pc.read_json(f, {}) or {}
+            d.update(unread_at=now, unread_why=what)
+            pc.write_json_atomic(f, d)
+        log(f"{name}: a settings dialog was on its screen; its screen could not be read now ({what}): not known "
+            "whether it is still there; nothing typed")
+        return UNREAD
+    if known and LIVE:
+        os.remove(f)                             # answered: the needs-you line goes with it
+    return None
+
+
 def lost_continue(path, now):
     """G4.82 (c), three answers: ("lost", reset said in local time) when the session's newest entry (a prompt or a
     reply) is a usage-limit stop whose resetsAt is still ahead: a restart now cancels the continue Claude Code set for
@@ -1717,9 +1760,9 @@ def handle(s, newest, target, now, counts):
             started = (s.get("startedAt") or 0) / 1000   # Claude Code sets this again at every /restart
             restarted_after = started >= mtime or (last_age is not None and now - last_age >= mtime)
             jobs = rearm_list(okf)
-            title = settings_dialog(screen(target)) if jobs and restarted_after else None
-            if not title and os.path.exists(os.path.join(st_dir, key + ".dialog")) and LIVE:
-                os.remove(os.path.join(st_dir, key + ".dialog"))     # G4.80: answered; the needs-you line goes
+            title = dialog_now(st_dir, key, name, target, now, bool(jobs and restarted_after))
+            if title == UNREAD:
+                return
             if not restarted_after or not jobs or now - mtime > REARM_MAX_AGE:
                 log(f"{tag} re-arm list put away (old, empty, or not followed by a restart); nothing typed")
                 archive(okf, "stale", now)
@@ -1748,6 +1791,11 @@ def handle(s, newest, target, now, counts):
                     if os.path.exists(f):
                         os.remove(f)
             return
+        title = dialog_now(st_dir, key, name, target, now, False)   # G4.80: a dialog on record is read again
+        if title == UNREAD:
+            return
+        if title:
+            mark_settings_dialog(st_dir, key, name, title, now)
         if not CFG.get("idle_compact_after") or typing_blocked:
             return
     elif stale:
@@ -1794,10 +1842,11 @@ def handle(s, newest, target, now, counts):
          "idle_point": pc.points(cwd, s.get("sessionId"))["idle_point"],
          "blocked": blocked, "untrusted": untrusted, "stopped": stopped, "typing_blocked": typing_blocked}
     action, why = plan(l, CFG)
-    dialogf = os.path.join(st_dir, key + ".dialog")
-    title = settings_dialog(screen(target)) if action != "none" or os.path.exists(dialogf) else None
-    if not title and os.path.exists(dialogf) and LIVE:
-        os.remove(dialogf)                       # G4.80: answered; the needs-you line goes
+    title = dialog_now(st_dir, key, name, target, now, action != "none")
+    if title == UNREAD and action != "none":
+        return
+    if title == UNREAD:
+        title = None
     if title and action != "none":               # G4.80: nothing is typed into it, whatever the run meant to do
         log(f"{tag} skip: {settings_dialog_said(title)}")
         mark_settings_dialog(st_dir, key, name, title, now)
@@ -1923,19 +1972,21 @@ def handle(s, newest, target, now, counts):
     jobs = rearm_list(okf)
     log(f"{shown}: RESTARTED {ver} -> {newest}, same session"
         + (f"; {len(jobs)} job(s) to start again" if jobs else "; nothing typed after (no re-arm list)"))
-    title = settings_dialog(screen(target))
+    title = dialog_now(st_dir, key, name, target, now, True)
+    jobs_wait = title == UNREAD                  # a dialog on record and the screen not read: the note waits too
+    title = None if jobs_wait else title
     if title:                                    # G4.80: the restart landed on a dialog that changes the person's settings
         log(f"{name}: {settings_dialog_said(title)}" + ("; the note to start its jobs again waits until it is answered"
                                                         if jobs else ""))
         mark_settings_dialog(st_dir, key, name, title, now)
-    if jobs and not title:  # only now is a note worth a turn: its watchers are down until it starts them
+    if jobs and not title and not jobs_wait:  # only now is a note worth a turn: its watchers are down until it starts them
         time.sleep(10)
         sent, how = tell_rearm(target, okf, mmf, (
             f"[AUTOMATED pit-stop restart, not your user] You were restarted at {ts()} onto Claude Code {newest} "
             f"(was {ver}); same conversation. {MISSING_ASK}"), ". Scheduled session crons survive a restart. No reply needed.", time.time())
         log(f"{name}: its prompt was not ready for the start-your-jobs note; the next run sends it" if how == "box"
             else f"{name}: " + typed_said("the note to start its jobs again", sent, how))
-    elif not jobs:   # with a settings dialog on screen the list stays: the note goes once the dialog is answered
+    elif not jobs:   # with a settings dialog on screen (or not known) the list stays: the note goes once the dialog is answered
         archive(okf, "done", now)
     for f in (compf, typedf, os.path.join(pc.ASKS, sid + ".json")):
         if os.path.exists(f):
