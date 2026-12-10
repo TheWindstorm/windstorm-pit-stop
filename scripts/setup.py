@@ -14,7 +14,7 @@
                               up first); no NAME: the session this runs in
   setup.py --leave-in [NAME]  take it back the same way
 Options:
-  --no-auto-tune              leave tuning off
+  --no-auto-tune              leave tuning as it is (switches nothing off)
   --plugin-updates pit-stop|all|off
                               fleet mode: what the helper keeps up to date
                               before it restarts sessions (default pit-stop;
@@ -115,6 +115,14 @@ UNDO = os.path.join(pc.STATE_DIR, "setup-undo.json")
 # What marks a timer file or the launcher as Pit Stop's when the ledger has no record of it (a setup before 0.6.2).
 MARKS = ("Description=Windstorm Pit Stop", "<string>ai.thewindstorm.pit-stop-restart</string>",
          '"""Pit Stop launcher: one fixed path for timers')
+
+# G2.44 (row P184): setup's plan and the README say this word for word
+TAKE_BACK_SAID = ("In a folder Pit Stop tunes, its window wins over your /autocompact choice. To take yours back in one folder: "
+                  "first add that folder to deny_paths in ~/.claude/pit-stop/restart.json (daily tuning then writes nothing "
+                  "there, and fleet mode types nothing into its sessions), then remove CLAUDE_CODE_AUTO_COMPACT_WINDOW and "
+                  "CLAUDE_CODE_IDLE_COMPACT_MIN_TOKENS from that folder's .claude/settings.local.json. /pit-stop setup "
+                  "--undo puts daily tuning back as it was before setup (off by default), unless you changed it since, and "
+                  "puts back only the folders setup itself tuned. --no-auto-tune leaves tuning as it is.")
 
 
 def ours(path, ledger=None):
@@ -1997,9 +2005,13 @@ def undo(ledger=None, run_cmd=None, word=False):
     for b in kept:
         out.append(foreign(f"   backup Pit Stop made, left in place: {home(b)}"))
     # G12.57: the daily tune keeps no record for undo, so a folder only it wrote keeps Pit Stop's two keys; said, never hidden
-    out.append("   A folder the daily tune changed after setup is not put back: its .claude/settings.local.json keeps "
-               "CLAUDE_CODE_AUTO_COMPACT_WINDOW and CLAUDE_CODE_IDLE_COMPACT_MIN_TOKENS; remove those two there "
-               "to take your own choice back.")
+    kept = ("   A folder the daily tune changed after setup is not put back: its .claude/settings.local.json keeps "
+            "CLAUDE_CODE_AUTO_COMPACT_WINDOW and CLAUDE_CODE_IDLE_COMPACT_MIN_TOKENS")
+    # G2.44 (row P184): where tuning is still on after the undo, the next tune writes the two keys back: hold the folder first
+    out.append(kept + (". Daily tuning is still on here (config.json holds auto_tune true), so the next tune writes them "
+                       "back: first add that folder to deny_paths in ~/.claude/pit-stop/restart.json, then remove those two "
+                       "there to take your own choice back." if pc.config().get("auto_tune") is True else
+                       "; remove those two there to take your own choice back."))
     # rule 8: a foreign file does not stop a leave; the last line says it is done and where what stayed is named
     out.append(f"Done: what Pit Stop's setup changed is put back; anything that stayed is named above. "
                f"To remove Pit Stop itself: claude plugin uninstall windstorm-pit-stop@{name or 'thewindstorm'}")
@@ -2324,6 +2336,7 @@ def main():
         tuning = "ON (auto_tune: true), daily"
     print("1. Tuning: " + tuning
           + f"; usage budget: {budget}" + ("" if a.budget else " (change it with --budget economy|balanced|roomy)"))
+    print("   " + TAKE_BACK_SAID)     # G2.44 (row P184): the way back to the person's own /autocompact choice, in its order
     if a.apply and (a.budget or not a.no_auto_tune):
         cfg, err = pc.read_json_strict(pc.CONFIG)
         if err or not isinstance(cfg, dict):

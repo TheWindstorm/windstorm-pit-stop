@@ -5952,6 +5952,69 @@ def test_G12_57_undo_says_a_folder_only_the_daily_tune_changed_keeps_its_keys(tm
     assert "neither the undo nor the uninstall takes those two keys out of a folder only the daily tune changed" in readme
 
 
+TAKE_BACK = ("In a folder Pit Stop tunes, its window wins over your /autocompact choice. To take yours back in one folder: "
+             "first add that folder to deny_paths in ~/.claude/pit-stop/restart.json (daily tuning then writes nothing there, "
+             "and fleet mode types nothing into its sessions), then remove CLAUDE_CODE_AUTO_COMPACT_WINDOW and "
+             "CLAUDE_CODE_IDLE_COMPACT_MIN_TOKENS from that folder's .claude/settings.local.json. /pit-stop setup --undo puts "
+             "daily tuning back as it was before setup (off by default), unless you changed it since, and puts back only the "
+             "folders setup itself tuned. --no-auto-tune leaves tuning as it is.")
+
+
+def test_G2_44_the_words_give_a_folders_window_back_in_order(tmp_path, monkeypatch, capsys):
+    """Row P184 (seen 2026-12-08 on Claude Code 2.1.340: a folder's CLAUDE_CODE_AUTO_COMPACT_WINDOW outranks the person's
+    /autocompact choice; read 2026-12-10: the daily tune writes both keys back at its next run, --no-auto-tune leaves
+    tuning as it is while setup's help said "leave tuning off", and undo's last line told a person whose tuning stays on
+    to remove keys the next tune writes back). Setup's plan and the README give the way back in its order; no line says
+    --no-auto-tune stops tuning; undo's last line says to hold the folder first wherever tuning is still on after it."""
+    h = _undo_home(tmp_path, monkeypatch)
+    for words in ((), ("--apply",), ("--no-auto-tune",)):
+        lines = _setup_out(h, monkeypatch, capsys, *words, "--no-tune-now", "--no-self-update").splitlines()
+        one = next(i for i, x in enumerate(lines) if x.startswith("1. Tuning: "))
+        assert lines[one + 1] == "   " + TAKE_BACK, lines[one:one + 2]
+    _setup_out(h, monkeypatch, capsys, "--undo")
+    readme = open(os.path.join(ROOT, "README.md"), encoding="utf-8").read()
+    assert readme.count(TAKE_BACK) == 1
+    off = re.compile(r"no-auto-tune[^\n]{0,40}?(leave tuning off|leaves tuning off|stops? (daily )?tuning|"
+                     r"(turns?|switch(es)?) (daily )?tuning off)", re.I)
+    for name in ("README.md", "INSTALL-FOR-AGENTS.md", os.path.join("skills", "pit-stop", "SKILL.md"),
+                 os.path.join("scripts", "setup.py")):
+        assert not off.search(open(os.path.join(ROOT, name), encoding="utf-8").read()), name
+    # undo's last line, in three worlds: tuning off after the undo (the default); still on because it was on before setup;
+    # still on because the person switched it on by hand after a setup that left it alone (changed since)
+    keys = {"CLAUDE_CODE_AUTO_COMPACT_WINDOW": "500000", "CLAUDE_CODE_IDLE_COMPACT_MIN_TOKENS": "200000"}
+    kept = ("   A folder the daily tune changed after setup is not put back: its .claude/settings.local.json keeps "
+            "CLAUDE_CODE_AUTO_COMPACT_WINDOW and CLAUDE_CODE_IDLE_COMPACT_MIN_TOKENS")
+    for name, before, words, by_hand, on_after in (
+            ("off", None, (), None, False),
+            ("on-before", '{"auto_tune": true}', (), None, True),
+            ("on-since", None, ("--no-auto-tune",), '{"auto_tune": true}', True)):
+        (tmp_path / name).mkdir()
+        w = _undo_home(tmp_path / name, monkeypatch)
+        if before:
+            (w["st"] / "config.json").write_text(before)
+        _setup_out(w, monkeypatch, capsys, "--apply", "--no-tune-now", "--no-self-update", *words)
+        if by_hand:
+            (w["st"] / "config.json").write_text(by_hand)
+        later = tmp_path / name / "tuned-later"
+        (later / ".claude").mkdir(parents=True)
+        (later / ".claude" / "settings.local.json").write_text(json.dumps({"env": keys}))
+        os.makedirs(w["pc"].FOLDERS, exist_ok=True)
+        with open(os.path.join(w["pc"].FOLDERS, "later.json"), "w") as f:
+            json.dump({"folder": str(later)}, f)
+        lines = _setup_out(w, monkeypatch, capsys, "--undo").splitlines()
+        assert (w["pc"].config().get("auto_tune") is True) == on_after      # the premise: what config.json holds after it
+        last = lines[-2]
+        if on_after:
+            assert last == (kept + ". Daily tuning is still on here (config.json holds auto_tune true), so the next tune "
+                            "writes them back: first add that folder to deny_paths in ~/.claude/pit-stop/restart.json, "
+                            "then remove those two there to take your own choice back."), last
+        else:
+            assert last == kept + "; remove those two there to take your own choice back.", last
+    assert ("where daily tuning is still on after the undo (`config.json` held `auto_tune` true before setup, or you set it "
+            "since), first add that folder to `deny_paths` in `~/.claude/pit-stop/restart.json`, or the next tune writes "
+            "them back") in readme
+
+
 def test_G12_44_step_6_names_a_command_only_where_it_differs(tmp_path, monkeypatch, capsys):
     """Row P68 (seen 2026-11-25 on a Mac): step 6 named a command to make where the schedule it found already ran
     exactly that one. It is named only where the found command is another; unread is said as that."""
