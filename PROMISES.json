@@ -2717,6 +2717,21 @@
    "proven": "2026-12-10, a real Mac with the native install, read only, the reader at b3d77ec: 5 live sessions, each shown by ps only as the link ~/.local/bin/claude, all read ('native', <version>) with the version their session file names (3 on 2.1.340, 2 on 2.1.341; the link named 2.1.341). 2026-12-10, a stock Mac (macOS 13.7.8, Intel) with the native install 2.1.330, the reader at b3d77ec: a claude started by its PATH name (ps comm and args \"claude\", no path; lsof txt ~/.local/share/claude/versions/2.1.330) read ('native', '2.1.330'); before the cure the same read gave ('other', 'claude').",
    "moved_why": "",
    "moved_by_person": ""
+  },
+  {
+   "id": "P199",
+   "codon": "G2.46",
+   "issue": 281,
+   "owner": "maintainer",
+   "first_ship_in": "0.6.6",
+   "ship_in": "0.6.6",
+   "seen": "2026-12-10, read in the code at the 0.6.5 head, not seen on a machine: on Linux `running_build()` in `scripts/pitstop_common.py` reads `/proc/<pid>/exe`; when that read fails (for example PermissionError) it answers (\"unread\", why). For a session behind the newest version, `scripts/needs_you.py` then lists it under \"Restart by hand once onto the native install\", and the restart helper logs \"nothing typed (restart it by hand once onto the native install)\". Whether the session runs the native install was not read, so the advice can be false. A session's own /proc/<pid>/exe is readable by its own account in ordinary use, so this needs a coincidence.",
+   "promise": "On Linux, a session whose program file could not be read is said as \"could not tell which build it runs\", with the reason, the same as on macOS (G2.45): the status list gives no advice to restart by hand, and the helper types nothing and logs why.",
+   "test": "",
+   "proven": "",
+   "moved_why": "",
+   "moved_by_person": "",
+   "filed": "By the maintainer's word, 2026-12-10: kind FALSE, but it needs a coincidence (a session's own /proc/<pid>/exe unreadable by its own account), so filed by rule 37 for 0.6.6; read in code only. G2.37's test stays as it is until this row is built."
   }
  ],
  "declined": []
