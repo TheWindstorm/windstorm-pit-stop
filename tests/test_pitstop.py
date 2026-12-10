@@ -5989,22 +5989,29 @@ def test_G12_36_setup_prints_no_command_the_same_refusal_refuses(tmp_path, monke
     monkeypatch.setattr(su.platform, "system", lambda: "Darwin")
     R = subprocess.CompletedProcess
 
-    def launchd(code):
+    def launchd(code, after=113):
+        booted = []
+
         def run(cmd, timeout=30, env=None):
             if cmd[:2] == ["launchctl", "bootstrap"]:
+                booted.append(1)
                 return R(cmd, code, "", "")
+            if booted and code not in (0, 125):     # the read-back after a load that answered no (G12.62)
+                return R(cmd, after, "", "" if after == 0 else "Bad request.\n")
             return R(cmd, 125 if code == 125 else 113, "", "Domain does not support specified action\n")
         monkeypatch.setattr(su, "run", run)
         if os.path.exists(su.PLIST):
             os.remove(su.PLIST)
         capsys.readouterr()
-        assert su.install_timer(5, True) == ("refused" if code not in (0, 125) else True)
+        assert su.install_timer(5, True) == ("refused" if code not in (0, 125) and after == 113 else True)
         return capsys.readouterr().out
     out = launchd(125)
     assert "launchctl bootstrap" not in out and "load it with" not in out and su.PLIST in out
     assert "Log in there, then run this setup again" in out and su.own_command("--undo") in out
     assert os.path.exists(su.PLIST)
-    out = launchd(5)                                    # another refusal (G12.62): never the refused command again
+    out = launchd(5, after=0)              # 5, then the read-back says loaded (G12.62): already loaded, not refused
+    assert "was already loaded" in out and "refused" not in out and "launchctl bootstrap" not in out, out
+    out = launchd(5)                       # 5, then not loaded: refused, never the refused command again
     assert "launchd refused to load it: loading the job answered exit 5" in out and "launchctl bootstrap" not in out
     assert "asked launchd to load it" in launchd(0)
 
@@ -10753,6 +10760,75 @@ def test_G12_62_after_a_refused_start_setup_names_what_it_left(tmp_path, monkeyp
     assert tb == "" and rc == 1 and "Input/output error" in out and "launchctl bootstrap" not in out, out
     assert su.PLIST.replace(su.pc.HOME, "~") in out or su.PLIST in out
     assert "setup --undo removes" in out and su.own_command("--undo") in out, out
+
+
+def test_G12_62_a_start_that_answered_no_is_read_back_before_it_is_called_refused(tmp_path, monkeypatch, capsys):
+    """Ruled for P123 (2026-12-10): an exit code alone does not decide "refused" (launchctl bootstrap is widely said
+    to answer 5 for a job already loaded; not seen by us). After a start that answered no, the job is read back:
+    loaded or enabled is not refused (said, nothing to undo); not loaded is refused (what was made, and undo); a
+    read-back with no answer is not known (said, nothing more made, no undo offered as if refused)."""
+    if sys.platform == "win32":
+        return
+    R = subprocess.CompletedProcess
+
+    def mac(name, after):
+        """bootstrap answers 5; launchctl print answers 113 before it and AFTER (a CompletedProcess or None) after."""
+        h, go = _fleet_home(tmp_path / name, monkeypatch, capsys)
+        su = h["su"]
+        monkeypatch.setattr(su.platform, "system", lambda: "Darwin")
+        booted = []
+
+        def run(cmd, timeout=30, env=None):
+            h["ran"].append(cmd)
+            if cmd[:2] == ["crontab", "-l"]:
+                return R(cmd, 1, "", "no crontab for x\n")
+            if cmd[:2] == ["launchctl", "bootstrap"]:
+                booted.append(1)
+                return R(cmd, 5, "", "Bootstrap failed: 5: Input/output error\n")
+            if cmd[:2] == ["launchctl", "print"]:
+                return after(cmd) if booted else R(cmd, 113, "", "Bad request.\n")
+            return None
+        monkeypatch.setattr(su, "run", run)
+        return h, go("--fleet", "--apply")
+
+    # loaded after all: "was already loaded", with what the load answered; nothing to undo
+    h, (rc, out, tb) = mac("loaded", lambda c: R(c, 0, "\tstate = not running\n", ""))
+    assert tb == "" and "was already loaded" in out and "Input/output error" in out, out
+    assert "setup --undo removes" not in out and "refused" not in out, out
+    # not loaded: refused, what was made and the undo
+    h, (rc, out, tb) = mac("refused", lambda c: R(c, 113, "", "Bad request.\n"))
+    assert tb == "" and rc == 1 and "launchd refused to load it" in out and "setup --undo removes" in out, out
+    # the read-back gives no answer: not known; no undo offered as if refused
+    h, (rc, out, tb) = mac("unknown", lambda c: None)
+    assert tb == "" and rc == 1 and "not known" in out and "setup --undo removes" not in out, out
+    assert "refused" not in out and "launchctl bootstrap" not in out, out
+
+    def linux(name, enabled):
+        """enable --now answers 1; is-enabled afterwards answers ENABLED (a word, or None for no answer)."""
+        world = _timer_world(on=False)
+        tried = []
+
+        def systemctl(cmd):
+            if cmd[2:3] == ["enable"]:
+                tried.append(1)
+                return R(cmd, 1, "", "Failed to enable unit: Unit file pit-stop-restart.timer is masked.\n")
+            if cmd[2:3] == ["is-enabled"] and tried:
+                return None if enabled is None else R(cmd, 0 if enabled == "enabled" else 1, enabled + "\n", "")
+            if cmd[2:3] == ["is-active"] and tried:
+                return None if enabled is None else R(cmd, 0 if enabled == "enabled" else 3,
+                                                       ("active" if enabled == "enabled" else "inactive") + "\n", "")
+            return world(cmd)
+        h, go = _fleet_home(tmp_path / name, monkeypatch, capsys, systemctl=systemctl)
+        return h, go("--fleet", "--apply")
+
+    h, (rc, out, tb) = linux("enabled", "enabled")
+    assert tb == "" and "is enabled" in out and "masked" in out and "setup --undo removes" not in out, out
+    assert "refused" not in out, out
+    h, (rc, out, tb) = linux("disabled", "disabled")
+    assert tb == "" and rc == 1 and "systemd refused to start it" in out and "setup --undo removes" in out, out
+    h, (rc, out, tb) = linux("silent", None)
+    assert tb == "" and rc == 1 and "not known" in out and "setup --undo removes" not in out, out
+    assert "refused" not in out and "enable --now" not in out, out
 
 
 def test_G12_63_a_failed_write_is_a_named_stop(tmp_path, monkeypatch, capsys):

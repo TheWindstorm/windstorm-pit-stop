@@ -970,9 +970,19 @@ def install_timer(interval, apply):
             elif was:
                 print(f"    written; launchd still has the job loaded from an earlier file. To load this one: "
                       f"launchctl bootout {job}, then launchctl bootstrap gui/{os.getuid()} {shlex.quote(PLIST)}")
-            elif r is not None:   # G12.62 (row P123): refused; the same command would be refused again
-                print(f"    written; launchd refused to load it: {said_answer(r, 'loading the job')}")
-                return "refused"
+            elif r is not None:   # G12.62 (row P123): an answer of no; the job itself is read back before "refused"
+                back = run(["launchctl", "print", job], 15, env=c_locale())
+                if back and back.returncode == 0:
+                    print(f"    written; {said_answer(r, 'loading the job')}, but launchd reads the job as loaded "
+                          f"(launchctl print answered exit 0): it was already loaded")
+                elif back and back.returncode == 113:
+                    print(f"    written; launchd refused to load it: {said_answer(r, 'loading the job')}, and "
+                          f"launchd reads the job as not loaded")
+                    return "refused"
+                else:
+                    print(f"    written; {said_answer(r, 'loading the job')}, and whether launchd has the job loaded "
+                          f"is not known: {said_answer(back, 'launchctl print')}")
+                    return "unknown"
             else:
                 print(f"    written; load it with: launchctl bootstrap gui/{os.getuid()} {shlex.quote(PLIST)}")
         print("\n".join("    " + x for x in login_items_block()))   # G12.64: in the plan and after the load
@@ -1007,11 +1017,24 @@ def install_timer(interval, apply):
     r2 = run(["systemctl", "--user", "enable", "--now", "pit-stop-restart.timer"]) if r1 and r1.returncode == 0 else None
     if r2 and r2.returncode == 0:
         print("    written; asked systemd to enable and start it")
-    elif r1 is not None and (r1.returncode != 0 or r2 is not None):   # G12.62 (row P123): an answer, and it was no
-        r = r1 if r1.returncode != 0 else r2
-        print("    written; systemd refused to start it: "
-              + said_answer(r, "reloading its units" if r is r1 else "enabling and starting the timer"))
-        return "refused"
+    elif r1 is not None and (r1.returncode != 0 or r2 is not None):   # G12.62 (row P123): an answer of no; the
+        r = r1 if r1.returncode != 0 else r2                              # timer is read back before "refused"
+        what = said_answer(r, "reloading its units" if r is r1 else "enabling and starting the timer")
+        back = run(["systemctl", "--user", "is-enabled", "pit-stop-restart.timer"], 15, env=c_locale())
+        word = (back.stdout or "").strip() if back else ""
+        on = run(["systemctl", "--user", "is-active", "pit-stop-restart.timer"], 15, env=c_locale())
+        act = (on.stdout or "").strip() if on else ""
+        if word == "enabled" or act == "active":
+            print(f"    written; {what}, but systemd reads pit-stop-restart.timer as {word or 'not read'} and "
+                  f"{act or 'not read'}: it is " + ("enabled" if word == "enabled" else "active"))
+        elif word in IS_ENABLED_WORDS and act in ("inactive", "failed"):
+            print(f"    written; systemd refused to start it: {what}, and systemd reads pit-stop-restart.timer as "
+                  f"{word} and {act}")
+            return "refused"
+        else:
+            print(f"    written; {what}, and whether systemd has the timer enabled is not known: "
+                  f"{said_answer(back, 'systemctl --user is-enabled')}")
+            return "unknown"
     else:
         print("    written; start it with: systemctl --user daemon-reload && systemctl --user enable --now "
               "pit-stop-restart.timer")
@@ -2416,6 +2439,10 @@ def main():
                                        else "nothing of fleet mode") + ".")
         print("   Fleet mode is NOT set up." + (f" To take off what was written: {own_command('--undo')}" if FLEET_MADE
                                                else " Once that file can be written, run this setup again."))
+        return 1
+    if placed == "unknown":   # G12.62: the start answered no and the read-back gave no answer: not refused, not set up
+        print("   Fleet mode: asked for, not checked: whether the timer was started is not known (the line above). "
+              "Nothing more was made; run this setup again to read it.")
         return 1
     if placed == "refused":   # G12.62 (row P123): what it left and the way off; never the command refused again
         print("   Fleet mode is NOT set up: the start was refused (the line above). Left on disk: "
