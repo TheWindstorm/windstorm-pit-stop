@@ -312,24 +312,34 @@ def helper_run_now(now):
     """G8.18 (row P168): {"at": the helper's last live run (from the status file each live run writes), "down": why
     nothing a status lists is current, or None}. Down when setup's timer or launch agent is read as not running, or when
     the last run is older than twice its interval: setup's timer value, or, where another scheduler runs the helper,
-    the gap between its last two runs. A timer that could not be read is judged by that age alone. None when no run
+    the middle gap between its last RUNS_KEPT runs (a hand run, which writes the same time as a scheduled one, adds
+    one long gap and never stretches it). A timer that could not be read is judged by that age alone. None when no run
     is on record: a run that fails writes no status file, and how the last run ended is said by last_run_lines."""
     st = pc.read_json(status_path(), None)
     st = st if isinstance(st, dict) else {}
-    at, before = st.get("at"), st.get("previous_at")
+    at = st.get("at")
     at = at if isinstance(at, (int, float)) and not isinstance(at, bool) else None
     if at is None:
         return None
-    before = before if isinstance(before, (int, float)) and not isinstance(before, bool) else None
     timer = _timer_now()
     every = _rab().timer_interval()
-    every_s = every * 60 if every else (at - before if before and at > before else None)
+    every_s = every * 60 if every else middle_gap(st.get("runs"))
     down = None
     if timer and timer[0] in ("stopped", "unknown"):
         down = f"its timer is not running: {timer[1]}"
     elif every_s and now - at > 2 * every_s:
         down = f"its last run is older than twice its interval ({int(every_s // 60)} min)"
     return {"at": at, "down": down}
+
+
+RUNS_KEPT = 8
+
+
+def middle_gap(runs):
+    """G8.18: the middle (median) gap in seconds between the run times RUNS, or None with fewer than two."""
+    t = sorted(x for x in (runs if isinstance(runs, list) else []) if isinstance(x, (int, float)) and not isinstance(x, bool))
+    gaps = sorted(b - a for a, b in zip(t, t[1:]) if b > a)
+    return gaps[len(gaps) // 2] if gaps else None
 
 
 def helper_lines(d, now):
@@ -688,9 +698,10 @@ def write_status(sessions, newest, now, panes=None, herdr=None, stopped=None):
     (fixed words). No session's name or folder, no path, no host name. STOPPED: why this run did nothing, in fixed
     words. A machine whose file is missing or old is itself the finding. Readable by the account only."""
     d = collect(sessions, newest, now, panes, None, None, herdr=herdr) if sessions and not stopped else None
-    before = pc.read_json(status_path(), None)
-    before = before.get("at") if isinstance(before, dict) else None
-    out = {"pit_stop": plugin_version(), "at": int(now), "previous_at": before, "at_utc": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(now)),
+    old = pc.read_json(status_path(), None)
+    runs = old.get("runs") if isinstance(old, dict) and isinstance(old.get("runs"), list) else []
+    runs = ([x for x in runs if isinstance(x, int) and not isinstance(x, bool)] + [int(now)])[-RUNS_KEPT:]
+    out = {"pit_stop": plugin_version(), "at": int(now), "runs": runs, "at_utc": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(now)),
            "newest_claude_code": newest, "stopped": stopped, "sessions": d["total"] if d else 0 if not stopped else None,
            "on_newest": d["on_newest"] if d else 0 if not stopped else None,
            "behind": sum(d["reasons"].values()) if d else 0 if not stopped else None,

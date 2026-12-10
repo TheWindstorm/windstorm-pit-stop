@@ -3046,7 +3046,8 @@ def test_G8_18_reasons_say_when_they_were_read(tmp_path, monkeypatch):
     first = "The restart helper has not run since "
 
     def status(ran_at, before, timer, every):
-        json.dump({"at": int(ran_at), "previous_at": int(before) if before else None}, open(ny.STATUS, "w"))
+        runs = (list(before) if isinstance(before, list) else [before] if before else []) + [ran_at]
+        json.dump({"at": int(ran_at), "runs": [int(x) for x in runs]}, open(ny.STATUS, "w"))
         monkeypatch.setattr(ny, "_timer_now", lambda: timer)
         monkeypatch.setattr(rab, "timer_interval", lambda home=None: every)
         d = ny.collect([d_s, j_s], "2.1.322", now)
@@ -3071,6 +3072,19 @@ def test_G8_18_reasons_say_when_they_were_read(tmp_path, monkeypatch):
     # a timer that could not be read, and a last run older than twice its interval: judged by its age
     text = status(now - 1500, now - 2100, ("unread", "no answer"), 10)
     assert first + ny._clock(now - 1500) in text, text
+    # a person runs the helper by hand once, three days after its own scheduler (every 10 min) stopped: a hand run
+    # writes the same time as a scheduled one, and its long gap does not stretch the interval: an hour later it is down
+    sched = [stopped - 600 * k for k in range(6, 0, -1)] + [stopped]
+    text = status(now - 3600, sched, None, None)
+    assert first + ny._clock(now - 3600) + ": nothing below is current" in text, text
+    # and the status file each live run writes keeps the last runs, the hand run among them
+    monkeypatch.setattr(ny, "STATUS", str(tmp_path / "written.json"))
+    for t in sched + [now - 3600]:
+        ny.write_status([], "2.1.322", t)
+    kept = json.load(open(ny.STATUS))["runs"]
+    assert kept == [int(t) for t in (sched + [now - 3600])[-ny.RUNS_KEPT:]], kept
+    assert ny.middle_gap(kept) == 600, kept
+    monkeypatch.setattr(ny, "STATUS", str(tmp_path / "status.json"))
     # no run on record (a run that fails writes no status file; its own lines say how it ended): no time is made up
     os.remove(ny.STATUS)
     d = ny.collect([d_s, j_s], "2.1.322", now)
