@@ -3055,7 +3055,8 @@ def test_G8_18_reasons_say_when_they_were_read(tmp_path, monkeypatch):
         return ny.render(d, now)
     stopped = now - 2.8 * 86400
     for world, timer, every, before in (("setup's timer stopped", ("stopped", "inactive (enabled)"), 10, None),
-                                        ("its own scheduler, runs 10 min apart", None, None, stopped - 600)):
+                                        ("its own scheduler, runs 10 min apart", None, None,
+                                         [stopped - 600 * k for k in range(5, 0, -1)])):
         text = status(stopped, before, timer, every)
         body = [l for l in text.splitlines() if l.strip() and not l.startswith("# ")]
         assert body[0] == first + ny._clock(stopped) + ": nothing below is current", (world, text)
@@ -3085,6 +3086,14 @@ def test_G8_18_reasons_say_when_they_were_read(tmp_path, monkeypatch):
     assert kept == [int(t) for t in (sched + [now - 3600])[-ny.RUNS_KEPT:]], kept
     assert ny.middle_gap(kept) == 600, kept
     monkeypatch.setattr(ny, "STATUS", str(tmp_path / "status.json"))
+    # the first runs after setup (here 3, the last by hand days later): how often it runs is not known yet, so no
+    # verdict from a stretched gap: its last run is said, with "not known yet", and no reason carries a time
+    text = status(now - 3600, [stopped - 600, stopped], None, None)
+    assert first not in text and "(read " not in text, text
+    assert ("The restart helper last ran at " + ny._clock(now - 3600) + "; whether it runs on a schedule is not known "
+            "yet (fewer than 5 runs on record).") in text, text
+    assert ny.middle_gap([stopped - 600, stopped, now - 3600]) is None and ny.middle_gap(
+        [stopped - 600 * k for k in range(4, -1, -1)] + [now - 3600, now - 60]) == 600      # one or two long gaps of 6
     # no run on record (a run that fails writes no status file; its own lines say how it ended): no time is made up
     os.remove(ny.STATUS)
     d = ny.collect([d_s, j_s], "2.1.322", now)

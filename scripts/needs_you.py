@@ -329,17 +329,19 @@ def helper_run_now(now):
         down = f"its timer is not running: {timer[1]}"
     elif every_s and now - at > 2 * every_s:
         down = f"its last run is older than twice its interval ({int(every_s // 60)} min)"
-    return {"at": at, "down": down}
+    return {"at": at, "down": down, "every": every_s, "timer": bool(timer)}
 
 
 RUNS_KEPT = 8
+GAPS_NEEDED = 4      # five runs: with fewer, one run by hand among them could stretch the middle gap
 
 
 def middle_gap(runs):
-    """G8.18: the middle (median) gap in seconds between the run times RUNS, or None with fewer than two."""
+    """G8.18: the lower middle (median) gap in seconds between the run times RUNS; None with fewer than GAPS_NEEDED
+    gaps (the first runs after setup): then how often the helper runs is not known yet, and nothing is judged by it."""
     t = sorted(x for x in (runs if isinstance(runs, list) else []) if isinstance(x, (int, float)) and not isinstance(x, bool))
     gaps = sorted(b - a for a, b in zip(t, t[1:]) if b > a)
-    return gaps[len(gaps) // 2] if gaps else None
+    return gaps[(len(gaps) - 1) // 2] if len(gaps) >= GAPS_NEEDED else None
 
 
 def helper_lines(d, now):
@@ -522,8 +524,11 @@ def render(d, now):
     else:
         out.append(f"{d['on_newest']} of {d['total']} sessions are on the newest Claude Code ({d['newest'] or pc.COULD_NOT_TELL})."
                    + pc.unread_said(d.get("unread", 0)))
-    if (d.get("helper") or {}).get("at") and not down:      # G8.18: the reasons below are of this run
-        out.append(f"The restart helper last ran at {_clock(d['helper']['at'])}.")
+    h = d.get("helper") or {}
+    if h.get("at") and not down:      # G8.18: the reasons below are of this run
+        out.append(f"The restart helper last ran at {_clock(h['at'])}" + (
+            "." if h.get("every") or h.get("timer") or "every" not in h else
+            f"; whether it runs on a schedule is not known yet (fewer than {GAPS_NEEDED + 1} runs on record)."))
     hold = pc.read_hold(now)
     if hold is not None:   # G4.79: said with its age at every read; only a person, or the tool that wrote it, lifts it
         age = "its age not known" if hold["age"] is None else f"{int(hold['age'] // 60)} min old"
