@@ -2370,7 +2370,7 @@
   {
    "id": "P175",
    "codon": "G12.73",
-   "issue": 0,
+   "issue": 254,
    "owner": "maintainer",
    "first_ship_in": "0.6.5",
    "ship_in": "0.6.5",
