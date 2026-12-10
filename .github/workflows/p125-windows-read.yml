@@ -1,0 +1,26 @@
+name: p125-windows-read
+# One read for row P125 (G4.70) on a stock Windows image: install Claude Code's published native build (no sign-in),
+# then say whether each file in its versions folder reads whole. Runs only on its own branch, never on main.
+on:
+  push:
+    branches: [probe-p125-windows-read]
+permissions:
+  contents: read
+jobs:
+  read:
+    runs-on: windows-2025
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+      - name: Install Claude Code's published native build, no sign-in
+        shell: pwsh
+        run: irm https://claude.ai/install.ps1 | iex
+      - name: Name the version installed
+        shell: pwsh
+        run: |
+          & "$env:USERPROFILE\.local\bin\claude.exe" --version
+          Get-ChildItem -Force "$env:USERPROFILE\.local\share\claude\versions" | Format-Table Name, Length, Mode -AutoSize
+      - name: Read each version file
+        run: python -I .github/p125-read/read_versions.py
