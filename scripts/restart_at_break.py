@@ -2249,7 +2249,11 @@ def main():
     if not newest:   # npm, Homebrew, WinGet, mise, ...: everything else still runs (0.5.1 stopped here)
         log("no native Claude Code install (~/.local/share/claude/versions): no restarts this run; "
             "holds, reloads, the needs-you list and tuning still run")
-    sessions, _ = pc.live_sessions()
+    sessions, source = pc.live_sessions()
+    if not sessions and source == "not read":    # G6.35: not "none running"; nothing is decided from it
+        log(f"{pc.CLI_NOT_READ}; nothing done")
+        leave_status([], newest, pc.CLI_NOT_READ)
+        return
     if not sessions:
         log("no running sessions found (registry and `claude agents --json` both empty); exit")
         if trust_waits():   # G4.51: the only session may be the one at the question, and it is on no list

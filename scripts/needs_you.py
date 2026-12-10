@@ -364,6 +364,7 @@ def collect(sessions, newest, now, panes=None, machine=None, machine_behind_s=No
             "machine": machine if machine_behind_s is not None and machine_behind_s >= STUCK_AFTER else None,
             "reasons": reasons, "machine_said": machine_said(machine), "machine_two": len((machine or {}).get("running") or []) > 1,
             "machine_behind_s": machine_behind_s, "open": open_ or [], "helper_stop": rab.CFG_STOP,
+            "not_read": None if sessions else pc.CLI_NOT_READ,
             "no_python": bool(nohook) and sys.platform == "win32" and not hook_python_answers(),
             "off_allow": [] if rab.CFG_STOP or not (panes or herdr) else off_allow_list(
                 sessions, cfg, lambda s: (panes or {}).get(rab.pid_tty(s.get("pid")) or "")
@@ -396,8 +397,11 @@ def ask_seconds(ask, typed):
 
 def render(d, now):
     out = [f"# Pit Stop: what needs you ({time.strftime('%a %Y-%m-%d %H:%M %Z', time.localtime(now))})", ""]
-    out.append(f"{d['on_newest']} of {d['total']} sessions are on the newest Claude Code ({d['newest'] or 'not found'})."
-               + pc.unread_said(d.get("unread", 0)))
+    if d.get("not_read"):   # G6.35: never "0 of 0", and never "Nothing needs you" from it
+        out.append(f"{d['not_read']}.")
+    else:
+        out.append(f"{d['on_newest']} of {d['total']} sessions are on the newest Claude Code ({d['newest'] or 'not found'})."
+                   + pc.unread_said(d.get("unread", 0)))
     hold = pc.read_hold(now)
     if hold is not None:   # G4.79: said with its age at every read; only a person, or the tool that wrote it, lifts it
         age = "its age not known" if hold["age"] is None else f"{int(hold['age'] // 60)} min old"
@@ -480,7 +484,7 @@ def render(d, now):
     if not (d["waiting"] or d["stuck"] or d.get("machine") or d.get("open") or d.get("helper_stop") or d.get("by_hand")
             or d.get("no_python")
             or d.get("trust") or d.get("untrusted") or d.get("norestart") or d.get("machine_two") or d.get("tunes")
-            or d.get("off_allow") or (d.get("last_run") or (None,))[0] == "failed"):
+            or d.get("off_allow") or (d.get("last_run") or (None,))[0] == "failed" or d.get("not_read")):
         out += ["", "Nothing else here needs you." if run_said or d.get("login_items") else "Nothing needs you."]
     return "\n".join(out) + "\n"
 

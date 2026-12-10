@@ -40,9 +40,10 @@ def main():
     if a.project:
         sessions = [{"name": "-", "cwd": os.path.abspath(a.project), "version": "-", "status": "-"}]
     else:
-        sessions, _ = pc.live_sessions()
+        sessions, source = pc.live_sessions()
         if not sessions:
-            print(("No running sessions found; use --project DIR." if not pc.UNREAD_PIDS else
+            print((f"{pc.CLI_NOT_READ}. Use --project DIR." if source == "not read" else
+                   "No running sessions found; use --project DIR." if not pc.UNREAD_PIDS else
                    f"No session could be read as running.{pc.unread_said(pc.UNREAD_PIDS)} Use --project DIR."))
             return 1
     for s in sorted(sessions, key=lambda x: (x.get("name") or "", x.get("cwd") or "")):

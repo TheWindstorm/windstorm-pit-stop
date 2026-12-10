@@ -2301,8 +2301,9 @@ def main():
     newest = pc.newest_local_version() or (mach or {}).get("installed")
     behind = [s for s in sessions if newest and s.get("version") and pc.vkey(s["version"]) < pc.vkey(newest)]
     print(f"Pit Stop setup: {word}")
-    print(f"  found {len(sessions)} running session(s) (from {source}); newest installed Claude Code: {newest or 'not found'}; "
-          f"{len(behind)} behind it")
+    print((f"  {pc.CLI_NOT_READ}" if source == "not read" else    # G6.35: never "found 0"
+           f"  found {len(sessions)} running session(s) (from {source})")
+          + f"; newest installed Claude Code: {newest or 'not found'}; {len(behind)} behind it")
     for line in said + update_switch_lines(mach, a.fleet and a.claude_updates):
         print(line)
     if a.claude_updates and not a.fleet:

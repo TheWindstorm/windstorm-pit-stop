@@ -903,16 +903,26 @@ def runs_mise(path):
     return base in ("mise", "mise.exe") or "/mise/shims/" in path.replace("\\", "/").lower()
 
 
+CLI_NOT_READ = None   # G6.35: why the last cli_sessions() read no list, when that is not "none running"
+CLI_MISE_SAID = ("The session list from claude was not read: claude here is mise's shim, which a read never runs (a shim "
+                 "can install a version), so whether any session runs is not known")
+
+
 def cli_sessions(timeout=30):
     """Rows from `claude agents --json`, the documented listing of running
     sessions (cwd, kind, name, pid, sessionId, startedAt, status), or None.
-    None, with nothing run, where the claude on PATH is mise's (G6.35)."""
+    None, with nothing run, where the claude on PATH is mise's (G6.35); then CLI_NOT_READ says so."""
     import shutil
+    global CLI_NOT_READ
+    CLI_NOT_READ = None
     try:
         prog = shutil.which("claude")
     except Exception:   # noqa: BLE001 (no program found is the answer)
         prog = None
-    if not prog or runs_mise(prog):
+    if prog and runs_mise(prog):
+        CLI_NOT_READ = CLI_MISE_SAID
+        return None
+    if not prog:
         return None
     try:
         r = subprocess.run([prog, "agents", "--json"], capture_output=True, text=True, timeout=timeout,
@@ -935,8 +945,10 @@ def live_sessions(use_cli=True):
     a status), the documented `claude agents --json` listing is used instead,
     so a change to the registry does not blind Pit Stop. Each row has: pid,
     sessionId, cwd, name, status, version (from the process itself when it
-    can be read), statusUpdatedAt (registry only, else None)."""
-    global UNREAD_PIDS
+    can be read), statusUpdatedAt (registry only, else None).
+    SOURCE "not read" (G6.35): no row, and claude's own list was not read (CLI_NOT_READ says why); never "none running"."""
+    global UNREAD_PIDS, CLI_NOT_READ
+    CLI_NOT_READ = None
     reg = registry_sessions()
     states = {s.get("pid"): pid_state(s.get("pid")) for s in reg.values()}
     rows = [s for s in reg.values() if states[s.get("pid")] == "alive"]
@@ -949,6 +961,8 @@ def live_sessions(use_cli=True):
             rows = [dict(reg.get(x["sessionId"], {}), **x) for x in cli if states[x.get("pid")] == "alive"]
             UNREAD_PIDS = sum(v == "unread" for v in states.values())
             source = "claude agents"
+        elif CLI_NOT_READ and not rows:
+            source = "not read"
     out = []
     for s in rows:
         if s.get("kind") not in (None, "interactive"):

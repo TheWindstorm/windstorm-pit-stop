@@ -10026,7 +10026,7 @@ def test_G6_32_on_windows_claude_updates_with_fleet_names_the_real_cause(monkeyp
     assert "needs --fleet" not in su.CLAUDE_UPDATES_WIN_SAID
 
 
-def test_G6_35_a_read_runs_no_tool_that_writes(tmp_path):
+def test_G6_35_a_read_runs_no_tool_that_writes(tmp_path, monkeypatch):
     """Status (the needs-you list, and install_method.py when the person asks why there is no update), the checkup and
     the report run nothing through mise: a fake mise first on PATH, and its claude shim (a link to the same program, as
     mise makes it), record every call and fail on each, and no call is made. A mise shim is mise itself, and mise's docs
@@ -10052,6 +10052,7 @@ def test_G6_35_a_read_runs_no_tool_that_writes(tmp_path):
                PATH=os.pathsep.join([str(shims), str(bin_)]))
     env.pop("PIT_STOP_CEILING", None)
     scripts = os.path.join(ROOT, "scripts")
+    NOT_READ = "The session list from claude was not read"
     reads = {"needs-you": ["needs_you.py"], "why no update": ["install_method.py"], "checkup": ["checkup.py"],
              "report": ["report.py", "--project", str(tmp_path / "proj")]}
     for name, argv in reads.items():
@@ -10063,6 +10064,28 @@ def test_G6_35_a_read_runs_no_tool_that_writes(tmp_path):
         assert "Traceback" not in r.stderr and "Error" not in r.stdout + r.stderr, (name, r.stderr)
         assert calls == [], (name, calls)                                    # mise is never run, not even as a shim
         assert "version unknown" in r.stdout and " None" not in r.stdout, (name, r.stdout)
+        if name in ("needs-you", "checkup"):     # no registry rows, and claude's own list not read: never "none running"
+            assert NOT_READ in r.stdout, (name, r.stdout)
+            assert "0 of 0 sessions" not in r.stdout and "0 Claude Code sessions running" not in r.stdout, (name, r.stdout)
+            assert "Nothing needs you." not in r.stdout, (name, r.stdout)
+    r = subprocess.run([sys.executable, "-I", os.path.join(scripts, "report.py")], capture_output=True, text=True,
+                       encoding="utf-8", env=env, timeout=300)
+    assert r.returncode == 1 and NOT_READ in r.stdout and "No running sessions found" not in r.stdout, r.stdout
+    assert log.read_text() == "", log.read_text()
+    r = subprocess.run([sys.executable, "-I", os.path.join(scripts, "setup.py")], capture_output=True, text=True,
+                       encoding="utf-8", env=env, timeout=300, cwd=str(tmp_path / "proj"))   # setup's plan: a read too
+    assert r.returncode == 0 and NOT_READ in r.stdout and "found 0 running" not in r.stdout, (r.stdout, r.stderr)
+    assert log.read_text() == "", log.read_text()
+    rab = _rab(tmp_path / "helper", monkeypatch)                      # the helper decides nothing from a list not read
+    import pitstop_common as pc
+    lines = []
+    monkeypatch.setattr(rab, "log", lines.append)
+    monkeypatch.setattr(pc, "live_sessions", lambda *a, **k: ([], "not read"))
+    monkeypatch.setattr(pc, "CLI_NOT_READ", pc.CLI_MISE_SAID)
+    monkeypatch.setattr(sys, "argv", ["restart_at_break.py"])
+    rab.main()
+    assert any(NOT_READ in x and "nothing done" in x for x in lines), lines
+    assert not any("no running sessions found" in x for x in lines), lines
     installs = home / ".local" / "share" / "mise" / "installs" / "claude"
     for v in ("2.1.338", "2.1.340", "2.2.1"):
         (installs / v / "bin").mkdir(parents=True)
