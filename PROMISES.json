@@ -157,7 +157,7 @@
    "seen": "2026-11-22: changing Pit Stop's entry from './' to a pinned source changes the source of installs people already have (0.1.4 and 0.6.1 from './' exist on real machines). A catalog-only change did not move an existing install on Claude Code 2.1.330. Seen by hand, 2026-11-25, a stock Linux virtual machine with no sign-in, one machine, once: 0.1.4 from './' reached 0.6.1 with the README's two update lines as typed; 0.6.1, and in a home of its own 0.1.4, reached the 0.6.2 build only when steered (the catalog copy's content set by hand to a pinned commit, then the update line), not as typed; settings.json and config.json kept the same bytes through each update; the way back, by the same two lines, gave 0.6.2 to 0.6.1 in both homes. Seen, not proven: there is no test yet (G16.1, open).",
    "promise": "An install of 0.1.4 or 0.6.1 made from the './' entry reaches the pinned release with the README's own update lines, with no reinstall, and keeps pit-stop/config.json and the settings Pit Stop wrote. Seen on a real machine before the release that carries it is tagged.",
    "codon": "G7.8",
-   "issue": 52,
+   "issue": 283,
    "owner": "maintainer",
    "first_ship_in": "0.6.2",
    "ship_in": "0.6.4",
