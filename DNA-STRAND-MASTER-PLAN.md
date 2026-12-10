@@ -499,7 +499,7 @@ Pit Stop tells which way Claude Code was installed on a machine, which version a
 
 **G6.34 The helper's mise update keeps the version sessions run (open).** Where `install_method.update_plan` gives `mise upgrade claude`, it passes `--no-prune`, so no later mise command removes the version a session the helper did not restart still runs; a fake mise records the flags it was given. Row P158. Proof: `test_G6_34_the_helpers_mise_update_keeps_the_version_sessions_run`.
 
-**G6.35 A read runs no tool that writes (open).** Status, the checkup, the needs-you list and the report run no mise subcommand; a fake mise first on PATH, the shim and the program alike, records every call and fails on each, and each read still gives its own answer with the version said not known. Row P159. Proof: `test_G6_35_a_read_runs_no_tool_that_writes`.
+**G6.35 A read runs no tool that writes (open).** Status, the checkup, the needs-you list and the report run no mise subcommand; a fake mise first on PATH, the shim and the program alike, records every call and fails on each, and each read still gives its own answer with the version said not known, running a failing shim at most once. Row P159. Proof: `test_G6_35_a_read_runs_no_tool_that_writes`.
 
 **G6.36 On Windows a time limit ends the whole tree (open).** Every child Pit Stop runs with a time limit on Windows (the version read, `claude agents`, setup's commands) runs in a Job Object, so at the limit the child and every process it started end together and the run returns at the limit; a planted program whose children outlive it shows both. Row P161. Proof: `test_G6_36_on_windows_a_time_limit_ends_the_whole_tree`.
 

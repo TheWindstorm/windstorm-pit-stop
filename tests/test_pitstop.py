@@ -10026,6 +10026,43 @@ def test_G6_32_on_windows_claude_updates_with_fleet_names_the_real_cause(monkeyp
     assert "needs --fleet" not in su.CLAUDE_UPDATES_WIN_SAID
 
 
+def test_G6_35_a_read_runs_no_tool_that_writes(tmp_path):
+    """Status (the needs-you list, and install_method.py when the person asks why there is no update), the checkup and
+    the report run no mise subcommand: a fake mise first on PATH, and its claude shim (a link to the same program, as
+    mise makes it), record every call and fail on each. Each read still gives its own answer, with the version of the
+    claude setup kept said not known, never an error or a bare None; and the failing shim is run at most once per read.
+    Row P159 (seen 2026-12-05: `mise ls claude`, run as a read by an agent, ran mise's deferred prune)."""
+    home, cfg, bin_ = tmp_path / "home", tmp_path / "cfg", tmp_path / "bin"
+    shims = home / ".local" / "share" / "mise" / "shims"
+    for d in (shims, bin_, cfg / "pit-stop", cfg / "sessions"):
+        d.mkdir(parents=True)
+    log = tmp_path / "calls.log"
+    mise = bin_ / "mise"
+    mise.write_text(f"#!{sys.executable}\nimport os, sys\n"
+                    f"open({str(log)!r}, 'a').write(' '.join([os.path.basename(sys.argv[0])] + sys.argv[1:]) + '\\n')\n"
+                    "sys.exit(1)\n")
+    mise.chmod(0o755)
+    os.symlink(mise, shims / "claude")
+    (cfg / "pit-stop" / "claude-path.json").write_text(json.dumps({"path": str(shims / "claude")}))
+    (cfg / "pit-stop" / "config.json").write_text(json.dumps({"release_check": False}))   # no download server asked
+    (tmp_path / "proj").mkdir()
+    env = dict(os.environ, HOME=str(home), USERPROFILE=str(home), CLAUDE_CONFIG_DIR=str(cfg),
+               PATH=os.pathsep.join([str(shims), str(bin_)]))
+    env.pop("PIT_STOP_CEILING", None)
+    scripts = os.path.join(ROOT, "scripts")
+    reads = {"needs-you": ["needs_you.py"], "why no update": ["install_method.py"], "checkup": ["checkup.py"],
+             "report": ["report.py", "--project", str(tmp_path / "proj")]}
+    for name, argv in reads.items():
+        log.write_text("")
+        r = subprocess.run([sys.executable, "-I", os.path.join(scripts, argv[0]), *argv[1:]], capture_output=True,
+                           text=True, encoding="utf-8", env=env, timeout=300)
+        calls = log.read_text().splitlines()
+        assert r.returncode == 0 and r.stdout.strip(), (name, r.returncode, r.stdout, r.stderr)
+        assert "Traceback" not in r.stderr and "Error" not in r.stdout + r.stderr, (name, r.stderr)
+        assert not [c for c in calls if c.split()[0] == "mise"], (name, calls)        # no mise subcommand, ever
+        assert calls.count("claude --version") <= 1, (name, calls)                       # a failing shim, once
+        assert "version unknown" in r.stdout and " None" not in r.stdout, (name, r.stdout)
+
 def test_G12_69_a_file_that_is_not_utf8_gets_its_third_answer(tmp_path, monkeypatch, capsys):
     """Row P148, the readers its cure moved to UTF-8: a file whose bytes are not UTF-8 (here Windows' code page's long
     dash, 0x97) is never a Python traceback and never read as empty. The memory trim says so in its own words and

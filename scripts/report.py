@@ -68,7 +68,7 @@ def main():
         print(f"{r['name']:28} {ver:>9} {r['state']:>7} {idle:>7} {pc.fmt_k(r['window']):>7} {mem:>7} {r['optimized']:>10}  {r['folder']}")
     waiting = sum(r["update_waiting"] for r in rows)
     cut = sum(r["memory_lines"] > pc.MEMORY_LOAD_LINES for r in rows)
-    print(f"\n{len(rows)} sessions; newest installed {newest}; {waiting} waiting for a restart (*); "
+    print(f"\n{len(rows)} sessions; newest installed {newest or 'version unknown'}; {waiting} waiting for a restart (*); "
           f"{cut} with a memory index past the 200-line load limit (!). "
           f"Idle pt '-' = Claude Code's default ({pc.fmt_k(pc.IDLE_DEFAULT)}); ' = the lane's own profile.")
     return 0

@@ -523,11 +523,13 @@ def headline(d):
 
 def machine_said(m):
     """G6.19, G6.21: what to say about which Claude Code sessions run: two installs running, another one here, or not
-    told; and whether a failed update attempt on record is stale or real."""
+    told; and whether a failed update attempt on record is stale or real. G6.35 (row P159): a claude found whose version
+    could not be read (a version manager's shim that fails) is said with its version unknown."""
     import install_method as im
     if not m:
         return []
-    return (im.describe(m)[:1] if m.get("told") is False else []) + im.disagreement(m) + im.mark_lines(m)
+    first = m.get("told") is False or (m.get("real") and not m.get("installed"))
+    return (im.describe(m)[:1] if first else []) + im.disagreement(m) + im.mark_lines(m)
 
 
 STATUS = os.path.join(pc.STATE_DIR, "status.json")

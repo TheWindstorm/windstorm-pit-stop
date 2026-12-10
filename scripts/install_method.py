@@ -123,15 +123,32 @@ def version_from_path(real, method):
     return None
 
 
+_BY_RUNNING = {}
+
+
 def version_by_running(path, run=None):
-    """`claude --version`, read as x.y.z; None when it fails or says something else."""
-    run = run or (lambda c: subprocess.run(c, capture_output=True, text=True, timeout=20, stdin=subprocess.DEVNULL))
+    """`claude --version`, read as x.y.z; None when it fails or says something else. G6.35 (row P159): one run of a
+    program per read, its answer kept for this process while the program file is the same (a version manager's shim is
+    that manager itself, and a read runs it no more than it must)."""
+    key = None
+    if run is None:
+        try:
+            st = os.stat(path)
+            key = (path, st.st_ino, st.st_size, st.st_mtime_ns)
+        except (OSError, TypeError, ValueError):
+            key = None
+        if key in _BY_RUNNING:
+            return _BY_RUNNING[key]
+    go = run or (lambda c: subprocess.run(c, capture_output=True, text=True, timeout=20, stdin=subprocess.DEVNULL))
     try:
-        r = run([path, "--version"])
+        r = go([path, "--version"])
         m = VER.search(r.stdout or "") if r.returncode == 0 else None
-        return m.group(0) if m else None
+        v = m.group(0) if m else None
     except Exception:
-        return None
+        v = None
+    if key is not None:
+        _BY_RUNNING[key] = v
+    return v
 
 
 # G6.19 (row P17): which Claude Code a person's sessions really run. What running sessions execute comes first;
