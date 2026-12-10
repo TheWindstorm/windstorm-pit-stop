@@ -1429,7 +1429,7 @@
    "seen": "Seen twice on a Linux desktop with many sessions: a restart by the fleet helper left a session standing at Claude Code's question whether to trust its folder, once for a day. The helper looked only after the restart (row P101). How Claude Code answers was read on a stock guest, 2.1.332 and 2.1.333, by the real screen: by the folder's real path, for links, worktrees, submodules, inner repositories and the home folder. 2026-12-01, seen once: the helper's answer compared with the own start of Claude Code (2.1.333 by its --version at the sitting's start; a start, not a /restart typed into a running session) at 25 folder kinds on a stock Linux guest, with a stand-in session and no sign-in: 25 agree. Not seen: a Mac, a signed-in session, a real session restarted.",
    "promise": "Before the helper types anything toward a restart it reads whether Claude Code would ask to trust the session's folder: three answers, by the folder's real path, from the one trust mark in Claude Code's account file. Not trusted, or not read: no restart, and the log and the needs-you list say why with the one next step. The quiet-time compaction goes on. No trust mark is ever written and no key is pressed at the question.",
    "test": "test_G4_53_a_folder_that_could_be_asked_about_is_not_restarted",
-   "proven": "",
+   "proven": "2026-12-10, on a stock Ubuntu 24.04 guest (a throwaway VM; a second sitting), Pit Stop 0.6.4 installed from the public catalog and checked file by file against tag 2fa6557, Claude Code 2.1.332 and 2.1.341 not signed in, sessions in tmux: with the folder's trust entry taken out of Claude Code's account file while the session ran, a live run typed 0 keys, logged that a restart would stop at the folder-trust question, and the needs-you list named the session with its one step; with the account file unreadable (mode 000) for one run, 0 keys and the line said the trust could not be read (PermissionError); no trust mark was written and no question file made; with the mark put back by the driver, the next run typed /restart.",
    "moved_why": "",
    "moved_by_person": ""
   },
@@ -1443,7 +1443,7 @@
    "seen": "2026-12-01, read in the code and in a made session list: the list of sessions is keyed by session id, and a resumed session can leave its old row beside its new one. Read last, the dead row hid the live session from every list while the needs-you list said that nothing needs you. Released 0.6.3 does the same. Not seen on a real machine.",
    "promise": "Of two rows with one session id, the row whose process runs is the session's, whichever file is read first.",
    "test": "test_G3_12_a_dead_row_never_hides_the_live_one",
-   "proven": "2026-12-10, on a stock Ubuntu 24.04 guest (a throwaway VM), Pit Stop 0.6.4 installed from the public catalog and checked file by file against tag 2fa6557, Claude Code 2.1.332 and 2.1.341: the world this row guards did not arise; resuming a killed session removed its old row, so two rows with one id did not stand. The code's choice is held by its test. A real sighting of two rows with one id reopens this row.",
+   "proven": "2026-12-10, on a stock Ubuntu 24.04 guest (a throwaway VM), Pit Stop 0.6.4 installed from the public catalog and checked file by file against tag 2fa6557, Claude Code 2.1.332 and 2.1.341: the world this row guards did not arise; resuming a killed session removed its old row, so two rows with one id did not stand. The code's choice is held by its test. A real sighting of two rows with one id reopens this row. Seen again 2026-12-10 in a second sitting: P2's start removed the dead row.",
    "moved_why": "",
    "moved_by_person": ""
   },
@@ -1457,7 +1457,7 @@
    "seen": "2026-12-01, in a made home: a folder on deny_paths was not held when the session's folder was written through a symbolic link, or the entry was. Released 0.6.3 does the same. Not seen on a real machine.",
    "promise": "A session is held when its folder, as written or by its real path, starts with the entry as written or by the entry's real path. Nothing held before comes loose.",
    "test": "test_G4_63_a_held_folder_is_held_however_its_path_is_written",
-   "proven": "2026-12-10, on a stock Ubuntu 24.04 guest (a throwaway VM), Pit Stop 0.6.4 installed from the public catalog and checked file by file against tag 2fa6557, Claude Code 2.1.332 and 2.1.341 not signed in, sessions in tmux: a session started in a folder written in deny_paths as its real path, and again as \"~/lnk\" (a link to it), got 0 keys, no restart.log line and no look stamp, its screen unchanged; with deny_paths empty, the next run typed /restart.",
+   "proven": "2026-12-10, on a stock Ubuntu 24.04 guest (a throwaway VM), Pit Stop 0.6.4 installed from the public catalog and checked file by file against tag 2fa6557, Claude Code 2.1.332 and 2.1.341 not signed in, sessions in tmux: a session started in a folder written in deny_paths as its real path, and again as \"~/lnk\" (a link to it), got 0 keys, no restart.log line and no look stamp, its screen unchanged; with deny_paths empty, the next run typed /restart. Seen again 2026-12-10 in a second sitting.",
    "moved_why": "",
    "moved_by_person": ""
   },
@@ -1471,7 +1471,7 @@
    "seen": "2026-12-01, in a container with Python 2.7.18 as `python` and no `python3`: each hook's command ended with exit 2 (an unknown option), which holds a compaction and keeps a turn from ending. Released 0.6.3 does the same. Seen in a container only.",
    "promise": "Where no Python 3 answers, each hook exits 0, says nothing and makes nothing, so Claude Code goes on.",
    "test": "test_G1_19_a_hook_goes_on_where_no_python_3_answers",
-   "proven": "",
+   "proven": "2026-12-10, on a stock Ubuntu 24.04 guest (a throwaway VM; a second sitting), Pit Stop 0.6.4 installed from the public catalog and checked file by file against tag 2fa6557, Claude Code 2.1.332 and 2.1.341 not signed in, sessions in tmux: with only a real Python 2.7.18 on the PATH (built from python.org's source, its signature checked with gpg against the release manager's key) and no python3, a resumed session drew its box and showed no hook text; Python was called once, as the floor probe, which Python 2 refused (exit 2), and no SessionStart stamp was made; resumed again on the account's own PATH, the stamp was made. Only the SessionStart hook fired in this sitting.",
    "moved_why": "",
    "moved_by_person": ""
   },
@@ -1514,7 +1514,7 @@
    "seen": "2026-12-01, seen once on a stock Linux guest (Claude Code 2.1.332, tmux 3.4, focus events off, a session with no sign-in, dark theme): after an error the input box showed Claude Code's own suggestion, with the cursor drawn on its first letter. The fleet helper read it as a person's text and typed nothing, at each of five looks. Read as drawn on 2.1.332 and 2.1.333, focus events off and on (21 screens each): the same. Not seen: another theme or version, a signed-in session, vim mode, a suggestion over two rows, a suggestion in an unfocused pane, a hint in an empty box, typed text followed by a dim completion (the test's rows for these are made up). One letter under the cursor with a dim completion after it would be drawn like a suggestion: not seen; there the last look before Enter holds (no Enter, and only the helper's own text is cleared).",
    "promise": "A box that holds only Claude Code's own suggestion counts as empty, so the helper types there at a break as into any empty box. Anything a person put there keeps the box text, and so does every form not read as drawn: then nothing is typed.",
    "test": "test_G4_65_a_box_with_only_claude_codes_suggestion_is_empty",
-   "proven": "",
+   "proven": "2026-12-10, on a stock Ubuntu 24.04 guest (a throwaway VM; a second sitting), Pit Stop 0.6.4 installed from the public catalog and checked file by file against tag 2fa6557, Claude Code 2.1.332 and 2.1.341 not signed in, sessions in tmux: a session whose input box held only Claude Code's own suggestion got /restart typed at a break (2 keys), where 0.6.3's dry run on the same screen said \"skip: text in the input box\"; in the same run a session whose box held a person's text got 0 keys and that skip line.",
    "moved_why": "",
    "moved_by_person": ""
   },
@@ -1528,7 +1528,7 @@
    "seen": "2026-12-01, seen on a stock Linux guest: while the fleet helper skipped a session for text in its box, the needs-you list said it was never quiet long enough with a small enough context. The same sentence stood for a dialog, copy mode and a backing-off. Released 0.6.3 does the same.",
    "promise": "Where the list has no reason of its own for a session, it says what is so for every skip: the helper found no break it could use when it last looked, and its log says why. No text says that a session was never quiet when it was.",
    "test": "test_G8_13_the_list_says_a_sentence_that_is_true_for_every_skip",
-   "proven": "",
+   "proven": "2026-12-10, on a stock Ubuntu 24.04 guest (a throwaway VM; a second sitting), Pit Stop 0.6.4 installed from the public catalog and checked file by file against tag 2fa6557, Claude Code 2.1.332 and 2.1.341 not signed in, sessions in tmux: a session behind with a person's text in its box, and again with its pane in tmux copy mode, got 0 keys and the lines \"skip: text in the input box\" and \"skip: a dialog or work on screen, or the pane is in tmux copy mode\"; the needs-you list said the helper found no break it could use when it last looked and that its log says why, and no line said \"quiet long enough\".",
    "moved_why": "",
    "moved_by_person": ""
   },
@@ -1584,7 +1584,7 @@
    "seen": "2026-12-03, in a planted world on 0.6.4's code: a session three days behind, idle, trusted and on the helper's list, on a machine where the helper never ran (no restart.log). The status list said the helper found no break it could use when it last looked and that its log says why. Both were untrue: the helper had not looked, and the log did not exist. Released 0.6.3 does the same.",
    "promise": "The list says the helper found no break only after a live run of the helper judged the session since it fell behind (its look stamp). Otherwise it says the helper has not looked at it since it fell behind and names the checkup; a stamp that cannot be read is said as such, never as a look. On Windows the checkup says why the helper does not run there. setup --undo removes the look stamps.",
    "test": "test_G8_15_the_list_never_says_the_helper_looked_when_it_did_not",
-   "proven": "",
+   "proven": "2026-12-10, on a stock Ubuntu 24.04 guest (a throwaway VM; a second sitting), Pit Stop 0.6.4 installed from the public catalog and checked file by file against tag 2fa6557, Claude Code 2.1.332 and 2.1.341 not signed in, sessions in tmux: before any live run the list said the helper had not looked at the session; after a live run that skipped it, the look stamp was made and the list said no break was found; with the stamp replaced by a link to its own name (ELOOP), the list said whether the helper has looked at this session could not be read; setup --undo then removed the 5 look stamps. The Windows half (the checkup saying why the helper does not run there) was not part of this sitting.",
    "moved_why": "",
    "moved_by_person": ""
   },
@@ -1668,7 +1668,7 @@
    "seen": "2026-12-03, on a Windows 11 laptop of the skill's owner (Python 3.14.2, Git for Windows, Claude Code by mise), Pit Stop 0.6.3: the checkup named the newest version installed as 2.1.268, an old folder under the native install's versions folder, while mise held 2.1.322 and 2.1.335, its active version 2.1.335. Also 2026-12-03, on a Linux machine with Claude Code by mise (2.1.333) and an older native install (2.1.322) beside it, Pit Stop 0.6.3: the needs-you list's first line said every session was on the newest Claude Code (2.1.322), while the block below it said this machine's 2.1.333 was behind the newest release, 2.1.335: the same cause.",
    "promise": "The newest version installed is what a new session would start (a version manager's active version included), not the newest folder under the native versions folder.",
    "test": "test_G6_30_newest_installed_is_what_a_new_session_starts",
-   "proven": "",
+   "proven": "2026-12-10, on a stock Ubuntu 24.04 guest (a throwaway VM), with the cure at 2d3394c copied in (not a release) beside Pit Stop 0.6.4 from the public catalog, Claude Code 2.1.332 from the native installer and claude@2.1.341 from mise (its shim first on the PATH), not signed in: with no session running, setup and newest_local_version named 2.1.341, the version a session started from the shim ran (0.6.4 named 2.1.332, the newest native folder); with no claude on the PATH they said they could not tell which Claude Code a new session starts.",
    "moved_why": "Moved by the maintainer's ruling 2026-12-10: FALSE, needs code. With no session running and no path kept, 0.6.4 on Linux named the native folder's version as what a new session starts, while the claude on the PATH was another version (seen on a stock Ubuntu 24.04 guest, 2026-12-10).",
    "moved_by_person": ""
   },
