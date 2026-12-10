@@ -400,7 +400,7 @@ def render(d, now):
     if d.get("not_read"):   # G6.35: never "0 of 0", and never "Nothing needs you" from it
         out.append(f"{d['not_read']}.")
     else:
-        out.append(f"{d['on_newest']} of {d['total']} sessions are on the newest Claude Code ({d['newest'] or 'not found'})."
+        out.append(f"{d['on_newest']} of {d['total']} sessions are on the newest Claude Code ({d['newest'] or pc.COULD_NOT_TELL})."
                    + pc.unread_said(d.get("unread", 0)))
     hold = pc.read_hold(now)
     if hold is not None:   # G4.79: said with its age at every read; only a person, or the tool that wrote it, lifts it

@@ -294,7 +294,7 @@ def render_text(d, cmp_lines):
     out = [f"PIT STOP CHECKUP ({time.strftime('%a %Y-%m-%d %H:%M', time.localtime(d['at']))}, last {d['days']} days, your sessions on this computer only)",
            "",
            (f"{d['not_read']}." if d.get("not_read") else
-            f"{t['sessions']} Claude Code sessions running; {t['on_newest']} on the newest version installed ({d['newest'] or 'not found'})."
+            f"{t['sessions']} Claude Code sessions running; {t['on_newest']} on the newest version installed ({d['newest'] or pc.COULD_NOT_TELL})."
             + pc.unread_said(d.get("unread", 0)))]
     if d.get("machine"):
         out += [""] + d["machine"]["lines"]

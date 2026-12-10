@@ -483,6 +483,9 @@ def versions_not_counted():
     return out
 
 
+COULD_NOT_TELL = "could not tell which Claude Code a new session starts"   # G6.30: the third answer
+
+
 def newest_local_version():
     """The newest Claude Code a new session on this machine can start, whatever
     installed it: the native installer's newest, else the version of the
@@ -490,29 +493,24 @@ def newest_local_version():
     None when neither is found. Restarts with /restart still need the native
     install; this is for judging and reporting "behind".
     W3: when the claude a new session starts is NOT the native install (mise, npm, ...), its version is the answer,
-    never the number of a native versions folder left from before (seen: an old 2.1.268 folder beside mise's 2.1.335)."""
+    never the number of a native versions folder left from before (seen: an old 2.1.268 folder beside mise's 2.1.335).
+    G6.30 (row P138): with no session running, nothing setup kept and no claude on the caller's PATH, which Claude
+    Code a new session starts cannot be told: None (said as COULD_NOT_TELL), never a native folder's number."""
     try:
         import install_method as im
         link, real = im.find_claude()
-        if real:
-            kind = im.classify(real, link)
-            if kind != "native":
-                v = im.version_from_path(real, kind) or im.version_by_running(link)
-                if v:
-                    return v
-    except Exception:   # noqa: BLE001 (the native folder below is still read)
-        pass
-    v = newest_installed_version()
-    if v:
-        return v
-    try:
-        import install_method as im
-        link, real = im.find_claude()
-        if real:
-            return im.version_from_path(real, im.classify(real, link)) or im.version_by_running(link)
-    except Exception:
-        pass
-    return None
+        if not real:      # G6.30: no session and nothing kept: the claude the caller's PATH starts. Read for what is
+            import shutil  # said only; an update never acts on it (G6.19: which copy to update is not told then)
+            link = shutil.which("claude")
+            real = os.path.realpath(link) if link else None
+        if not real:
+            return None
+        kind = im.classify(real, link)
+        if kind != "native":
+            return im.version_from_path(real, kind) or im.version_by_running(link)
+    except Exception:   # noqa: BLE001 (not read: not told)
+        return None
+    return newest_installed_version() or im.version_from_path(real, "native") or im.version_by_running(link)
 
 
 def fmt_k(n):

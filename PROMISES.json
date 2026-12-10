@@ -1664,12 +1664,12 @@
    "issue": 207,
    "owner": "maintainer",
    "first_ship_in": "0.6.4",
-   "ship_in": "0.6.4",
+   "ship_in": "0.6.5",
    "seen": "2026-12-03, on a Windows 11 laptop of the skill's owner (Python 3.14.2, Git for Windows, Claude Code by mise), Pit Stop 0.6.3: the checkup named the newest version installed as 2.1.268, an old folder under the native install's versions folder, while mise held 2.1.322 and 2.1.335, its active version 2.1.335. Also 2026-12-03, on a Linux machine with Claude Code by mise (2.1.333) and an older native install (2.1.322) beside it, Pit Stop 0.6.3: the needs-you list's first line said every session was on the newest Claude Code (2.1.322), while the block below it said this machine's 2.1.333 was behind the newest release, 2.1.335: the same cause.",
    "promise": "The newest version installed is what a new session would start (a version manager's active version included), not the newest folder under the native versions folder.",
    "test": "test_G6_30_newest_installed_is_what_a_new_session_starts",
    "proven": "",
-   "moved_why": "",
+   "moved_why": "Moved by the maintainer's ruling 2026-12-10: FALSE, needs code. With no session running and no path kept, 0.6.4 on Linux named the native folder's version as what a new session starts, while the claude on the PATH was another version (seen on a stock Ubuntu 24.04 guest, 2026-12-10).",
    "moved_by_person": ""
   },
   {

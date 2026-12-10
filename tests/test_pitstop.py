@@ -4345,10 +4345,15 @@ def test_G7_4_update_plugins_never_runs_past_its_time_budget(tmp_path, monkeypat
 def _checkup(tmp_path, monkeypatch):
     pc, op, proj = _history(tmp_path, monkeypatch)
     import checkup as ck
-    vers = tmp_path / "versions"
-    vers.mkdir(exist_ok=True)
+    vers = tmp_path / ".local" / "share" / "claude" / "versions"
+    vers.mkdir(parents=True, exist_ok=True)
     (vers / "2.1.322").write_bytes(_elf64(4096))   # G4.70: a whole program file
+    (vers / "2.1.322").chmod(0o755)                # as the installer leaves it: PATH finds only a program that runs
     monkeypatch.setattr(pc, "VERSIONS", str(vers))
+    launcher = tmp_path / ".local" / "bin"         # G6.30: the native install's launcher on PATH, as the installer leaves it
+    launcher.mkdir(parents=True, exist_ok=True)
+    (launcher / "claude").symlink_to(vers / "2.1.322")
+    monkeypatch.setenv("PATH", f"{launcher}{os.pathsep}{os.environ['PATH']}")
     monkeypatch.setattr(pc, "CONFIG", str(tmp_path / "config.json"))
     monkeypatch.setattr(ck, "DIR", str(tmp_path / "state" / "checkup"))
     monkeypatch.setattr(ck, "BASELINE", str(tmp_path / "state" / "checkup" / "baseline.json"))
@@ -9997,6 +10002,50 @@ def test_G6_30_newest_installed_is_what_a_new_session_starts(monkeypatch):
     monkeypatch.setattr(im, "find_claude", lambda *a, **k: (os.path.expanduser("~/.local/bin/claude"), native))
     monkeypatch.setattr(im, "classify", lambda real, link=None, exists=None: "native")
     assert pc.newest_local_version() == "2.1.268"
+
+
+def _no_session_world(tmp_path, monkeypatch, path_dirs):
+    """G6.30 (row P138, seen 2026-12-10 on a stock Ubuntu guest with 0.6.4): no session runs, setup kept nothing, the
+    native versions folder holds 2.1.332 only; PATH is PATH_DIRS."""
+    import pitstop_common as pc
+    import install_method as im
+    monkeypatch.setattr(im, "session_programs", lambda *a, **k: ([], 0, "no session is running to read it from"))
+    monkeypatch.setattr(im, "kept_claude", lambda *a, **k: (None, None, "setup kept none"))
+    monkeypatch.setattr(pc, "newest_installed_version", lambda: "2.1.332")
+    monkeypatch.setattr(im, "version_by_running", lambda *a, **k: None)
+    monkeypatch.setenv("PATH", os.pathsep.join(str(d) for d in path_dirs))
+    return pc, im
+
+
+def test_G6_30_with_no_session_the_claude_on_path_is_what_a_new_session_starts(tmp_path, monkeypatch):
+    """The world found: mise's 2.1.341 on PATH through its shim. The newest installed is 2.1.341, never the native
+    folder's 2.1.332 (0.6.4 named 2.1.332: on Linux it read PATH only when setup passed it). Read for what is said
+    only: which copy an update acts on stays not told (G6.19)."""
+    real = tmp_path / ".local" / "share" / "mise" / "installs" / "claude" / "2.1.341" / "claude"
+    real.parent.mkdir(parents=True)
+    real.write_text("#!/bin/sh\nexit 0\n")
+    real.chmod(0o755)
+    shims = tmp_path / ".local" / "share" / "mise" / "shims"
+    shims.mkdir(parents=True)
+    (shims / "claude").symlink_to(real)
+    pc, im = _no_session_world(tmp_path, monkeypatch, [shims])
+    assert im.find_claude() == (None, None)          # G6.19 holds: no update acts on the PATH's claude
+    assert pc.newest_local_version() == "2.1.341"
+
+
+def test_G6_30_with_no_session_and_no_claude_on_path_no_folder_is_named(tmp_path, monkeypatch, capsys):
+    """The world not readable: no session, nothing kept, no claude on PATH. No folder's version is named; the lists
+    say the third answer, that it could not tell which Claude Code a new session starts."""
+    import needs_you
+    empty = tmp_path / "bin"
+    empty.mkdir()
+    pc, im = _no_session_world(tmp_path, monkeypatch, [empty])
+    assert im.find_claude() == (None, None)
+    assert pc.newest_local_version() is None
+    line = needs_you.render(needs_you.collect([], pc.newest_local_version(), 1_800_000_000), 1_800_000_000).splitlines()[2]
+    assert line.startswith("0 of 0 sessions are on the newest Claude Code (could not tell which Claude Code a new "
+                           "session starts)"), line
+    assert "2.1.332" not in line and "not found" not in line
 
 
 def _windows_setup(monkeypatch):
