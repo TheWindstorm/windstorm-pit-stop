@@ -156,7 +156,7 @@ CFG = {"tmux_socket": None, "herdr": False, "allow_names": [], "deny_names": [],
        "claude_updates": "off", "claude_update_after": 7200, "claude_update_retry": 21600,
        "reload_plugins": False, "reload_only_names": [], "reload_warm": False, "reload_retry": 21600,
        "needs_you": True, "fleet_tune": True,
-       "mismatch_backoff": 1800, "mismatch_backoff_max": 43200}
+       "mismatch_backoff": 1800, "mismatch_backoff_max": 43200, "run_every_min": None}
 _DEFAULTS = dict(CFG)
 RESTART_JSON = os.path.join(pc.STATE_DIR, "restart.json")
 
@@ -805,6 +805,62 @@ def stopped_at(s, now):
         return None
 
 
+ROOM_WINDOW = 1800    # G4.79: an ask is left only for a session the helper can restart in the next 30 minutes
+AHEAD = {}            # session id -> how many sessions stand ahead of it in this run's walk order (set by main)
+
+
+def timer_interval(home=None):
+    """Minutes between runs, read from the timer setup writes (systemd's OnUnitActiveSec, launchd's StartInterval),
+    or None when no such timer can be read as one."""
+    home = home or pc.HOME
+    try:
+        with open(os.path.join(home, ".config", "systemd", "user", "pit-stop-restart.timer"), encoding="utf-8") as f:
+            m = re.search(r"^OnUnitActiveSec=(\d+)min\s*$", f.read(), re.M)
+        if m and int(m.group(1)) > 0:
+            return int(m.group(1))
+    except (OSError, UnicodeDecodeError, ValueError):
+        pass
+    try:
+        with open(os.path.join(home, "Library", "LaunchAgents", "ai.thewindstorm.pit-stop-restart.plist"),
+                  encoding="utf-8") as f:
+            m = re.search(r"<key>StartInterval</key>\s*<integer>(\d+)</integer>", f.read())
+        if m and int(m.group(1)) >= 60:
+            return int(m.group(1)) // 60
+    except (OSError, UnicodeDecodeError, ValueError):
+        pass
+    return None
+
+
+def run_room(cfg, timer_min):
+    """(how many restarts the helper can make in the next 30 minutes, the words for it). run_every_min in
+    restart.json, else the timer's own interval; both and different: the longer, both named; neither: one run only,
+    never a guess that counts more room than is known (G4.79)."""
+    per = cfg.get("max_per_run") or 1
+    c = cfg.get("run_every_min")
+    c = c if isinstance(c, (int, float)) and not isinstance(c, bool) and c > 0 else None
+    t = timer_min if isinstance(timer_min, (int, float)) and timer_min > 0 else None
+    if c is None and t is None:
+        return per, f"room for {per}: run interval not known: counting one run (max_per_run {per})"
+    every = max(x for x in (c, t) if x is not None)
+    runs = max(1, int(ROOM_WINDOW // (every * 60)))
+    said = (f"restart.json says {c:g} min, the timer {t:g} min: counting the longer" if c is not None and t is not None
+            and c != t else f"a run every {every:g} min")
+    return runs * per, f"room for {runs * per} in the next 30 min ({said}, max_per_run {per})"
+
+
+def ahead_of(order, newest):
+    """{session id: how many sessions behind NEWEST, and on the helper's list, stand before it in ORDER} (G4.79)."""
+    out, n = {}, 0
+    for s in order:
+        sid = pc.safe_id(s.get("sessionId"))
+        if sid:
+            out[sid] = n
+        if newest and s.get("version") and pc.vkey(s["version"]) < pc.vkey(newest) and \
+                allowed(s.get("name") or "", s.get("cwd") or "", CFG):
+            n += 1
+    return out
+
+
 def walk_order(sessions, now):
     """G4.79: the sessions that stopped their jobs for a restart first, in the order they stopped, then by name;
     then every other session by name. With max_per_run 1 a name order alone kept one that stopped waiting 22 runs."""
@@ -882,7 +938,12 @@ def handle_ask(s, key, target, ver, newest, okf, l, now):
     first = float(first) if isinstance(first, (int, float)) and not isinstance(first, bool) else now
     if a and (a.get("newest") != newest or now - float(a.get("at") or 0) >= CFG["ask_again"]):
         a = None  # a newer version, or the last ask is old: ask afresh
+    room, room_said = run_room(CFG, timer_interval())
+    ahead = AHEAD.get(sid, 0)
     if a is None:
+        if ahead > room:   # G4.79: its jobs would stay down longer than the helper can reach it
+            log(f"{name}: {ver}->{newest} skip: ask not left: {ahead} session(s) stand ahead of it, {room_said}")
+            return
         if LIVE:
             pc.write_json_atomic(askf, {"newest": newest, "ver": ver, "okf": okf, "at": now, "delivered": None,
                                         "first": first, "days": escalate_days(first, now)})
@@ -891,6 +952,9 @@ def handle_ask(s, key, target, ver, newest, okf, l, now):
     if a.get("delivered"):
         log(f"{name}: {ver}->{newest} skip: asked {'in a typed note' if a.get('by') == 'typed' else 'by its Stop hook'} {int(now - float(a['delivered']))}s ago; "
             f"its jobs still run (asks again after {CFG['ask_again']}s)")
+        return
+    if ahead > room:
+        log(f"{name}: {ver}->{newest} skip: ask not typed: {ahead} session(s) stand ahead of it, {room_said}")
         return
     hooked = os.path.exists(os.path.join(pc.SEEN, sid))
     if hooked and now - float(a.get("at") or now) < CFG["ask_fallback_after"]:
@@ -2077,6 +2141,20 @@ def main():
         leave_status([], newest, "tmux could not be run")
         return
     hmap = herdr_targets(CFG)   # {} unless "herdr" is switched on (G4.36)
+    hold = pc.read_hold(now)
+    if hold is not None:   # G4.79: nothing restarted or typed while it is there; only a person or its tool removes it
+        log(f"{pc.hold_said(hold)} (the file {pc.HOLD.replace(pc.HOME, '~', 1)}, "
+            f"{'age not known' if hold['age'] is None else str(int(hold['age'] // 60)) + ' min old'}): "
+            f"nothing restarted or typed this run")
+        leave_status(sessions, newest or pc.newest_local_version(), panes=tty_map, herdr=hmap)
+        if LIVE and ONLY is None and CFG.get("needs_you", True):
+            try:
+                import needs_you
+                needs_you.refresh(sessions, newest or pc.newest_local_version(), time.time(), panes=tty_map,
+                                  **({"herdr": hmap} if hmap else {}))
+            except Exception as e:
+                log(f"needs-you list: skip: error {type(e).__name__}: {str(e)[:120]}")
+        return
     counts = {"restart": 0, "compact": 0, "reload": 0}
     if ONLY is None and CFG.get("claude_updates") == "auto":
         try:   # first: a new Claude Code on disk now is one the restarts below can move sessions onto
@@ -2103,7 +2181,10 @@ def main():
         trust_sweep(now, set(tty_map.values()))   # G4.51: such a session is not in the live list, so its pane is read from its record
     except Exception as e:
         log(f"folder-trust records: skip: error {type(e).__name__}: {str(e)[:120]}")
-    for s in walk_order(sessions, now):
+    order = walk_order(sessions, now)
+    AHEAD.clear()
+    AHEAD.update(ahead_of(order, newest))
+    for s in order:
         try:
             target = tty_map.get(pid_tty(s.get("pid")) or "") or hmap.get(s.get("sessionId") or "")
             if not target or not s["name"] or not s.get("version") or not s.get("sessionId"):

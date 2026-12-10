@@ -145,6 +145,8 @@ def main():
             except OSError:
                 pass
             return 0
+        if pc.read_hold() is not None:   # G4.79: a restart hold, readable or not: the ask waits, nothing is said
+            return 0
         if not ask_ok(a):
             pc.append_log(LOG, f"session={key[:8]} ASK not passed on: a field is not what the helper writes")
             try:

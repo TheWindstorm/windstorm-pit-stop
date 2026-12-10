@@ -76,11 +76,40 @@ LANES = os.path.join(STATE_DIR, "lanes")           # one profile per session id
 FOLDERS = os.path.join(STATE_DIR, "folders")       # one profile per folder (0.1.x kept it in <folder>/.claude/pit-stop.json)
 ASKS = os.path.join(STATE_DIR, "asks")             # background-jobs asks waiting for a session's Stop hook
 SEEN = os.path.join(STATE_DIR, "seen")             # sessions whose Stop hook has run (the plugin is loaded there)
+HOLD = os.path.join(STATE_DIR, "restart", "hold")  # G4.79: a restart hold, written by a person or another tool
 # Every name Pit Stop itself writes at the top of STATE_DIR (G12.10). A test holds it against the code. A log
 # rotates to "<name>.1"; a settings copy is "<name>.bak-pitstop-<UTC time>". Anything else there is not ours.
 STATE_NAMES = frozenset({"asks", "autotune.log", "bin", "checkup", "claude-path.json", "config.json", "folders",
                          "holds", "lanes", "machine-behind.json", "needs-you.md", "nudged", "precompact.log", "released.json",
                          "restart", "restart.json", "seen", "setup-undo.json", "started", "status.json", "stop.log", "tuned"})
+
+
+def read_hold(now=None):
+    """G4.79 (row P174): None when there is no restart hold, else {"reason": its first line or None, "unread": True
+    when the file is there and could not be read, "age": seconds since the file's time or None}. A file that is
+    there and cannot be read, or a name there that is not a file, is a hold: never no-hold on an error. Nothing in
+    Pit Stop removes it and it has no timeout: a person, or the tool that wrote it, removes the file."""
+    try:
+        st = os.stat(HOLD)
+    except FileNotFoundError:
+        return None
+    except OSError:
+        return {"reason": None, "unread": True, "age": None}
+    now = time.time() if now is None else now
+    age = max(0, now - st.st_mtime)
+    try:
+        with open(HOLD, encoding="utf-8", errors="replace") as f:
+            first = f.readline(500).strip()
+    except OSError:
+        return {"reason": None, "unread": True, "age": age}
+    return {"reason": first or None, "unread": False, "age": age}
+
+
+def hold_said(h):
+    """The hold in fixed words (G4.79)."""
+    if h.get("unread"):
+        return "hold (could not read its reason)"
+    return f"hold: {h['reason']}" if h.get("reason") else "hold with no reason given"
 
 
 def state_name_is_ours(name):

@@ -231,6 +231,32 @@ def hook_python_answers(run=None, path=None):
     return ok
 
 
+def stopped_why(s, sessions, newest, now):
+    """G4.79 (row P174): why a session that stopped its jobs for a restart more than 30 minutes ago still waits (the
+    hold, or how many stand ahead of it and the room), or, while a hold is there, why one asked about its jobs hears
+    nothing more. None for any other session."""
+    rab = _rab()
+    sid = pc.safe_id(s.get("sessionId"))
+    if not sid:
+        return None
+    hold = pc.read_hold(now)
+    t = rab.stopped_at(s, now)
+    ask = pc.read_json(os.path.join(pc.ASKS, sid + ".json"), None)
+    if t is not None and now - t > rab.ROOM_WINDOW:
+        head = f"stopped its background jobs for a restart {int((now - t) // 60)} min ago and still waits"
+    elif hold is not None and isinstance(ask, dict):
+        head = "asked about its background jobs"
+    else:
+        return None
+    if hold is not None:
+        age = "" if hold["age"] is None else f", {int(hold['age'] // 60)} min old"
+        return f"{head}: {pc.hold_said(hold)}{age}; nothing more is typed to it while the hold is there"
+    order = rab.walk_order(sessions, now)
+    ahead = rab.ahead_of(order, newest).get(sid, 0)
+    room, said = rab.run_room(rab.CFG, rab.timer_interval())
+    return f"{head}: {ahead} session(s) stand ahead of it, {said}"
+
+
 def collect(sessions, newest, now, panes=None, machine=None, machine_behind_s=None, herdr=None, open_=None):
     """OPEN_: open_now()'s lines (rule 28), when checked.
     PANES: the helper's map of terminal -> tmux pane, when it has one. With it,
@@ -266,6 +292,7 @@ def collect(sessions, newest, now, panes=None, machine=None, machine_behind_s=No
             since, jobs = behind_since(ver), jobs_wait(sid, st, ver, newest, st_age)
             trust, t_why = pc.folder_trust(s.get("cwd") or "")
             tried, rec = rab.restart_tries(sid, s.get("pid"))
+            sw = stopped_why(s, sessions, newest, now)
             stop = None      # why the helper will not type here whatever else holds (G4.68: said beside the tries made)
             if rab.CFG_STOP:        # G4.46: its lists are not known, never the defaults
                 stop = ("the restart helper does nothing while restart.json cannot be read (said above)", "restart.json unread")
@@ -291,6 +318,8 @@ def collect(sessions, newest, now, panes=None, machine=None, machine_behind_s=No
                     "; restart that session yourself once and answer the question; after that Pit Stop restarts it"
                     if trust == "untrusted" and not pc.is_home(s.get("cwd")) else "")
                 code = TRUST_CODES[trust]
+            elif sw:
+                why, code = sw, "jobs stopped for a restart, still waiting"
             elif jobs:
                 why, code = jobs, "background jobs: question waits for a turn"
             elif st == "waiting":
@@ -315,8 +344,8 @@ def collect(sessions, newest, now, panes=None, machine=None, machine_behind_s=No
                 norestart.append((name, ver, why))
             elif code in TRUST_CODES.values():
                 untrusted.append((name, ver, why))
-            elif since is not None and now - since >= STUCK_AFTER:
-                stuck.append((name, ver, now - since, why))
+            elif sw or (since is not None and now - since >= STUCK_AFTER):   # G4.79: named at once, with why
+                stuck.append((name, ver, now - (since if since is not None else now), why))
             else:
                 behind_new.append(name)
         if info["gen"]:
@@ -369,6 +398,12 @@ def render(d, now):
     out = [f"# Pit Stop: what needs you ({time.strftime('%a %Y-%m-%d %H:%M %Z', time.localtime(now))})", ""]
     out.append(f"{d['on_newest']} of {d['total']} sessions are on the newest Claude Code ({d['newest'] or 'not found'})."
                + pc.unread_said(d.get("unread", 0)))
+    hold = pc.read_hold(now)
+    if hold is not None:   # G4.79: said with its age at every read; only a person, or the tool that wrote it, lifts it
+        age = "its age not known" if hold["age"] is None else f"{int(hold['age'] // 60)} min old"
+        out += ["", f"A restart hold is in place ({pc.hold_said(hold)}), {age}: the helper restarts no session and "
+                    f"types nothing, and no session is asked about its jobs. It has no timeout: to lift it, remove the "
+                    f"file {pc.HOLD.replace(pc.HOME, '~', 1)} (the person or the tool that wrote it)."]
     if d.get("tunes_still") is not None:
         out.append(f"The fleet tune has not finished one folder for {hours(d['tunes_still'])}.")
     if d.get("no_python"):   # G1.21: no hook runs at all; it explains every line below

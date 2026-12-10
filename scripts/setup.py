@@ -2275,13 +2275,19 @@ def main():
             for line in ny.allow_list_lines(ny.off_allow_list(sessions, mine, lambda s: session_tty(s.get("pid")) in held)):
                 print(foreign(f"   {line}"))
     else:
+        # G4.79: the run interval goes beside setup's own timer, and only where step 6 places it (nothing else
+        # schedules the helper and that could be read): another tool's interval is not known here
+        h0, u0, _ = schedule_read(cron_none_said=a.crontab_has_no_pit_stop_line)
+        every = max(2, min(a.interval, 30)) if not h0 and not u0 else None
         print(f"5. {rj}: new, with tmux_socket = {best!r} and plugin_updates = {a.plugin_updates!r}"
-              + (" and claude_updates = 'auto'" if a.claude_updates else "") + " (add allow_names, "
+              + (" and claude_updates = 'auto'" if a.claude_updates else "")
+              + (f" and run_every_min = {every}" if every else "") + " (add allow_names, "
               f"deny_names, deny_name_globs or deny_paths there to keep sessions out)")
         if a.apply:
             pc.write_json_atomic(rj, {"tmux_socket": best, "allow_names": [], "deny_names": [],
                                       "deny_name_globs": [], "deny_paths": [], "plugin_updates": a.plugin_updates,
-                                      **({"claude_updates": "auto"} if a.claude_updates else {})})
+                                      **({"claude_updates": "auto"} if a.claude_updates else {}),
+                                      **({"run_every_min": every} if every else {})})
             note(UNDO, "restart_json", {"path": rj, "sha256": sha(rj)})
     hits, unread, said = schedule_read(cron_none_said=a.crontab_has_no_pit_stop_line)
     placed = True

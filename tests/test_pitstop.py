@@ -10144,3 +10144,163 @@ def test_G4_79_a_session_that_stopped_its_jobs_goes_first(tmp_path, monkeypatch)
         os.utime(f, (now - wrote * 3600, now - wrote * 3600))
     rab.main()
     assert walked == ["Echo", "Charlie", "Alpha", "Bravo", "Delta"], walked
+
+    # (2) a hold: ~/.claude/pit-stop/restart/hold, its first line the reason. While it is there nothing is restarted
+    # or typed (no session is handled at all), and the log and the needs-you list say it, with its age.
+    logged = []
+    monkeypatch.setattr(rab, "log", lambda m: logged.append(m))
+    monkeypatch.setattr(rab, "LIVE", True)
+    hold = os.path.join(rab.BASE, "hold")
+    assert pc.HOLD == hold
+    for text, said in (("keeper: tmux stalls\nsecond line\n", "hold: keeper: tmux stalls"),
+                       ("", "hold with no reason given"), ("\n\n", "hold with no reason given")):
+        with open(hold, "w") as fh:
+            fh.write(text)
+        os.utime(hold, (now - 600, now - 600))
+        h = pc.read_hold(now)
+        assert h is not None and pc.hold_said(h) == said and 590 <= h["age"] <= 700, (text, h)
+        walked.clear()
+        logged.clear()
+        rab.main()
+        assert walked == [], (text, walked)
+        assert any(said in m and "nothing restarted or typed" in m for m in logged), logged
+    if os.name != "nt" and os.geteuid() != 0:      # (a) a hold that cannot be read is still a hold
+        os.chmod(hold, 0)
+        try:
+            h = pc.read_hold(now)
+            assert h is not None and pc.hold_said(h) == "hold (could not read its reason)", h
+        finally:
+            os.chmod(hold, 0o600)
+    os.remove(hold)
+    assert pc.read_hold(now) is None
+    os.makedirs(hold)                                # not a file, cannot be read as one: a hold, never no-hold
+    assert pc.hold_said(pc.read_hold(now)) == "hold (could not read its reason)"
+    os.rmdir(hold)
+
+    # (2) the room: the runs in the next 30 minutes times max_per_run. run_every_min in restart.json, else the
+    # installed timer's own interval; neither: one run only; both and different: the longer, both named.
+    for cfg_min, timer_min, n, words in ((10, None, 3, "a run every 10 min"), (None, 10, 3, "a run every 10 min"),
+                                         (None, None, 2, "run interval not known: counting one run"),
+                                         (5, 10, 3, "restart.json says 5 min, the timer 10 min")):
+        cfg = dict(rab.CFG, max_per_run=2 if cfg_min is None and timer_min is None else 1)
+        if cfg_min is not None:
+            cfg["run_every_min"] = cfg_min
+        got, said = rab.run_room(cfg, timer_min)
+        assert got == n and words in said, (cfg_min, timer_min, got, said)
+    unit = tmp_path / "home" / ".config" / "systemd" / "user" / "pit-stop-restart.timer"
+    unit.parent.mkdir(parents=True)
+    unit.write_text("[Timer]\nOnBootSec=3min\nOnUnitActiveSec=7min\nAccuracySec=20s\n")
+    assert rab.timer_interval(str(tmp_path / "home")) == 7
+    unit.write_text("not a timer")
+    assert rab.timer_interval(str(tmp_path / "home")) is None
+
+    # (2) an ask is not left, and not typed, while more sessions stand ahead than the room holds
+    rab.CFG["max_per_run"], rab.CFG["run_every_min"] = 1, 10
+    monkeypatch.setattr(rab, "timer_interval", lambda home=None: None)
+    for ahead, left in ((4, False), (3, True)):
+        logged.clear()
+        f = asks / "s3.json"
+        if f.exists():
+            f.unlink()
+        rab.AHEAD.clear()
+        rab.AHEAD["s3"] = ahead
+        l = {"ctx": 1000, "idle": 9999, "typing_blocked": None, "call_age": 9999}
+        rab.handle_ask(sessions[3], rab.lane_key("Delta", "s3"), "%3", "2.1.1", "2.1.2",
+                       os.path.join(ok, rab.lane_key("Delta", "s3")), l, now)
+        assert f.exists() is left, (ahead, logged)
+        if not left:
+            assert any("ask not left" in m and "4 session(s) stand ahead" in m and "room for 3" in m
+                       for m in logged), logged
+    rab.AHEAD["s3"] = 4                             # left before the queue grew: not typed either
+    logged.clear()
+    monkeypatch.setattr(rab, "type_line", lambda *a, **k: (_ for _ in ()).throw(AssertionError("typed")))
+    rab.handle_ask(sessions[3], rab.lane_key("Delta", "s3"), "%3", "2.1.1", "2.1.2",
+                   os.path.join(ok, rab.lane_key("Delta", "s3")), l, now + 2000)
+    assert any("ask not typed" in m and "stand ahead" in m for m in logged), logged
+
+
+def test_G4_79_the_stop_hook_leaves_no_ask_while_a_hold_is_there(tmp_path):
+    """P174 (2): the Stop hook hands over no ask while ~/.claude/pit-stop/restart/hold is there, readable or not;
+    the ask stays waiting and goes at the first turn's end after the hold is removed."""
+    asks = tmp_path / "cfg" / "pit-stop" / "asks"
+    asks.mkdir(parents=True)
+    okf = str(tmp_path / "cfg" / "pit-stop" / "restart" / "ok" / "lane-1a2b3c4d")
+    (asks / "sess-1.json").write_text(json.dumps({"newest": "2.1.322", "ver": "2.1.319", "okf": okf, "at": 1,
+                                                  "delivered": None}))
+    hold = tmp_path / "cfg" / "pit-stop" / "restart" / "hold"
+    hold.parent.mkdir(parents=True)
+    for text in ("keeper: tmux stalls\n", ""):
+        hold.write_text(text)
+        code, out, err = _run("stop_pit_stop.py", {"session_id": "sess-1"}, tmp_path)
+        assert code == 0 and "2.1.322 is installed" not in err, (text, code, err)
+        assert json.loads((asks / "sess-1.json").read_text())["delivered"] is None
+    hold.unlink()
+    code, out, err = _run("stop_pit_stop.py", {"session_id": "sess-1"}, tmp_path)
+    assert code == 2 and "2.1.322 is installed" in err, (code, err)
+
+
+def test_G4_79_the_list_names_a_session_whose_jobs_stopped_and_why_it_still_waits(tmp_path, monkeypatch):
+    """P174 (3): the needs-you list names a session whose jobs have been stopped for a restart longer than 30
+    minutes, with the minutes and the reason: the hold, or how many stand ahead and the room."""
+    rab = _rab(tmp_path, monkeypatch)
+    import pitstop_common as pc
+    import needs_you
+    importlib_reload = __import__("importlib").reload
+    needs_you = importlib_reload(needs_you)
+    now = time.time()
+    sessions = [{"name": n, "sessionId": f"s{i}", "pid": 1000 + i, "version": "2.1.1", "cwd": str(tmp_path),
+                 "status": "idle"} for i, n in enumerate(["Alpha", "Bravo", "Charlie", "Delta", "Echo"])]
+    asks, ok = tmp_path / "asks", os.path.join(rab.BASE, "ok")
+    monkeypatch.setattr(pc, "ASKS", str(asks))
+    asks.mkdir(parents=True)
+    os.makedirs(ok, exist_ok=True)
+    (asks / "s4.json").write_text(json.dumps({"at": now - 5 * 3600, "newest": "2.1.2", "ver": "2.1.1",
+                                              "delivered": now - 5 * 3600}))
+    f = os.path.join(ok, rab.lane_key("Echo", "s4"))
+    with open(f, "w") as fh:
+        fh.write("a watcher\n")
+    os.utime(f, (now - 4 * 3600, now - 4 * 3600))
+    rab.CFG["max_per_run"], rab.CFG["run_every_min"] = 1, 10
+    why = needs_you.stopped_why(sessions[4], sessions, "2.1.2", now)
+    assert why is not None and "stopped its background jobs for a restart 240 min ago" in why, why
+    os.makedirs(os.path.dirname(pc.HOLD), exist_ok=True)
+    with open(pc.HOLD, "w") as fh:
+        fh.write("keeper: tmux stalls\n")
+    why = needs_you.stopped_why(sessions[4], sessions, "2.1.2", now)
+    assert "hold: keeper: tmux stalls" in why and "nothing more is typed to it" in why, why
+    os.utime(pc.HOLD, (now - 1800, now - 1800))     # (b) the list says the hold's age, from the file's time
+    page = needs_you.render(needs_you.collect(sessions, "2.1.2", now), now)
+    assert "A restart hold is in place (hold: keeper: tmux stalls), 30 min old" in page, page
+    assert "remove the file" in page and "no timeout" in page, page
+    os.remove(pc.HOLD)
+    assert "restart hold" not in needs_you.render(needs_you.collect(sessions, "2.1.2", now), now)
+    assert needs_you.stopped_why(sessions[0], sessions, "2.1.2", now) is None      # never stopped: not named so
+
+
+def test_G4_79_setup_writes_the_run_interval_beside_its_timer(tmp_path, monkeypatch, capsys):
+    """P174 (2), ruled 2026-12-09: setup --fleet writes run_every_min into a new restart.json beside the timer it
+    places, and only then: where something else schedules the helper, or what does could not be read, its interval
+    is not known to setup and no number is written."""
+    h = _undo_home(tmp_path, monkeypatch)
+    su, st = h["su"], h["st"]
+    rj = st / "restart.json"
+    monkeypatch.setattr(su, "keep_claude", lambda apply: "")
+    quiet = ("--no-auto-tune", "--no-tune-now", "--no-self-update")
+
+    def go(*words):
+        monkeypatch.setattr(sys, "argv", ["setup.py", *quiet, *words])
+        capsys.readouterr()
+        su.main()
+        return capsys.readouterr().out
+    monkeypatch.setattr(su, "schedule_read", lambda *a, **k: ([], [], "none"))
+    out = go("--fleet", "--interval", "10", "--apply")
+    if su.sys.platform == "win32":   # G6.29: fleet mode does not run on Windows; no restart.json is written there
+        assert not rj.exists(), out
+        return
+    assert json.loads(rj.read_text()).get("run_every_min") == 10, out
+    for hits, unread in ((["a unit of another tool"], []), ([], ["crontab"])):
+        rj.unlink()
+        monkeypatch.setattr(su, "schedule_read", lambda *a, h=hits, u=unread, **k: (h, u, "none"))
+        out = go("--fleet", "--interval", "10", "--apply")
+        if rj.exists():
+            assert "run_every_min" not in json.loads(rj.read_text()), out
