@@ -11818,15 +11818,22 @@ def test_G4_82_the_limit_read_reads_only_the_newest_transcripts(tmp_path, monkey
 
 def test_G4_82_a_screen_waiting_out_a_limit_gets_no_key(tmp_path, monkeypatch, capsys):
     """P194 (b): a session whose screen shows it waiting out a usage limit, or the usage-limit options dialog, gets no
-    key (no /restart, no /compact, no note); the lines are those seen on a real screen 2026-12-10 (Claude Code 2.1.341).
-    Once the session has gone on (a reply below the line), the line no longer holds it."""
+    key (no /restart, no /compact, no note). SCREEN: a read-only capture of a real session's pane, 2026-12-10, Claude
+    Code 2.1.341, word for word (as captured: blank lines dropped, each line cut at 200 bytes, so a rule line is 66 '─'). WAITING: the line Claude Code 2.1.337 wrote as its
+    own transcript notice that day (not a screen capture). Once the session has gone on (a reply below the line), the
+    line no longer holds it."""
     rab, typed = _live(tmp_path, monkeypatch, ctx=50_000, idle=4000)
     monkeypatch.setattr(rab, "usage_limit", lambda now: ("not at a limit", ""))
     rab.LIMIT_HOLD = rab.limit_hold(time.time())
     waiting = ["∷ Usage limit reached · set to continue automatically at 5am", "", "❯ "]
-    dialog = ["❯ /rate-limit-options", "  What do you want to do?", "  ❯ 1. Stop and wait for limit to reset",
-              "    2. Wait here, then continue automatically at 5am", "    3. Switch to usage credits",
-              "  enter to confirm · esc to cancel"]
+    dialog = ["∷ Running scheduled task (Dec 10 2:34am)",
+              "  ⎿ \u00a0You've hit your weekly limit · resets 5am (America/New_York)",
+              "∷ Usage limit reached · set to continue automatically at 5am",
+              "∷ Automatic continue cancelled · Claude Code relaunched during the wait, so the task will not resume on "
+              "its own when the usage limit resets (send a prompt then to continue)",
+              "❯ /rate-limit-options", "─" * 66, "  What do you want to do?", "  ❯ 1. Stop and wait for limit to reset",
+              "    2. Wait here, then continue automatically shortly", "    3. Switch to usage credits",
+              "  enter to confirm · esc to cancel", "─" * 66]
     gone_on = waiting[:1] + ["● Nothing new since the last turn.", "", "❯ "]
     for rows, held in ((waiting, True), (dialog, True), (gone_on, False)):
         typed.clear()
