@@ -24,3 +24,22 @@ jobs:
           Get-ChildItem -Force "$env:USERPROFILE\.local\share\claude\versions" | Format-Table Name, Length, Mode -AutoSize
       - name: Read each version file
         run: python -I .github/p125-read/read_versions.py
+  read-mac:
+    # The same read on GitHub's two stock Mac images: Apple silicon and Intel.
+    strategy:
+      fail-fast: false
+      matrix:
+        image: [macos-15, macos-15-intel]
+    runs-on: ${{ matrix.image }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Name the machine
+        run: uname -m; sw_vers
+      - name: Install Claude Code's published native build, no sign-in
+        run: curl -fsSL https://claude.ai/install.sh | bash
+      - name: Name the version installed
+        run: |
+          "$HOME/.local/bin/claude" --version
+          ls -l "$HOME/.local/share/claude/versions"
+      - name: Read each version file
+        run: python3 -I .github/p125-read/read_versions.py
