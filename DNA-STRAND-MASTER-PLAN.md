@@ -255,6 +255,8 @@ One shared module, `scripts/pitstop_common.py`, plus the hook generation file, r
 
 **G3.14 A line into a reader that stopped ends with its own code.** Every program and hook wraps stdout and stderr so a write or flush that finds its reader gone (BrokenPipeError; OSError EINVAL on Windows) points that stream at the null device, and a stream closed before the run starts on the null device; the run goes on: the same exit code as with the reader there, no traceback, at most one line on stderr. Row P155. Proof: `test_G3_14_a_line_into_a_reader_that_stopped_ends_with_its_own_code`.
 
+**G3.15 On Windows an ended process or a reused pid is not read as running (open).** `_win_pid_state()` in `scripts/pitstop_common.py` reads exit code 259 as running and does not pair the pid with its creation time. It takes the two limits as built and tested in Windstorm Tardigrade's T237 (its Windows CI leg green), copied with its tests: running only when `WaitForSingleObject(handle, 0)` answers `WAIT_TIMEOUT`, and the pid paired with its creation time (`GetProcessTimes`) against the session file's start. Row P200. Proof: `test_G3_15_on_windows_an_ended_259_or_a_reused_pid_is_not_alive`.
+
 ### G4 Restart helper at a break
 
 The helper `scripts/restart_at_break.py` types `/compact`, `/restart` or a short note into a session's tmux pane, or, when switched on, its Herdr pane (G4.35 to G4.38), only when the session is at a break and its input box is free, so every session moves to the newest Claude Code without a person.
