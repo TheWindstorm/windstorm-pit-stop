@@ -2689,6 +2689,20 @@
    "moved_why": "",
    "moved_by_person": "",
    "filed": "By the maintainer's word, 2026-12-10: waits for a real report. Needs a systemd unit file inside a Mac home; read in code only."
+  },
+  {
+   "id": "P197",
+   "codon": "G6.38",
+   "issue": 279,
+   "owner": "maintainer",
+   "first_ship_in": "0.6.5",
+   "ship_in": "0.6.5",
+   "seen": "2026-12-10, on a Linux machine whose Claude Code comes from mise, with 0.6.4's helper: the helper ran mise's upgrade, which exited 0 and moved Claude Code from 2.1.333 to 2.1.340, the newest version mise offered; the released version was 2.1.341. The helper's log said \"Claude Code update: FAILED (...): now 2.1.340\", with mise's own \"installed 1 tool\" as the line's tail, and its notice said the update to 2.1.341 failed. Seen once.",
+   "promise": "The update line and its notice say what happened. Exit 0 and the version moved but still below the released one: \"updated X -> Y; <method> offers nothing newer yet (released: Z)\", with no failure word and no failure notice. Exit 0 and the version unmoved: \"no newer version from <method> yet (now X, released Z)\", never FAILED. A non-zero exit: FAILED, as now. The version not readable after the run: \"could not read the version after the update\", never ok and never FAILED.",
+   "test": "",
+   "proven": "",
+   "moved_why": "",
+   "moved_by_person": ""
   }
  ],
  "declined": []
