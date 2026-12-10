@@ -4195,7 +4195,7 @@ def test_G4_63_a_held_folder_is_held_however_its_path_is_written(tmp_path, monke
     assert not rab.allowed("A", R, dict(rab.CFG, deny_paths=["~/way"]))
 
 
-def test_G4_15_a_held_folder_is_held_in_any_case_where_the_disk_is_case_blind(tmp_path, monkeypatch):
+def test_G4_73_a_held_folder_is_held_in_any_case_where_the_disk_is_case_blind(tmp_path, monkeypatch):
     """Where the disk is case-blind (Windows; a Mac's default APFS), an entry "c:/Work/held/" holds the folder
     C:\\work\\held\\x, whichever side is written in another case, from the disk or from a session's record (a folder
     that is not on the disk). Where the disk is case-sensitive (Linux's own disks), another case names another folder
@@ -4217,6 +4217,18 @@ def test_G4_15_a_held_folder_is_held_in_any_case_where_the_disk_is_case_blind(tm
     for folder, entry in [(more, swap(fwd(R)) + "/"), (swap(more), R + os.sep), (swap(more), fwd(R) + "/")]:
         assert not pc.held_path(folder, [entry]), (folder, entry)
     assert pc.held_path(X, [R]) and pc.held_path(X, [fwd(R) + "/"])   # the same case: held everywhere
+    # Row P128 (seen 2026-12-04 on a Mac's APFS: another case read "not held" in every world; CI's macos jobs fail the
+    # lines above). The disk is asked in the entry's own folder, and its answer decides, on any system:
+    assert pc.case_blind(R) is blind and pc.case_blind(gone) is blind and pc.case_blind(R + os.sep) is blind
+    for answer in (True, False):
+        monkeypatch.setattr(pc, "case_blind", lambda p, a=answer: a)
+        for folder, entry in worlds:
+            assert pc.held_path(folder, [entry]) is answer, (answer, folder, entry)
+        for folder, entry in [(more, swap(fwd(R)) + "/"), (swap(more), R + os.sep)]:
+            assert not pc.held_path(folder, [entry]), (answer, folder, entry)
+        assert pc.held_path(X, [R])
+    monkeypatch.setattr(pc, "case_blind", lambda p: None)            # the disk could not be asked: as written only
+    assert pc.held_path(X, [R]) and not pc.held_path(X, [swap(R)])
 
 def test_G2_29_a_folder_can_be_left_out_of_daily_tuning(tmp_path, monkeypatch):
     """Daily tuning and setup's first fit leave out every folder under a held path (deny_paths), also through a link,

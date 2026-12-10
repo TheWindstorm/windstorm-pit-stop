@@ -558,6 +558,31 @@ def tune_wanted(folder, cfg=None):
     return not dirs or _norm_dir(folder) in dirs
 
 
+def case_blind(path):
+    """G4.73 (row P128): whether the disk that holds PATH names a folder the same in another letter case, asked of the
+    disk itself in the nearest folder of PATH that exists (its own name, or the nearest above it with a letter that
+    has a case, swapped and compared by identity), never from the system's name. True, False, or None when the disk
+    could not be asked there."""
+    d = os.path.abspath(os.path.expanduser(path))
+    while not os.path.isdir(d):
+        up = os.path.dirname(d)
+        if up == d:
+            return None
+        d = up
+    while True:
+        base = os.path.basename(d)
+        if base.swapcase() != base:
+            other = os.path.join(os.path.dirname(d), base.swapcase())
+            try:
+                return os.path.exists(other) and os.path.samefile(d, other)
+            except (OSError, ValueError):
+                return None
+        up = os.path.dirname(d)
+        if up == d:
+            return None
+        d = up
+
+
 def held_path(folder, entries):
     """True when FOLDER starts with one of ENTRIES (restart.json's deny_paths), each side as written or by its real
     path, so a folder reached through a link is held too (G4.15). What is compared as text stays a bare prefix."""
@@ -568,10 +593,14 @@ def held_path(folder, entries):
         except (OSError, ValueError):
             return p
     forms = {folder} | ({real(folder)} if os.path.isabs(folder) else set())
+    fold = lambda t: (t.replace(os.altsep, os.sep) if os.altsep else t).casefold()
     for e in entries:
         e = os.path.expanduser(e)
         starts = {e} | ({real(e)} if os.path.isabs(e) else set())
         if any(f.startswith(x) for f in forms for x in starts):
+            return True
+        # G4.73: where the entry's own disk is case-blind, another case names the same folder
+        if os.path.isabs(e) and case_blind(e) and any(fold(f).startswith(fold(x)) for f in forms for x in starts):
             return True
     return False
 
