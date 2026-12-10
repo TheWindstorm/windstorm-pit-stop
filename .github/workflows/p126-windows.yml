@@ -1,0 +1,28 @@
+name: p126-windows
+# One run for row P126 (G3.13) on a stock Windows image, on the 0.6.4 commit: both G3.13 tests, Python 3.10 and
+# 3.13. Runs only on its own branch, never on main.
+on:
+  push:
+    branches: [probe-p126-windows]
+permissions:
+  contents: read
+jobs:
+  g3-13:
+    runs-on: windows-2025
+    strategy:
+      fail-fast: false
+      matrix:
+        python: ["3.10", "3.13"]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python }}
+      - run: python -m pip install pytest
+      - run: python --version
+      - run: >-
+          python -m pytest -v -o console_output_style=classic
+          "tests/test_pitstop.py::test_G3_13_on_windows_liveness_never_calls_os_kill"
+          "tests/test_pitstop.py::test_G3_13_on_windows_liveness_reads_this_process"
+        env:
+          COLUMNS: "4096"
