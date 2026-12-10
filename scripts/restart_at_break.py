@@ -485,18 +485,25 @@ def type_line(target, text):
     if not LIVE:
         log(f"DRY would type into {target}: {text[:90]}")
         return True, ""
-    if is_herdr(target):
-        herdr("pane", "send-text", target[len(HERDR):], text)
-    else:
-        tmux("send-keys", "-t", target, "-l", text)
-    time.sleep(1)
-    # Someone may have typed in that second: press Enter only if the box holds
-    # EXACTLY our text; otherwise clear the line and skip.
-    got = input_box_text(screen(target, escapes=True))
+    try:
+        if is_herdr(target):
+            herdr("pane", "send-text", target[len(HERDR):], text)
+        else:
+            tmux("send-keys", "-t", target, "-l", text)
+        time.sleep(1)
+        # Someone may have typed in that second: press Enter only if the box holds
+        # EXACTLY our text; otherwise clear the line and skip.
+        got = input_box_text(screen(target, escapes=True))
+    except subprocess.TimeoutExpired:
+        return stalled(target, text)
     if not same_text(got, text):
         read = "no input box found" if got is None else f"read {len(''.join(got.split()))} chars"
         why = f"input box did not match the typed text ({read}, typed {len(''.join(text.split()))})"
-        if clear_ours(target, text):
+        try:
+            cleared = clear_ours(target, text)
+        except subprocess.TimeoutExpired:
+            return stalled(target, text)
+        if cleared:
             log(f"{target}: {why}; cleared it, skipped, no Enter")
         else:
             log(f"{target}: {why}; COULD NOT CLEAR it: text is left in the input box, no Enter; "
@@ -504,11 +511,46 @@ def type_line(target, text):
             notify(f"pit-stop: {target}: the input box may still hold text the helper typed (its check before "
                    f"Enter failed and clearing did not empty it). Look before pressing Enter; Ctrl-U clears it.")
         return False, "mismatch"
-    if is_herdr(target):
-        herdr("pane", "send-keys", target[len(HERDR):], "enter")
-    else:
-        tmux("send-keys", "-t", target, "Enter")
+    try:
+        if is_herdr(target):
+            herdr("pane", "send-keys", target[len(HERDR):], "enter")
+        else:
+            tmux("send-keys", "-t", target, "Enter")
+    except subprocess.TimeoutExpired:   # G4.69: it may have gone in; typing the note again could give it twice
+        log(f"{target}: the terminal gave no answer to the Enter; counted as sent, so the note is not typed twice")
     return True, ""
+
+
+STALL_WAIT = 5   # seconds to wait after the terminal stopped answering, before its screen is read again (G4.69)
+
+
+def stalled(target, text):
+    """G4.69 (row P121): the terminal gave no answer while the helper typed TEXT, before its Enter. Our text may
+    still reach the box later, so the screen is read again: text of ours is cleared with no Enter; anything else,
+    or a screen that cannot be read, is left alone and the person is told. Never presses Enter. (False, "stall")."""
+    head = f"{target}: the terminal stopped answering while the helper typed; no Enter"
+    time.sleep(STALL_WAIT)
+    try:
+        got = input_box_text(screen(target, escapes=True))
+    except subprocess.TimeoutExpired:
+        got, seen = None, "its screen gives no answer either"
+    else:
+        seen = "no input box found" if got is None else "the input box holds text that is not the helper's"
+    if got == "":
+        log(f"{head}; read again: the input box is empty, nothing of ours is left")
+        return False, "stall"
+    if got is not None and "".join(got.split()) in "".join(text.split()):
+        try:
+            if clear_ours(target, text):
+                log(f"{head}; read again: our text was in the input box and is cleared")
+                return False, "stall"
+            seen = "our text is in the input box and clearing did not empty it"
+        except subprocess.TimeoutExpired:
+            seen = "it stopped answering again while our text was cleared"
+    log(f"{head}; read again: {seen}; left as it is")
+    notify(f"pit-stop: {target}: the terminal stopped answering while the helper typed a note, so it pressed no "
+           f"Enter; {seen}. Look at its input box before pressing Enter; Ctrl-U clears it.")
+    return False, "stall"
 
 
 CLEAR_TRIES = 6   # Ctrl-U presses at most, after a mismatch (each can take one wrapped line of a long note)
@@ -539,7 +581,7 @@ def mismatch_wait(n, cfg):
 
 
 TYPED_WHY = {"mismatch": "the input box read back other text; Enter not pressed", "busy": "the session was busy",
-             "too-long": "too long for the input box"}
+             "too-long": "too long for the input box", "stall": "the terminal stopped answering while it was typed"}
 
 
 def typed_said(note, sent, how):

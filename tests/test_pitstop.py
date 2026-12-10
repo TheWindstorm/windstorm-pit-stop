@@ -10469,6 +10469,97 @@ def test_G4_78_the_jobs_note_asks_for_only_what_is_missing(tmp_path, monkeypatch
     assert len(notes) == 4
 
 
+def test_G4_69_a_stall_while_typing_is_read_again(tmp_path, monkeypatch):
+    """Seen 2026-12-01 in a container, the terminal's server stopped for a moment while the helper typed: a stall
+    between the text and its Enter left the text in the box with nobody told; a stall at the Enter delivered the note
+    and counted it as not sent, so it could be typed again. Now the screen is read again: text of ours is cleared
+    with no Enter, anything else is left alone and the person is told, and an Enter with no answer counts as sent."""
+    import subprocess
+    text = "[AUTOMATED pit-stop restart, not your user] a note"
+
+    def run(stall, box0="", lands=True, herdr=False):
+        """STALL: the steps that get no answer ("text", "check", "enter", "reread"). BOX0: the box before typing
+        (someone's own text arrives with ours when given). LANDS: the stalled text reaches the box later."""
+        rab = _rab(tmp_path / ("-".join(stall or ["none"]) + box0[:3] + str(lands) + str(herdr)), monkeypatch)
+        box, keys, told, reads = [""], [], [], [0]
+        monkeypatch.setattr(rab, "LIVE", True)
+        monkeypatch.setattr(rab, "input_empty", lambda t: True)
+        monkeypatch.setattr(rab, "screen_busy", lambda t: False)
+        monkeypatch.setattr(rab.time, "sleep", lambda n: None)
+        monkeypatch.setattr(rab, "notify", lambda m: told.append(m))
+
+        def boom(cmd):
+            raise subprocess.TimeoutExpired(cmd, 15)
+
+        def key(kind, arg=None):
+            keys.append(kind)
+            if kind == "text":
+                box[0] = box0 + arg if box0 else arg
+                if "text" in stall:
+                    if not lands:
+                        box[0] = box0
+                    boom("send-keys")
+            elif kind == "enter":
+                if "enter" in stall:
+                    box[0] = ""
+                    boom("send-keys")
+                box[0] = ""
+            elif kind == "ctrl-u":
+                box[0] = box[0][:-30]
+
+        def tmux(*a):
+            if a[0] == "send-keys":
+                if a[-2] == "-l":
+                    return key("text", a[-1])
+                return key({"Enter": "enter", "C-u": "ctrl-u"}[a[-1]])
+            raise AssertionError(a)
+
+        def herdr_(*a):
+            if a[1] == "send-text":
+                return key("text", a[-1])
+            return key({"enter": "enter", "ctrl+u": "ctrl-u"}[a[-1]])
+
+        def screen(t, escapes=False):
+            reads[0] += 1
+            if (reads[0] == 1 and "check" in stall) or (reads[0] >= 2 and "reread" in stall) or (
+                    reads[0] == 1 and "reread" in stall and "text" in stall):
+                boom("capture-pane")
+            return [rab.PROMPT + (" " + box[0] if box[0] else "")]
+        monkeypatch.setattr(rab, "tmux", tmux)
+        monkeypatch.setattr(rab, "herdr", herdr_)
+        monkeypatch.setattr(rab, "screen", screen)
+        rab.TYPED.clear()
+        got = rab.type_line(rab.HERDR + "p1" if herdr else "%1", text)
+        log = open(rab.LOG).read() if os.path.exists(rab.LOG) else ""
+        return got, keys, box[0], told, log
+
+    for herdr in (False, True):
+        # (1) the text got no answer, then landed: ours is cleared, no Enter, nobody needs telling
+        for st in (["text"], ["check"]):
+            got, keys, box, told, log = run(st, herdr=herdr)
+            assert got == (False, "stall") and "enter" not in keys and "ctrl-u" in keys and box == "", (st, keys, box)
+            assert told == [] and "stopped answering" in log and "cleared" in log, log
+        # (2) the text got no answer and did not land: the box is empty, nothing to clear, no Enter
+        got, keys, box, told, log = run(["text"], lands=False, herdr=herdr)
+        assert got == (False, "stall") and keys == ["text"] and box == "" and told == [], (keys, told)
+        # (3) someone else's text is in the box with ours: left alone (no Ctrl-U), the person is told, no Enter
+        got, keys, box, told, log = run(["text"], box0="my own words ", herdr=herdr)
+        assert got == (False, "stall") and keys == ["text"] and box.startswith("my own words"), (keys, box)
+        assert len(told) == 1 and "input box" in told[0], told
+        # (4) the screen cannot be read again either: nothing more is pressed, the person is told
+        got, keys, box, told, log = run(["text", "reread"], herdr=herdr)
+        assert got == (False, "stall") and keys == ["text"] and len(told) == 1, (keys, told)
+        # (5) the Enter got no answer: counted as sent, so the note is never typed a second time
+        got, keys, box, told, log = run(["enter"], herdr=herdr)
+        assert got == (True, "") and keys == ["text", "enter"] and told == [], (got, keys)
+        assert "no answer to the Enter" in log and "counted as sent" in log, log
+        # no stall: as before
+        got, keys, box, told, log = run([], herdr=herdr)
+        assert got == (True, "") and keys == ["text", "enter"] and told == []
+    import restart_at_break
+    assert "stall" in restart_at_break.TYPED_WHY        # the one line after a note names it (G4.77)
+
+
 def _elf64(size, sh_end=None, load_end=None):
     """A made-up 64-bit ELF of SIZE bytes whose section table ends at SH_END and one PT_LOAD at LOAD_END (as Claude
     Code's native program: on 2.1.339 to 2.1.341 its section table ends at the file's last byte)."""
