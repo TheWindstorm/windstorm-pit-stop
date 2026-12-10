@@ -482,9 +482,9 @@ def type_line(target, text):
         log(f"{target}: input not empty or busy at send time; skipped")
         return False, "busy"
     TYPED.add(target)   # typed into (or would be, in a dry run) during this run
-    if not LIVE:
+    if not LIVE:   # G4.77 (row P172): a third answer, so no caller takes a dry run for typed
         log(f"DRY would type into {target}: {text[:90]}")
-        return True, ""
+        return False, "dry"
     try:
         if is_herdr(target):
             herdr("pane", "send-text", target[len(HERDR):], text)
@@ -660,6 +660,8 @@ def typed_said(note, sent, how):
     """G4.77 (row P172): the one log line after a typed note, saying whether it went in."""
     if how == "unknown":   # G4.69: the Enter got no answer
         return f"{note}: not known whether it went in (no answer to the Enter)"
+    if how == "dry":
+        return f"{note}: not typed (dry run)"
     return f"{note}: went in" if sent else f"{note}: did not go in ({TYPED_WHY.get(how, how or 'not sent')})"
 
 
@@ -1738,6 +1740,8 @@ def maybe_reload(s, target, now, counts, info):
     log(f"{name}: /reload-plugins: {why}" + ("" if LIVE else " (DRY)"))
     sent, how = type_line(target, "/reload-plugins")
     note_typing(mmf, sent, how, now)
+    if how == "dry":      # a dry run counts what it would type, so it shows what a live run would do
+        counts["reload"] += 1
     if not sent:
         return
     counts["reload"] += 1
@@ -1930,7 +1934,7 @@ def handle(s, newest, target, now, counts):
         log(f"{tag} /compact: {why}" + ("" if LIVE else " (DRY)"))
         sent, how = type_line(target, "/compact")
         note_typing(mmf, sent, how, now)
-        if sent:
+        if sent or how == "dry":
             counts["compact"] += 1
             if LIVE:
                 stamp(compf, now)

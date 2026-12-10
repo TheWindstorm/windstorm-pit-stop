@@ -3476,7 +3476,7 @@ def test_G4_3_type_line_itself_marks_the_pane_also_in_a_dry_run(tmp_path, monkey
     monkeypatch.setattr(rab.time, "sleep", lambda n: None)
     rab.TYPED.clear()
     monkeypatch.setattr(rab, "LIVE", False)
-    assert rab.type_line("pane-1", "/restart") == (True, "") and "pane-1" in rab.TYPED and sent == []
+    assert rab.type_line("pane-1", "/restart") == (False, "dry") and "pane-1" in rab.TYPED and sent == []   # G4.77: dry answers "dry"
     monkeypatch.setattr(rab, "LIVE", True)
     assert rab.type_line("pane-2", "/restart") == (True, "") and "pane-2" in rab.TYPED
     assert ("send-keys", "-t", "pane-2", "Enter") in sent
@@ -7182,7 +7182,7 @@ def test_G4_37_type_line_through_herdr_keeps_every_typing_rule(tmp_path, monkeyp
     # a dry run only reads
     calls.clear()
     monkeypatch.setattr(rab, "LIVE", False)
-    assert rab.type_line(t, "/restart") == (True, "") and t in rab.TYPED
+    assert rab.type_line(t, "/restart") == (False, "dry") and t in rab.TYPED   # G4.77: a dry run answers "dry"
     assert {c[1] for c in calls} == {"read"}
     # live: text, read back, Enter only on an exact match
     monkeypatch.setattr(rab, "LIVE", True)
@@ -11023,6 +11023,80 @@ def test_G4_77_every_typed_note_logs_whether_it_went_in(tmp_path, monkeypatch):
         start = len(open(rab.LOG).read().splitlines()) if os.path.exists(rab.LOG) else 0
         rab.handle(_sess(), "2.1.322", "pane", now, {"restart": 0, "compact": 0})
         check(rab, seen, start, result)
+
+
+def _dry(tmp_path, monkeypatch, ctx=300_000, idle=600):
+    """The restart helper in a DRY run (no --live) with the pane, the clock and the transcript faked, and its own
+    type_line (not a fake). Returns (rab, keys): keys collects every tmux send-keys or paste it would run."""
+    rab = _rab(tmp_path, monkeypatch)
+    keys = []
+    monkeypatch.setattr(rab, "LIVE", False)
+    for d in ("state", "ok"):
+        os.makedirs(os.path.join(rab.BASE, d), exist_ok=True)
+    monkeypatch.setattr(rab, "input_empty", lambda t: True)
+    monkeypatch.setattr(rab, "screen_busy", lambda t: False)
+    monkeypatch.setattr(rab, "screen", lambda t, escapes=False: [])
+    monkeypatch.setattr(rab, "tmux", lambda *a, **k: (keys.append(a) if a and a[0] in ("send-keys", "paste-buffer", "load-buffer") else None, "")[1])
+    monkeypatch.setattr(rab, "ctx_and_idle", lambda s: (ctx, idle))
+    monkeypatch.setattr(rab, "last_compact_age", lambda p, now=None: None)
+    monkeypatch.setattr(rab, "confirm_restart", lambda s, newest, wait=150, target=None: True)
+    monkeypatch.setattr(rab.time, "sleep", lambda n: None)
+    return rab, keys
+
+
+def test_G4_77_a_dry_run_never_says_a_note_went_in(tmp_path, monkeypatch, capsys):
+    """Seen 2026-12-10 on a Linux machine (P172, the rows head, a dry run: no --live): "DRY would type into %29: ..."
+    and then "the note to start its jobs again: went in", for a note never typed. In a dry run type_line answers
+    (False, "dry"), so no caller can take it for typed: each note's line says "not typed (dry run)"; a dry /compact
+    still counts toward the run's limit, so the dry run shows what a live run would do."""
+    import pitstop_common as pc
+    rab, keys = _dry(tmp_path / "t", monkeypatch)
+    assert rab.type_line("pane", "hello") == (False, "dry") and keys == []
+    assert rab.typed_said("the note", False, "dry") == "the note: not typed (dry run)"
+    capsys.readouterr()
+    # (1) the question, typed where no turn ended for ask_fallback_after
+    rab, keys = _dry(tmp_path / "q", monkeypatch, ctx=60_000, idle=3 * 86400)
+    sid, now = "abcd1234-0000", time.time()
+    key = rab.lane_key("Lane One", sid)
+    os.makedirs(pc.ASKS, exist_ok=True)
+    json.dump({"newest": "2.1.322", "ver": "2.1.319", "okf": os.path.join(rab.BASE, "ok", key),
+               "at": now - rab.CFG["ask_fallback_after"] - 5, "delivered": None, "first": now, "days": 0},
+              open(os.path.join(pc.ASKS, sid + ".json"), "w"))
+    rab.handle(_sess(status="shell"), "2.1.322", "pane", now, {"restart": 0, "compact": 0})
+    out = capsys.readouterr().out
+    assert keys == [] and "DRY would type into pane" in out, out
+    assert "the background-jobs question: not typed (dry run)" in out and "went in" not in out, out
+    # (2) the jobs note after a restart: the session is on the newest after writing its list
+    rab, keys = _dry(tmp_path / "r", monkeypatch, ctx=60_000, idle=90)
+    now = time.time()
+    okf = os.path.join(rab.BASE, "ok", rab.lane_key("Lane One", "abcd1234-0000"))
+    with open(okf, "w") as f:
+        f.write("inbox watcher: ./watch.sh\n")
+    os.utime(okf, (now - 600, now - 600))
+    rab.handle(_sess(version="2.1.322", started=(now - 60) * 1000), "2.1.322", "pane", now, {"restart": 0, "compact": 0})
+    out = capsys.readouterr().out
+    assert keys == [] and "the note to start its jobs again: not typed (dry run)" in out and "went in" not in out, out
+    assert os.path.exists(okf)                                    # a dry run moves nothing
+    # (3) the jobs note when no restart is coming (the folder is not trusted): dry run 1's own line
+    rab, keys = _dry(tmp_path / "n", monkeypatch)
+    monkeypatch.setattr(rab.pc, "folder_trust", lambda cwd: ("untrusted", None))
+    now = time.time()
+    key = rab.lane_key("Lane One", rab.pc.safe_id("abcd1234-0000"))
+    old = now - rab.CFG["consent_timeout"] - 100
+    for path, text in ((os.path.join(rab.BASE, "ok", key), "watcher: ./w.sh\n"),
+                       (os.path.join(rab.BASE, "state", key + ".asked"), str(old - 10))):
+        with open(path, "w") as h:
+            h.write(text)
+    os.utime(os.path.join(rab.BASE, "ok", key), (old, old))
+    rab.handle(_sess(), "2.1.322", "pane", now, {"restart": 0, "compact": 0})
+    out = capsys.readouterr().out
+    assert keys == [] and "the note to start its jobs again: not typed (dry run)" in out and "went in" not in out, out
+    # (4) a dry /compact counts toward the run's limit; nothing typed
+    rab, keys = _dry(tmp_path / "c", monkeypatch)
+    counts = {"restart": 0, "compact": 0}
+    rab.handle(_sess(), "2.1.322", "pane", time.time(), counts)
+    out = capsys.readouterr().out
+    assert keys == [] and counts["compact"] == 1 and "DRY would type into pane: /compact" in out, (counts, out)
 
 
 def test_G4_78_the_jobs_note_asks_for_only_what_is_missing(tmp_path, monkeypatch):
