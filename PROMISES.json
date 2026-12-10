@@ -2516,7 +2516,7 @@
    "ship_in": "0.6.5",
    "seen": "2026-12-03, a fresh desktop on Python 3.14.4 ran the hooks. CI runs Linux on 3.9, 3.10 and 3.13, Windows on 3.10 and 3.13, macOS on Apple's python3 and 3.13 (`.github/workflows/tests.yml`); no 3.14.",
    "promise": "CI runs the whole suite on Python 3.14 (ubuntu-24.04).",
-   "test": "",
+   "test": "test_G19_18_ci_runs_the_suite_on_python_3_14",
    "proven": "",
    "moved_why": "",
    "moved_by_person": ""

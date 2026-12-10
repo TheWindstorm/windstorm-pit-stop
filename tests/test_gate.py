@@ -471,3 +471,17 @@ def test_G19_11_a_test_changes_a_mode_only_on_the_folder_it_made(tmp_path, monke
         if f.endswith(".py"):
             with open(os.path.join(HERE, f), encoding="utf-8") as h:
                 assert not [x for x in h if "chmod" in x and "sys." + "executable" in x], f
+
+
+def test_G19_18_ci_runs_the_suite_on_python_3_14():
+    """Row P185: CI runs the whole suite on Python 3.14 on ubuntu-24.04: the Linux job's python list holds "3.14", and
+    that job's pytest step runs the tests folder whole (no test named, no -k)."""
+    with open(os.path.join(ROOT, ".github", "workflows", "tests.yml"), encoding="utf-8") as f:
+        ci = f.read()
+    jobs = dict(re.findall(r"^  ([\w-]+):\n((?:(?:    .*)?\n)+)", ci.split("\njobs:\n", 1)[1], re.M))
+    linux = [b for b in jobs.values() if re.search(r"^    runs-on: ubuntu-24\.04$", b, re.M) and re.search(r"^\s*python: \[", b, re.M)]
+    assert len(linux) == 1, sorted(jobs)
+    legs = re.findall(r'"([\d.]+)"', re.search(r"^\s*python: \[(.*)\]$", linux[0], re.M).group(1))
+    assert "3.14" in legs, legs
+    runs = [ln.strip() for ln in linux[0].splitlines() if re.search(r"-m pytest\b", ln)]
+    assert len(runs) == 1 and runs[0].split()[-1] == "tests/" and " -k " not in runs[0] and "::" not in runs[0], runs
