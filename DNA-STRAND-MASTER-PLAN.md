@@ -843,7 +843,7 @@ The `/pit-stop` skill's frontmatter avoids what strict YAML parsers reject (G12.
 
 **G12.77 "No such unit" is an answer on every systemd (open).** `manager_silent()` in `scripts/setup.py` (G12.61's check, row P122) counts the user service manager as answering when it says its timer does not exist, in either form: `not-found` (systemd 253 and later) or exit 1 with "No such file or directory" (systemd 252 and earlier), so a first fleet setup on Ubuntu 22.04, Debian 12 or RHEL 9 makes its timer. Only no answer stops it. Row P208. Proof: `test_G12_77_no_such_unit_is_an_answer_on_every_systemd`.
 
-**G12.78 Fleet setup names the tmux server the sessions are in (open).** `tmux_servers()` in `scripts/setup.py` asks each server by its own name, never through the caller's `$TMUX`, and matches the running sessions' terminals to its panes: run from inside a named server, the plan names it and a new restart.json gets it; none or several holding sessions is said, with the one step, and no unseen server is written. Row P210. Proof: `test_G12_78_setup_run_inside_a_named_tmux_server_names_that_server`.
+**G12.78 Fleet setup names the tmux server the sessions are in (open).** `tmux_servers()` in `scripts/setup.py` asks the default server without the caller's `$TMUX`; `server_of()` matches the running sessions' terminals to each server's panes. Run inside a named server, the plan names it. Sessions in two servers, or an existing restart.json whose server holds none of them: said, with the line to mend it, nothing made, the file untouched. Row P210. Proof: `test_G12_78_setup_run_inside_a_named_tmux_server_names_that_server`.
 
 ### G13 Self-update for everyone (open)
 

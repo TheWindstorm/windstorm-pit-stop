@@ -304,11 +304,22 @@ def tmux_servers():
         n = os.path.basename(d)
         if n != "default" and n not in names:
             names.append(n)
+    # G12.78 (row P210): plain tmux inside a tmux session reaches the server named in $TMUX, not the default one,
+    # so the default server is asked with $TMUX taken away, as the timer (outside tmux) will reach it
+    outside = {k: v for k, v in os.environ.items() if k not in ("TMUX", "TMUX_PANE")}
     for n in names:
-        r = run(["tmux"] + (["-L", n] if n else []) + ["list-panes", "-a", "-F", "#{pane_tty}"], 15)
+        r = run(["tmux"] + (["-L", n] if n else []) + ["list-panes", "-a", "-F", "#{pane_tty}"], 15,
+                env=None if n else outside)
         if r and r.returncode == 0:
             out[n] = set(r.stdout.split())
     return out
+
+
+def server_of(servers, ttys):
+    """G12.78 (row P210): (the server holding the running sessions, the names of every server holding one). The
+    first is None when no server or more than one holds them; read from the sessions' own terminals."""
+    holding = [n for n in servers if servers[n] & ttys]
+    return (holding[0] if len(holding) == 1 else None), holding
 
 
 def session_tty(pid):
@@ -2472,10 +2483,33 @@ def main():
                           f"{'your crontab' if h == 'crontab' else h.replace(pc.HOME, '~')}: " + LEFT_SAYS[what_it_runs(h)]))
         return 1 if a.apply else 0
     servers = tmux_servers()
-    ttys = {session_tty(s.get("pid")) for s in sessions}
-    best = max(servers, key=lambda n: len(servers[n] & ttys)) if servers else None
-    in_tmux = len(servers.get(best, set()) & ttys) if servers else 0
-    print(f"  {in_tmux} of {len(sessions)} session(s) run in tmux" + (f" (server: {best or 'default'})" if servers else ""))
+    ttys = {session_tty(s.get("pid")) for s in sessions} - {None}
+    best, holding = server_of(servers, ttys)
+    if not holding:   # no running session in tmux (or none running): as before, the server with the most panes
+        best = max(servers, key=lambda n: len(servers[n] & ttys)) if servers else None
+    in_tmux = len(ttys & set().union(*servers.values())) if servers else 0
+    rj_there = os.path.exists(os.path.join(pc.STATE_DIR, "restart.json"))
+    if len(holding) > 1:
+        each = ", ".join(f"{n or 'default'} ({len(servers[n] & ttys)})" for n in holding)
+        print(f"  {in_tmux} of {len(sessions)} session(s) run in tmux, in {len(holding)} servers: {each}")
+        if not rj_there:   # G12.78: fleet mode serves one server, and setup does not pick one for the person
+            print("  Fleet mode serves one tmux server, and setup cannot tell which: tmux_socket is not set and "
+                  "nothing of fleet mode was made or changed. Write the server's name into "
+                  f"{os.path.join(pc.STATE_DIR, 'restart.json').replace(pc.HOME, '~', 1)} as "
+                  '{"tmux_socket": "NAME"} (null for the default server), then run this setup again.')
+            return 1 if a.apply else 0
+    else:
+        print(f"  {in_tmux} of {len(sessions)} session(s) run in tmux" + (f" (server: {best or 'default'})" if servers else ""))
+    mine = restart_settings()[0] if rj_there and holding else None
+    if mine is not None and not servers.get(mine.get("tmux_socket"), set()) & ttys:
+        # G12.78 (row P210): fleet setup never ends with a timer that sees no session; the person's file is never rewritten
+        sock, where = mine.get("tmux_socket"), " or ".join(repr(n) if n else "null" for n in holding)
+        print(f"  {os.path.join(pc.STATE_DIR, 'restart.json').replace(pc.HOME, '~', 1)} names tmux_socket = "
+              f"{json.dumps(sock)} ({sock or 'the default server'}), which holds none of the {len(ttys)} running "
+              f"session(s) in tmux; they run in {' and '.join(n or 'default' for n in holding)}. The helper would "
+              f"restart nothing there. Nothing of fleet mode was made or changed, and that file is left as it is. To "
+              f'mend it, set "tmux_socket" in it to {where} by hand, then run this setup again.')
+        return 1 if a.apply else 0
     # G12.61 (row P122): before the first fleet write, where setup's own timer would be placed, ask the service manager
     h_first, u_first, _ = schedule_read(cron_none_said=a.crontab_has_no_pit_stop_line)
     if not h_first and not u_first:

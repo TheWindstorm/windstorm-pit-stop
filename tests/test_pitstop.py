@@ -12619,3 +12619,83 @@ def test_G9_18_the_checkup_runs_no_claude_agents_and_says_what_it_could_not_tell
     status = skill[skill.index("### `/pit-stop status`"):].split("\n### ", 1)[0]
     for t in (readme[readme.index("**Local, except"):].split("\n", 1)[0], status):
         assert "claude agents --json" in t and "~/.claude.json" in t and "Anthropic" in t, t
+
+
+def test_G12_78_setup_run_inside_a_named_tmux_server_names_that_server(tmp_path, monkeypatch, capsys):
+    """Row P210, seen 2026-12-11 on a Linux machine of ours with 0.6.4: `/pit-stop setup --fleet` run from a session
+    inside a server started with `tmux -L NAME` printed "(server: default)" and would have written tmux_socket null;
+    the timer runs outside tmux, where plain tmux reaches the default server, which held no session. Plain `tmux`
+    inside tmux reaches the server named in $TMUX (seen the same day in a throwaway named server), so "default" and
+    the named server listed the same panes and the tie went to the default. The stand-in answers as tmux does."""
+    if sys.platform == "win32":   # fleet mode is not offered on Windows (G6.29)
+        return
+    sys.path.insert(0, os.path.join(ROOT, "scripts"))
+    import setup as su
+    real_servers = su.tmux_servers
+
+    def world(name, held, inside):
+        """HELD: {server name: [tty, ...]}; INSIDE: the server named in $TMUX, or None (outside tmux)."""
+        h, go = _fleet_home(tmp_path / name, monkeypatch, capsys)
+        su_, pc = h["su"], sys.modules["pitstop_common"]
+        tdir = tmp_path / name / "tmuxdir" / f"tmux-{os.getuid()}"
+        tdir.mkdir(parents=True)
+        for n in held:
+            (tdir / n).write_text("")
+        monkeypatch.setenv("TMUX_TMPDIR", str(tdir.parent))
+        if inside:
+            monkeypatch.setenv("TMUX", f"{tdir / inside},4242,0")
+        else:
+            monkeypatch.delenv("TMUX", raising=False)
+        ttys = [t for ts in held.values() for t in ts]
+        monkeypatch.setattr(pc, "live_sessions", lambda *a, **k: (
+            [{"name": f"S{i}", "pid": 100 + i, "sessionId": f"s{i}", "version": "2.1.345", "cwd": "/w"}
+             for i in range(len(ttys))], "registry"))
+        monkeypatch.setattr(su_, "session_tty", lambda pid: ttys[int(pid) - 100] if pid else None)
+        before = su_.run
+
+        def run(cmd, timeout=30, env=None):
+            if cmd[:1] != ["tmux"]:
+                return before(cmd, timeout, env)
+            e = os.environ if env is None else env
+            if "-L" in cmd:
+                srv = cmd[cmd.index("-L") + 1]
+            elif e.get("TMUX"):
+                srv = os.path.basename(e["TMUX"].split(",")[0])   # as tmux does inside a session
+            else:
+                srv = "default"
+            if srv not in held:
+                return subprocess.CompletedProcess(cmd, 1, "", f"no server running on {tdir / srv}\n")
+            return subprocess.CompletedProcess(cmd, 0, "".join(t + "\n" for t in held[srv]), "")
+        monkeypatch.setattr(su_, "run", run)
+        monkeypatch.setattr(su_, "tmux_servers", real_servers)
+        return h, go, os.path.join(str(h["st"]), "restart.json")
+
+    # run from inside the named server that holds every session: the plan names it, and so does a new restart.json
+    h, go, rj = world("inside", {"lanes": ["/dev/pts/1", "/dev/pts/2"]}, inside="lanes")
+    rc, out, tb = go("--fleet")
+    assert tb == "" and "(server: lanes)" in out and "tmux_socket = 'lanes'" in out, out
+    rc, out, tb = go("--fleet", "--apply")
+    assert tb == "" and json.load(open(rj))["tmux_socket"] == "lanes", (out, tb)
+    # the same from outside tmux: unchanged
+    h, go, rj = world("outside", {"lanes": ["/dev/pts/1"]}, inside=None)
+    rc, out, tb = go("--fleet", "--apply")
+    assert tb == "" and "(server: lanes)" in out and json.load(open(rj))["tmux_socket"] == "lanes", out
+    # sessions in two servers: said, with the one step, and no server written
+    h, go, rj = world("two", {"lanes": ["/dev/pts/1"], "other": ["/dev/pts/2"]}, inside="lanes")
+    rc, out, tb = go("--fleet", "--apply")
+    assert tb == "" and "lanes" in out and "other" in out and "tmux_socket" in out, out
+    assert not os.path.exists(rj) and _fleet_made(h) == [] and "tmux_socket is not set" in out and rc == 1, (rc, out)
+    # restart.json already there from 0.6.4 with tmux_socket null, the sessions in "lanes": said, with the mending
+    # line, nothing of fleet mode made, and the person's file left byte for byte; with "lanes" in it, setup goes on
+    h, go, rj = world("stale", {"lanes": ["/dev/pts/1", "/dev/pts/2"]}, inside="lanes")
+    old = json.dumps({"tmux_socket": None, "allow_names": [], "deny_names": ["Keep"], "plugin_updates": "pit-stop"})
+    with open(rj, "w") as f:
+        f.write(old)
+    rc, out, tb = go("--fleet", "--apply")
+    assert tb == "" and rc == 1 and open(rj).read() == old, (rc, out, tb)
+    assert "holds none of the 2 running session(s)" in out and """set "tmux_socket" in it to 'lanes' by hand""" in out, out
+    assert [p for p in _fleet_made(h) if p != rj] == [], _fleet_made(h)
+    with open(rj, "w") as f:
+        f.write(old.replace("null", '"lanes"'))
+    rc, out, tb = go("--fleet", "--apply")
+    assert tb == "" and "4. launcher" in out and "left exactly as it is" in out and "holds none" not in out, out
