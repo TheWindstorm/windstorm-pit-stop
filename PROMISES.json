@@ -2866,6 +2866,21 @@
    "moved_why": "",
    "moved_by_person": "",
    "filed": ""
+  },
+  {
+   "id": "P209",
+   "codon": "G9.19",
+   "issue": 293,
+   "owner": "maintainer",
+   "first_ship_in": "0.6.5",
+   "ship_in": "0.6.5",
+   "seen": "2026-12-11, on a stock Ubuntu 22.04.5 guest, not signed in, Claude Code 2.1.345, no session running, with 0.6.5's rows head e046a84: setup's plan (`setup.py` with no arguments, the first step of `/pit-stop setup`, which says \"nothing is changed\"), traced with strace -f by program, started Claude Code's own `claude agents --json`. That program looked up and opened connections to api.anthropic.com on port 443; it changed no file under ~/.claude (listed with times before and after). The plan said \"found 0 running session(s) (from claude agents)\". It reads the session list that way whenever no running session's record gives a status, so also with no session running (`setup.py`, before any `--apply` step). With a login, the same program reached Anthropic and rewrote ~/.claude.json (row P205's seen line, a throwaway home on a fleet machine); signed in, not seen on a stock guest (waits for a test login). A program Pit Stop starts is Pit Stop's act. The plan's own process asked only downloads.claude.ai, the one version check the README names. The fleet helper's dry run (`restart_at_break.py` with no `--live`, the second step of `/pit-stop setup`) reads the session list the same way (found by a code read; not run on the guest).",
+   "promise": "Setup's plan (no `--apply`) and the fleet helper's dry run (no `--live`), the first two steps of `/pit-stop setup`, run no other program that may reach a network or change a file: never `claude agents`; the plan changes no file, its own process tree included. Where no running session's record is here, each says the session list was not read, never \"found 0\" or \"both empty\". Setup with `--apply` and the helper with `--live` may still ask Claude Code for its list, and the README and the skill say so. The plan's one network ask is the version check the README names.",
+   "test": "test_G9_19_setups_plan_runs_no_claude_agents_and_changes_no_file",
+   "proven": "",
+   "moved_why": "",
+   "moved_by_person": "",
+   "filed": ""
   }
  ],
  "declined": []

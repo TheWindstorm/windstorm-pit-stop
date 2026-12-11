@@ -653,6 +653,8 @@ Pit Stop keeps a short list, `~/.claude/pit-stop/needs-you.md`, of what only a p
 
 **G9.18 The checkup runs no other program.** `scripts/checkup.py` reads sessions with `live_sessions(use_cli=False)`: never `claude agents --json`, which can reach Anthropic and change `~/.claude.json`. Rows with no status: "Could not tell which sessions are waiting"; no record: "The session list from claude was not read", never "none running"; both say `/pit-stop status` asks Claude Code. The README and the skill name that status call. Row P205. Proof: `test_G9_18_the_checkup_runs_no_claude_agents_and_says_what_it_could_not_tell`.
 
+**G9.19 Setup's plan and the fleet helper's dry run run no other program (open).** `setup.py` without `--apply` and `restart_at_break.py` without `--live` read sessions from their records only (`live_sessions(use_cli=False)`): never `claude agents`, which can reach Anthropic and rewrite ~/.claude.json; the plan changes no file. With no record each says the list was not read and that `--apply` or `--live` asks Claude Code itself; the README and the skill say so. Row P209. Proof: `test_G9_19_setups_plan_runs_no_claude_agents_and_changes_no_file`, `test_G9_19_the_fleet_helpers_dry_run_runs_no_claude_agents`.
+
 ### G10 Reading check
 
 `/pit-stop reading` trims a memory index that has grown past what Claude Code loads, without losing a single link.

@@ -3297,7 +3297,7 @@ def test_G8_8_main_keeps_the_needs_you_list_only_in_a_live_run_of_the_whole_flee
     import needs_you as ny
     calls = []
     monkeypatch.setattr(pc, "newest_installed_version", lambda: "2.1.322")
-    monkeypatch.setattr(pc, "live_sessions", lambda: ([_sess(version="2.1.322")], "registry"))
+    monkeypatch.setattr(pc, "live_sessions", lambda *a, **k: ([_sess(version="2.1.322")], "registry"))
     monkeypatch.setattr(rab, "panes", lambda: {})
     monkeypatch.setattr(ny, "refresh", lambda sessions, newest, now, force=False, panes=None: calls.append(len(sessions)))
     monkeypatch.setattr(sys, "argv", ["x"])
@@ -3559,7 +3559,7 @@ def test_G4_30_main_runs_the_reload_rule_after_the_restart_path_for_each_allowed
     s = _sess(version="2.1.322")
     monkeypatch.setattr(sys, "argv", ["x"])
     monkeypatch.setattr(pc, "newest_installed_version", lambda: "2.1.322")
-    monkeypatch.setattr(pc, "live_sessions", lambda: ([s], "registry"))
+    monkeypatch.setattr(pc, "live_sessions", lambda *a, **k: ([s], "registry"))
     monkeypatch.setattr(rab, "panes", lambda: {"/dev/pts/9": "pane"})
     monkeypatch.setattr(rab, "pid_tty", lambda pid: "/dev/pts/9")
     monkeypatch.setattr(rab, "handle", lambda *a: calls.append("handle"))
@@ -3581,7 +3581,7 @@ def test_G4_29_no_tmux_on_path_returns_without_handling_a_session(tmp_path, monk
     import pitstop_common as pc
     monkeypatch.setattr(sys, "argv", ["x"])
     monkeypatch.setattr(pc, "newest_installed_version", lambda: "2.1.322")
-    monkeypatch.setattr(pc, "live_sessions", lambda: ([_sess()], "registry"))
+    monkeypatch.setattr(pc, "live_sessions", lambda *a, **k: ([_sess()], "registry"))
 
     def no_tmux(*a, **k):
         raise FileNotFoundError(2, "No such file or directory: 'tmux'")
@@ -3880,7 +3880,7 @@ def test_G2_23_fleet_tune_runs_only_when_tuning_is_on(tmp_path, monkeypatch):
     calls = []
     monkeypatch.setattr(rab, "start_tune", lambda sessions, now: calls.append(1))
     monkeypatch.setattr(rab, "panes", lambda: {})
-    monkeypatch.setattr(rab.pc, "live_sessions", lambda: ([_sess()], "registry"))
+    monkeypatch.setattr(rab.pc, "live_sessions", lambda *a, **k: ([_sess()], "registry"))
     monkeypatch.setattr(rab.pc, "newest_installed_version", lambda: "2.1.322")
     monkeypatch.setattr(rab, "unknown_options", lambda argv=None: [])
     monkeypatch.setattr(rab, "too_early", lambda: 0)
@@ -5635,7 +5635,7 @@ def test_G8_11_one_status_file_per_machine(tmp_path, monkeypatch):
         return json.load(open(status)) if os.path.exists(status) else None
     sess = [rows]
     monkeypatch.setattr(rab, "gone_line", lambda: None)
-    monkeypatch.setattr(rab.pc, "live_sessions", lambda: (sess[0], "registry"))
+    monkeypatch.setattr(rab.pc, "live_sessions", lambda *a, **k: (sess[0], "registry"))
     monkeypatch.setattr(rab.pc, "newest_installed_version", lambda: "2.1.322")
     monkeypatch.setattr(rab, "herdr_targets", lambda cfg: {})
     monkeypatch.setattr(rab, "handle", lambda *a, **k: None)
@@ -7134,7 +7134,7 @@ def test_G4_36_herdr_is_opt_in_tmux_wins_and_a_missing_herdr_changes_nothing(tmp
     one = dict(_sess(name="In Tmux"), sessionId=SID + "01", pid=1)       # also named by Herdr: tmux wins
     three = dict(_sess(name="In Herdr"), sessionId=SID + "03", pid=3)
     nine = dict(_sess(name="Nowhere"), sessionId=SID + "09", pid=9)
-    monkeypatch.setattr(pc, "live_sessions", lambda: ([one, three, nine], "registry"))
+    monkeypatch.setattr(pc, "live_sessions", lambda *a, **k: ([one, three, nine], "registry"))
     monkeypatch.setattr(rab, "panes", lambda: {"/dev/pts/1": "tm:0.0"})
     monkeypatch.setattr(rab, "pid_tty", lambda pid: f"/dev/pts/{pid}")
     monkeypatch.setattr(rab, "maybe_reload", lambda *a: None)
@@ -10864,7 +10864,7 @@ def test_G4_79_a_session_that_stopped_its_jobs_goes_first(tmp_path, monkeypatch)
     sessions = [{"name": n, "sessionId": f"s{i}", "pid": 1000 + i, "version": "2.1.1", "cwd": str(tmp_path),
                  "status": "idle"} for i, n in enumerate(names)]
     monkeypatch.setattr(pc, "newest_installed_version", lambda: "2.1.2")
-    monkeypatch.setattr(pc, "live_sessions", lambda: (sessions, None))
+    monkeypatch.setattr(pc, "live_sessions", lambda *a, **k: (sessions, None))
     monkeypatch.setattr(rab, "panes", lambda: {f"tty{i}": f"%{i}" for i in range(len(names))})
     monkeypatch.setattr(rab, "pid_tty", lambda pid: f"tty{pid - 1000}")
     monkeypatch.setattr(rab, "trust_sweep", lambda *a, **k: None)
@@ -11825,7 +11825,7 @@ def test_G4_70_a_version_counts_only_when_whole(tmp_path, monkeypatch):
     monkeypatch.setattr(sys, "argv", ["x"])
     sessions = [{"name": "Lane", "sessionId": "s1", "pid": 1000, "version": "2.1.7", "cwd": str(tmp_path),
                  "status": "idle"}]
-    monkeypatch.setattr(rab.pc, "live_sessions", lambda: (sessions, None))
+    monkeypatch.setattr(rab.pc, "live_sessions", lambda *a, **k: (sessions, None))
     monkeypatch.setattr(rab, "panes", lambda: {"tty0": "%0"})
     monkeypatch.setattr(rab, "pid_tty", lambda pid: "tty0")
     monkeypatch.setattr(rab, "trust_sweep", lambda *a, **k: None)
@@ -12487,6 +12487,94 @@ def test_G6_40_the_checkup_asks_no_server_and_writes_no_release_cache(tmp_path, 
     assert asked == [] and _all_files(*roots) == before                                 # not asked, not rewritten
     assert ("Newest release: could not tell (Pit Stop holds no answer it can read; the checkup asks no server)"
             in text.split("\n")), text
+
+
+def test_G9_19_setups_plan_runs_no_claude_agents_and_changes_no_file(tmp_path, monkeypatch, capsys):
+    """G9.19 (P209): setup's plan (no --apply), the first step of /pit-stop setup, which says it changes nothing, runs no
+    other program that may reach a network or change a file: never `claude agents` (P205's line: that program reached
+    Anthropic and rewrote ~/.claude.json), and it writes nothing. Where no running session's record is here it says the
+    session list was not read, never "found 0". A stub `claude` records any run."""
+    if sys.platform == "win32":
+        return
+    rec = tmp_path / "rec"
+    rec.mkdir()
+    runs, stub = rec / "claude-runs.txt", rec / "claude"
+    stub.write_text(f"#!/bin/sh\necho \"$@\" >> '{runs}'\necho '[]'\n")
+    stub.chmod(0o755)
+    real_which = shutil.which
+    sys.path.insert(0, os.path.join(ROOT, "scripts"))
+    import pitstop_common
+    real = pitstop_common.live_sessions                       # _undo_home stands it in; here the real one is read
+    h, go = _fleet_home(tmp_path / "home", monkeypatch, capsys)
+    su, pc = h["su"], h["su"].pc
+    monkeypatch.setattr(pc, "live_sessions", real)
+    monkeypatch.setenv("PATH", str(rec))                     # the stub's child reaches none of this machine's tools
+    monkeypatch.setattr(su.shutil, "which", lambda n, *a, **k: real_which(n, *a, **k) if a or k   # subprocess's and
+                        else str(stub) if n == "claude" else "/usr/bin/" + n)   # the suite guard's own reads
+    got = pc.cli_sessions()
+    assert got == [] and runs.read_text().split() == ["agents", "--json"], (got, pc.CLI_NOT_READ)   # premise
+    runs.unlink()
+
+    def tree():
+        return sorted((str(p), p.stat().st_mtime_ns, p.stat().st_size) for p in (tmp_path / "home").rglob("*")
+                      if not p.is_dir())
+    row = {"pid": os.getpid(), "sessionId": "s-919", "cwd": str(tmp_path), "name": "Lane 919", "version": "2.1.322"}
+    for name, reg in (("no record", {}), ("a record with no status", {"s-919": row})):
+        monkeypatch.setattr(pc, "registry_sessions", lambda reg=reg: dict(reg))
+        for words in ((), ("--fleet",)):
+            before = tree()
+            rc, out, tb = go(*words)
+            assert tb == "" and rc == 0 and "PLAN" in out, (name, words, rc, tb)
+            assert not runs.exists(), (name, words, runs.read_text())
+            assert tree() == before, (name, words, sorted(set(tree()) ^ set(before)))
+            if reg:
+                assert "found 1 running session(s) (from registry)" in out, out
+            else:
+                assert "found 0 running session(s)" not in out and "The session list from claude was not read" in out, out
+                assert "--apply asks Claude Code itself" in out, out
+    readme = open(os.path.join(ROOT, "README.md"), encoding="utf-8").read()
+    line = readme[readme.index("**Local, except"):].split("\n", 1)[0]
+    assert "setup with `--apply` run Claude Code's own `claude agents --json`" in line, line
+    assert "setup's plan (no `--apply`) and the fleet helper's dry run (no `--live`) never run it" in line, line
+    skill = open(os.path.join(ROOT, "skills", "pit-stop", "SKILL.md"), encoding="utf-8").read()
+    assert "the plan in steps 1 and 2 never runs it" in skill
+
+
+def test_G9_19_the_fleet_helpers_dry_run_runs_no_claude_agents(tmp_path, monkeypatch, capsys):
+    """G9.19 (P209): the fleet helper's dry run (no --live), step 2 of /pit-stop setup, runs no `claude agents` either:
+    only --live asks Claude Code itself. Where no running session's record is here, the dry run says the session list
+    was not read, never "both empty". A stub `claude` records any run."""
+    if sys.platform == "win32":
+        return
+    rec = tmp_path / "rec"
+    rec.mkdir()
+    runs, stub = rec / "claude-runs.txt", rec / "claude"
+    stub.write_text(f"#!/bin/sh\necho \"$@\" >> '{runs}'\necho '[]'\n")
+    stub.chmod(0o755)
+    real_which = shutil.which
+    rab = _rab(tmp_path, monkeypatch)
+    pc = rab.pc
+    monkeypatch.setenv("PATH", str(rec))
+    monkeypatch.setattr(shutil, "which", lambda n, *a, **k: real_which(n, *a, **k) if a or k
+                        else str(stub) if n == "claude" else "/usr/bin/" + n)
+    monkeypatch.setattr(pc, "newest_installed_version", lambda: "2.1.322")
+    monkeypatch.setattr(rab, "panes", lambda: {})
+    monkeypatch.setattr(sys, "argv", ["restart_at_break.py"])
+    assert pc.cli_sessions() == [] and runs.read_text().split() == ["agents", "--json"]   # premise: the stub is found
+    runs.unlink()
+    row = {"pid": os.getpid(), "sessionId": "s-919", "cwd": str(tmp_path), "name": "Lane 919", "version": "2.1.322"}
+    for name, reg in (("no record", {}), ("a record with no status", {"s-919": row})):
+        monkeypatch.setattr(pc, "registry_sessions", lambda reg=reg: dict(reg))
+        assert not rab.LIVE
+        rab.main()
+        out = capsys.readouterr().out
+        assert not runs.exists(), (name, runs.read_text())
+        if not reg:
+            assert "both empty" not in out and "the session list from claude was not read" in out, out
+            assert "--live asks Claude Code itself" in out, out
+    readme = open(os.path.join(ROOT, "README.md"), encoding="utf-8").read()
+    line = readme[readme.index("**Local, except"):].split("\n", 1)[0]
+    assert "the fleet helper with `--live`" in line, line
 
 
 def test_G9_18_the_checkup_runs_no_claude_agents_and_says_what_it_could_not_tell(tmp_path, monkeypatch, capsys):

@@ -2522,6 +2522,10 @@ def too_early(argv=None, now=None):
     return max(0, t - (time.time() if now is None else now))
 
 
+DRY_NOT_READ = ("no running sessions found in their records; the session list from claude was not read: a dry run runs "
+                "no other program to ask, so whether any session runs could not be told; --live asks Claude Code itself")
+
+
 def leave_status(sessions, newest, stopped=None, **kw):
     """G8.11: each live run leaves the machine's status file; a run that could not is said in the log."""
     if not LIVE or ONLY is not None:
@@ -2560,13 +2564,14 @@ def main():
     if not newest:   # npm, Homebrew, WinGet, mise, ...: everything else still runs (0.5.1 stopped here)
         log("no native Claude Code install (~/.local/share/claude/versions): no restarts this run; "
             "holds, reloads, the needs-you list and tuning still run")
-    sessions, source = pc.live_sessions()
+    sessions, source = pc.live_sessions(use_cli=LIVE)   # G9.19: a dry run runs no `claude agents`; --live may ask it
     if not sessions and source == "not read":    # G6.35: not "none running"; nothing is decided from it
         log(f"{pc.CLI_NOT_READ}; nothing done")
         leave_status([], newest, pc.CLI_NOT_READ)
         return
     if not sessions:
-        log("no running sessions found (registry and `claude agents --json` both empty); exit")
+        log("no running sessions found (registry and `claude agents --json` both empty); exit" if LIVE
+            else f"{DRY_NOT_READ}; exit")
         if trust_waits():   # G4.51: the only session may be the one at the question, and it is on no list
             try:
                 trust_sweep(time.time(), set(panes().values()))
