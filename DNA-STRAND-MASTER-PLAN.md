@@ -523,6 +523,8 @@ Pit Stop tells which way Claude Code was installed on a machine, which version a
 
 **G6.38 An update below the released version is not said as failed (open).** Update exit 0: moved but below the release: "updated X -> Y (released: Z)", no notice; unmoved: "<command> exited 0 but Claude Code is still X (released: Z)" logged every run, a notice in those words once per (method, X, Z), unreadable record: shown; never FAILED or "nothing newer"; unreadable version: "could not read the version after the update". Non-zero exit: FAILED. Row P197. Proof: `test_G6_38_an_update_below_the_released_version_is_not_said_as_failed`.
 
+**G6.39 A native install's newest is its link's target (open).** For a native install, `newest_local_version()` in `scripts/pitstop_common.py` and the restart helper read the version a new session starts from the `claude` link's target first, then the newest folder under the native versions folder; a newer folder the link does not point at is not named as the newest, and no session on the link's version is restarted for it. Row P201. Proof: `test_G6_39_a_native_installs_newest_is_its_links_target`.
+
 ### G7 Pit Stop keeps itself current
 
 Pit Stop switches on Claude Code's own updates for the marketplace it came from, brings plugins up to date with Claude Code's plugin commands before the helper restarts anyone, and tells a session once per version that a newer Claude Code is installed.

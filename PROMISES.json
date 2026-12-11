@@ -2746,6 +2746,21 @@
    "proven": "",
    "moved_why": "",
    "moved_by_person": ""
+  },
+  {
+   "id": "P201",
+   "codon": "G6.39",
+   "issue": 284,
+   "owner": "maintainer",
+   "first_ship_in": "0.6.6",
+   "ship_in": "0.6.6",
+   "seen": "2026-12-11, read in the code at the 0.6.5 head (fe8960d), not seen on a machine: for a native install `newest_local_version()` in `scripts/pitstop_common.py` answers `newest_installed_version()` first (the newest folder under the native versions folder) and only then the version of the folder the `claude` link points at; the restart helper (`scripts/restart_at_break.py`, near line 2021) also takes the newest folder. Where a folder is newer than the link's target (a person's own rollback, an install cut off between writing its folder and moving the link, or the moment between the two), P138's promise words do not hold: Pit Stop names a newer version than a new session starts, counts every session on the link's version as behind, and the helper types /restart for it. What /restart starts in that state was not read. Each road needs a coincidence. On a Linux machine read the same day the link pointed at the newest folder (2.1.345) and the answer was 2.1.345.",
+   "promise": "For a native install, the version a new session starts is read from the `claude` link's target first, then the newest folder: a folder newer than the link's target is not named as the newest, no session on the link's version is counted as behind, and the helper types no /restart for it.",
+   "test": "",
+   "proven": "",
+   "moved_why": "",
+   "moved_by_person": "",
+   "filed": "By the maintainer's word, 2026-12-11: waits for a real report. Kind FALSE and LOSS if seen; read in the code only, and every road into it needs a coincidence (a person's own rollback, an install cut off between folder and link, or a moment's timing)."
   }
  ],
  "declined": []
