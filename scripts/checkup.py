@@ -281,8 +281,9 @@ def machine_info(now):
     """install_method.machine() plus how long this machine has been behind, or None when it cannot be read."""
     try:
         import install_method as im
-        m = im.machine(os.getcwd(), now)
-        m["behind_s"] = im.behind_for(m, now)
+        m = im.machine(os.getcwd(), now, allowed=False, write=False)   # G6.40: asks no server, keeps no answer
+        m["released_from"], m["released_read"] = "kept", im.released_read(m["channel"])
+        m["behind_s"] = im.behind_for(m, now, write=False)
         m["lines"], m["share_lines"] = im.describe(m, now), im.describe(m, now, paths=False)
         return m
     except Exception:
@@ -444,9 +445,7 @@ def render_html(d, cmp_lines, share=False):
     lines = lines + older_install_lines(d.get("older_install"), share) + start_window_lines(d.get("start_window"), share) + (d.get("registry") or [])
     mach = ("<div class='card'><h2>Claude Code on this machine</h2><ul>" + "".join(f"<li>{e(x)}</li>" for x in lines)
             + "</ul></div>") if lines else ""
-    sent = ("Pit Stop asked Anthropic's download server for the newest version number; like any web request, "
-            "it reached Anthropic's server from your IP address; nothing else about you or your sessions was sent"
-            if m.get("released") and release_asked() else "nothing about you or your sessions was sent anywhere")
+    sent = "nothing about you or your sessions was sent anywhere"   # G6.40: the checkup asks no server
     li = d.get("login_items") or []          # G12.64: the same block, its lines as written
     logins = ("<div class='card'><h2>" + e(li[0].rstrip(":")) + "</h2><ul>" + "".join(f"<li>{e(x.strip())}</li>" for x in li[1:])
               + "</ul></div>") if li else ""
@@ -476,14 +475,6 @@ your sessions on this computer only · counts and times, never what was said · 
 endorsed by Anthropic. Prices: Anthropic list API prices as published on November 3, 2026.</p>
 </main></body></html>
 """
-
-
-def release_asked():
-    try:
-        import install_method as im
-        return im.release_check_allowed()
-    except Exception:
-        return False
 
 
 def save(d, page, share_page):

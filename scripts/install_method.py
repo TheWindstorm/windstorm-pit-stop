@@ -515,6 +515,14 @@ def newest_released(chan, now=None, fetch=None, path=None, allowed=None, write=T
     return (v, row.get("first_seen")) if isinstance(v, str) and VER.fullmatch(v) else (None, None)
 
 
+def released_read(chan, path=None):
+    """When Pit Stop last read the newest release on CHAN (the kept answer's time), or None (G6.40)."""
+    data = pc.read_json(path or RELEASED_FILE, {})
+    row = data.get(chan) if isinstance(data, dict) and isinstance(data.get(chan), dict) else {}
+    t = row.get("checked")
+    return t if isinstance(t, (int, float)) and not isinstance(t, bool) else None
+
+
 def updater_state(method, env=None, settings=None):
     """Whether Claude Code updates itself here: "on", "off (<why>)", or "not used (<method>)"."""
     if METHODS.get(method, ("unknown",))[0] != "self":
@@ -701,9 +709,16 @@ def describe(m, now=None, paths=True):
         out = [f"Claude Code here: could not be told which one your sessions run: {m['why']}. "
                f"Run /pit-stop setup from one of your sessions"]
     out += disagreement(m, paths)
+    kept = m.get("released_from") == "kept"   # G6.40: a read that asks no server says how old its answer is
     if m["released"]:
-        out.append(f"Newest on the {m['channel']} channel: {m['released']}"
+        read = m.get("released_read")
+        when = ("" if not kept else ", as Pit Stop last read it at an unknown time" if read is None or read > now
+                else ", as Pit Stop last read it under an hour ago" if now - read < 3600
+                else f", as Pit Stop last read it {hours(now - read)} ago")
+        out.append(f"Newest on the {m['channel']} channel: {m['released']}" + when
                    + (" (this machine has it)" if not m["behind"] and m.get("installed") else ""))   # G6.20
+    elif kept:
+        out.append("Newest release: could not tell (Pit Stop has not read it on this machine yet; the checkup asks no server)")
     else:
         out.append("Newest release: not checked (switched off, or the download server could not be reached)")
     if m["behind"]:

@@ -12039,17 +12039,23 @@ def test_G2_39_a_window_set_at_the_start_is_said(tmp_path, monkeypatch):
     monkeypatch.setattr(pc, "newest_local_version", lambda: "2.1.341")
     monkeypatch.delenv("CLAUDE_CODE_SESSION_ID", raising=False)
     monkeypatch.setenv("CLAUDECODE", "1")   # run inside a Claude Code session
+    import install_method as im             # the release check on, with a server that would answer (P204)
+    monkeypatch.delenv("CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC", raising=False)
+    monkeypatch.delenv("DISABLE_UPDATES", raising=False)
+    asked = []
+    monkeypatch.setattr(im, "fetch_release", lambda chan, opener=None: asked.append(chan) or "2.1.345")
 
     def said(value):
         if value is None:
             monkeypatch.delenv(pc.WINDOW_ENV, raising=False)
         else:
             monkeypatch.setenv(pc.WINDOW_ENV, value)
-        before = {p: open(p, "rb").read() for p in glob.glob(str(tmp_path / "**"), recursive=True) if os.path.isfile(p)}
+        before = _all_files(tmp_path, os.environ["HOME"], pc.STATE_DIR)   # the test HOME and Pit Stop's folder too (P204)
         before_cfg = sorted(os.listdir(os.path.dirname(prof)))
         text = checkup.render_text(checkup.collect(days=14), [])
-        after = {p: open(p, "rb").read() for p in glob.glob(str(tmp_path / "**"), recursive=True) if os.path.isfile(p)}
+        after = _all_files(tmp_path, os.environ["HOME"], pc.STATE_DIR)
         assert after == before and sorted(os.listdir(os.path.dirname(prof))) == before_cfg   # writes nothing
+        assert asked == []                                                                   # and asks no server
         return [x for x in text.split("\n") if "session's start" in x]
 
     lines = said("400000")
@@ -12238,3 +12244,55 @@ def test_G2_45_a_build_read_not_from_the_program_file_is_not_other(tmp_path, mon
         assert "- A (on 2.1.319): could not tell which build it runs (lsof is not there)" in text, text
         assert "by hand" not in text and "native install" not in text and "Nothing needs you" not in text, text
         assert "1 whose build could not be told" in head and "by hand" not in head, head
+
+
+def _all_files(*roots):
+    """Every file under ROOTS (each read once), as {path: bytes}."""
+    out = {}
+    for root in dict.fromkeys(str(r) for r in roots):
+        for p in glob.glob(os.path.join(root, "**"), recursive=True):
+            if os.path.isfile(p) and p not in out:
+                out[p] = open(p, "rb").read()
+    return out
+
+
+def test_G6_40_the_checkup_asks_no_server_and_writes_no_release_cache(tmp_path, monkeypatch, capsys):
+    """G6.40 (P204): the checkup sends nothing. With the release check switched on and a server that would answer,
+    it never calls fetch_release and writes no released.json and no machine-behind.json. With a kept answer it names
+    the version and how long ago Pit Stop read it; with none it says it could not tell. Run as people run it (saving),
+    it writes exactly its own report: the day's snapshot, the first run's baseline and the page."""
+    pc, ck, proj = _checkup(tmp_path, monkeypatch)
+    import install_method as im
+    monkeypatch.delenv("CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC", raising=False)
+    monkeypatch.delenv("DISABLE_UPDATES", raising=False)
+    asked = []
+    monkeypatch.setattr(im, "fetch_release", lambda chan, opener=None: asked.append(chan) or "2.1.345")
+    assert im.release_check_allowed()                                                   # premise: the check is on
+    assert im.newest_released("latest", path=str(tmp_path / "premise.json"), write=False)[0] == "2.1.345" and asked
+    asked.clear()                                                                        # premise: an asking read asks
+    monkeypatch.chdir(proj)
+    roots = (tmp_path, os.environ["HOME"], pc.STATE_DIR)
+    now = time.time()
+
+    before = _all_files(*roots)
+    monkeypatch.setattr(sys, "argv", ["checkup.py"])
+    assert ck.main() == 0
+    text = capsys.readouterr().out
+    after = _all_files(*roots)
+    assert asked == [] and not os.path.exists(im.RELEASED_FILE) and not os.path.exists(im.BEHIND_FILE)
+    day = time.strftime("%Y-%m-%d", time.localtime())
+    report = {os.path.join(ck.DIR, f"{day}.json"), ck.BASELINE, os.path.join(ck.DIR, "checkup.html")}
+    assert set(after) - set(before) == report, sorted(set(after) - set(before))
+    assert [p for p in before if after.get(p) != before[p]] == []                       # nothing else changed or went
+    assert any(x.startswith("Newest release: could not tell") for x in text.split("\n")), text
+    assert "asked Anthropic" not in open(os.path.join(ck.DIR, "checkup.html"), encoding="utf-8").read()
+
+    with open(im.RELEASED_FILE, "w") as f:                                               # a kept answer, 10 hours old:
+        json.dump({"latest": {"version": "2.1.345", "first_seen": now - 86400, "checked": now - 10 * 3600}}, f)
+    before = _all_files(*roots)
+    monkeypatch.setattr(sys, "argv", ["checkup.py", "--no-save"])
+    assert ck.main() == 0
+    text = capsys.readouterr().out
+    assert asked == [] and _all_files(*roots) == before                                 # stale, still not asked
+    line = [x for x in text.split("\n") if "Newest on the latest channel: 2.1.345" in x]
+    assert line and "as Pit Stop last read it 10 hours ago" in line[0], text
