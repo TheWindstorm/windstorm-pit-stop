@@ -1821,6 +1821,32 @@ def test_G4_53_folder_trust_answers_as_claude_code_was_seen_to(tmp_path, monkeyp
     assert pc.folder_trust(r + "/plain") == no
 
 
+def test_G4_87_a_home_folder_session_is_told_to_run_in_a_folder_of_its_own(tmp_path, monkeypatch, capsys):
+    """Row P215 (2026-12-11: a fleet run on a machine of ours skipped three sessions that run in the home folder, which
+    Claude Code asks to trust at every start). Pit Stop never answers that question and has no switch to; the way on is
+    the person's: run the session in a folder of its own and answer that folder's question once. The fleet log's skip
+    line and the needs-you list (/pit-stop status) name the cause and that one next step, never "restart it yourself"."""
+    rab, typed = _live(tmp_path / "home", monkeypatch)
+    monkeypatch.setattr(rab.pc, "folder_trust", lambda cwd: ("untrusted", None))
+    monkeypatch.setattr(rab.pc, "HOME", "/work")                        # the session's folder is the home folder
+    capsys.readouterr()
+    rab.handle(_sess(), "2.1.322", "pane", time.time(), {"restart": 0, "compact": 0})
+    out = capsys.readouterr().out
+    assert typed == []
+    said = {"log": next(x for x in out.splitlines() if " skip: " in x)}
+    (tmp_path / "ny").mkdir()
+    pc, rab2, ny = _needs(tmp_path / "ny", monkeypatch, {"allow_names": ["H"]})
+    monkeypatch.setattr(pc, "HOME", "/work/H")
+    monkeypatch.setattr(pc, "folder_trust", lambda cwd: ("untrusted", None))
+    now = time.time()
+    text = ny.render(ny.collect([_s("H", version="2.1.319", now=now)], "2.1.322", now), now)
+    said["status"] = next(x for x in text.splitlines() if x.startswith("- H (on 2.1.319): "))
+    for where, line in said.items():
+        assert "home folder" in line and "folder-trust question" in line, (where, line)      # the cause
+        assert "in a folder of its own" in line, (where, line)                               # the one next step
+        assert "restart it yourself" not in line, (where, line)
+
+
 def test_G4_53_a_folder_that_could_be_asked_about_is_not_restarted(tmp_path, monkeypatch, capsys):
     """Seen on a real machine (2026-11-29): a restart left a session standing at Claude Code's folder-trust question
     for a day. A session whose folder is not trusted, or could not be read, gets no ask, no /compact and no /restart;

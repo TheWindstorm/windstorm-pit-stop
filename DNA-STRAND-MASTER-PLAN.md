@@ -435,6 +435,8 @@ The helper `scripts/restart_at_break.py` types `/compact`, `/restart` or a short
 
 **G4.86 The Claude Code version last checked is never called the newest (open).** `FLEET_WIN_SAID` in `scripts/pitstop_common.py` (printed by the checkup, setup's plan and `setup --fleet` on Windows) names 2.1.337 as "the newest we read", a few lines under "Newest on the latest channel" with a newer one. It says the version it names is the last one checked, and where the machine shows a newer one, that one has not been checked. Row P214. Proof: `test_G4_86_the_version_last_checked_is_never_called_the_newest`.
 
+**G4.87 A home-folder session is told to run in a folder of its own (open).** For a session the helper skips because its folder is the home folder (Claude Code asks the folder-trust question there at each start, and Pit Stop never answers it), `trust_said()` in `scripts/pitstop_common.py` names the cause and the one next step in the fleet log and the needs-you list: run that session in a folder of its own. Row P215. Proof: `test_G4_87_a_home_folder_session_is_told_to_run_in_a_folder_of_its_own`.
+
 ### G5 Hook reload
 
 With `reload_plugins: true` in `restart.json`, the helper types `/reload-plugins` (no turn starts) into a session whose Pit Stop hooks are missing or of the wrong hook generation, at a break, and confirms it from the screen.

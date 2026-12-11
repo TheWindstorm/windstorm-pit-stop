@@ -2954,6 +2954,20 @@
    "proven": "",
    "moved_why": "",
    "moved_by_person": ""
+  },
+  {
+   "id": "P215",
+   "codon": "G4.87",
+   "issue": 300,
+   "owner": "maintainer",
+   "first_ship_in": "0.6.6",
+   "ship_in": "0.6.6",
+   "seen": "2026-12-11, on a Linux machine of ours: after Claude Code 2.1.346 came out, a fleet run skipped all three sessions there, each running in the home folder, which Claude Code asks to trust at every start. Pit Stop never answers that question, by design, and gets no switch to answer it. Read in the code of 4ca5c1e (`trust_said()` in `scripts/pitstop_common.py`): the fleet log's skip line and the needs-you list (`/pit-stop status`) say \"Claude Code asked the folder-trust question for the home folder at each start seen where the home folder is not marked trusted, so Pit Stop does not restart this session; restart it yourself\". The cause is named, but the next step is \"restart it yourself\", which leaves the session where the next update meets the same question. The way on is to run the session in a folder of its own and answer that folder's question once.",
+   "promise": "For a session skipped because its folder is the home folder, the fleet log and /pit-stop status name the cause (Claude Code asks the folder-trust question for the home folder at each start) and the one next step: run that session in a folder of its own.",
+   "test": "test_G4_87_a_home_folder_session_is_told_to_run_in_a_folder_of_its_own",
+   "proven": "",
+   "moved_why": "",
+   "moved_by_person": ""
   }
  ],
  "declined": []
