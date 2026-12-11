@@ -425,6 +425,10 @@ The helper `scripts/restart_at_break.py` types `/compact`, `/restart` or a short
 
 **G4.82 No restart while the account is at a usage limit (open).** The helper reads the newest 20 transcripts, 1 MB each, for usage-limit stops: a reset ahead, or an unreadable stop: no restart, said once; any later ordinary reply lifts it (quotaLimits read too). A screen waiting out a limit gets no key. A restart that met such a stop, or could not tell, is logged and needs-you says so. Row P194. Proof: `test_G4_82_no_restart_while_the_account_is_at_a_usage_limit`, `test_G4_82_the_limit_read_reads_only_the_newest_transcripts`, `test_G4_82_a_screen_waiting_out_a_limit_gets_no_key`, `test_G4_82_a_restart_that_lost_its_own_continue_is_said_where_a_person_looks`, `test_G4_82_a_continue_that_could_not_be_read_is_said_as_not_known`, `test_G4_82_a_later_reply_ends_a_stop_and_an_older_build_s_reset_is_read`.
 
+**G4.83 A lost continue is listed only while it can be answered (open).** `lost_continues()` in `scripts/needs_you.py` names a session restarted while it waited out a usage limit only while that session runs and has not replied since; a session that has ended is not named as one to type into, and a transcript that cannot be read is said as not known. Row P206. Proof: `test_G4_83_a_lost_continue_is_listed_only_while_its_session_runs`.
+
+**G4.84 A person's short text is not cleared as ours (open).** After a stall, `stalled()` and `read_again()` in `scripts/restart_at_break.py` clear the input box only when it holds the note the helper typed, or its start; a person's text that is a piece of the note from its middle stays, and the person is told. Row P207. Proof: `test_G4_84_a_persons_short_text_is_not_cleared_after_a_stall`.
+
 ### G5 Hook reload
 
 With `reload_plugins: true` in `restart.json`, the helper types `/reload-plugins` (no turn starts) into a session whose Pit Stop hooks are missing or of the wrong hook generation, at a break, and confirms it from the screen.
@@ -834,6 +838,8 @@ The `/pit-stop` skill's frontmatter avoids what strict YAML parsers reject (G12.
 **G12.75 A group that could not be read is not said as writers (open).** `exposure()` in `scripts/setup.py` gives three answers for each folder: another account can write it, none can, or not known because a group's members could not be read (that group named). Row P195. Proof: `test_G12_75_an_unread_group_is_not_said_as_writers`.
 
 **G12.76 A systemd file in a Mac home does not stop setup (open).** On a Mac, setup reads launchd and crontab for what runs the helper; a systemd unit file found under ~/.config/systemd/user is named as one macOS does not run, and setup still writes its launch agent. Row P196. Proof: `test_G12_76_a_systemd_file_in_a_mac_home_does_not_stop_setup`.
+
+**G12.77 "No such unit" is an answer on every systemd (open).** `manager_silent()` in `scripts/setup.py` (G12.61's check, row P122) counts the user service manager as answering when it says its timer does not exist, in either form: `not-found` (systemd 253 and later) or exit 1 with "No such file or directory" (systemd 252 and earlier), so a first fleet setup on Ubuntu 22.04, Debian 12 or RHEL 9 makes its timer. Only no answer stops it. Row P208. Proof: `test_G12_77_no_such_unit_is_an_answer_on_every_systemd`.
 
 ### G13 Self-update for everyone (open)
 

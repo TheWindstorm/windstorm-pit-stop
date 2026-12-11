@@ -2821,6 +2821,51 @@
    "moved_why": "",
    "moved_by_person": "",
    "filed": ""
+  },
+  {
+   "id": "P206",
+   "codon": "G4.83",
+   "issue": 290,
+   "owner": "maintainer",
+   "first_ship_in": "0.6.5",
+   "ship_in": "0.6.5",
+   "seen": "2026-12-11, read in 0.6.5's rows code (`scripts/restart_at_break.py` and `lost_continues()` in `scripts/needs_you.py`): when the helper restarts a session that was waiting out a usage limit, it writes `state/<key>.lost`, and nothing removes it. The list names that session (\"type a prompt there\") until its transcript shows a reply after that time, so a session closed without a reply, or whose transcript is gone, stays listed for good, and \"Nothing needs you\" never prints.",
+   "promise": "The list names a session restarted while it waited out a usage limit only while that session runs and has not replied since. A session that has ended is not named as one to type into, and a transcript that cannot be read is said as not known.",
+   "test": "",
+   "proven": "",
+   "moved_why": "",
+   "moved_by_person": "",
+   "filed": "By the maintainer's word, 2026-12-11: waits for a real report. Reached only after a session is restarted while it waits out a usage limit, which the limit hold mostly prevents, and is then closed without a reply."
+  },
+  {
+   "id": "P207",
+   "codon": "G4.84",
+   "issue": 291,
+   "owner": "maintainer",
+   "first_ship_in": "0.6.5",
+   "ship_in": "0.6.5",
+   "seen": "2026-12-11, read in 0.6.5's rows code (`stalled()`, `read_again()` and `clear_ours()` in `scripts/restart_at_break.py`): after the terminal stopped answering while the helper typed a note, the input box is cleared with Ctrl-U when its text, with spaces taken out, is any part of the note. A few characters a person typed there that happen to be a piece of the note (such as \"the\") are cleared.",
+   "promise": "After a stall, the helper clears the input box only when it holds the note it typed, or the start of it. A person's own text is left in the box, and the person is told.",
+   "test": "",
+   "proven": "",
+   "moved_why": "",
+   "moved_by_person": "",
+   "filed": "By the maintainer's word, 2026-12-11: waits for a real report. Reached only when a terminal stalls and the person then types a piece of Pit Stop's own note before the next run."
+  },
+  {
+   "id": "P208",
+   "codon": "G12.77",
+   "issue": 292,
+   "owner": "maintainer",
+   "first_ship_in": "0.6.5",
+   "ship_in": "0.6.5",
+   "seen": "2026-12-11, on a stock Ubuntu 22.04.5 guest (Canonical's cloud image, systemd 249), from a direct ssh login whose user manager answered (`systemctl --user is-system-running`: running), with 0.6.5's rows head d412584: for its timer, which does not exist before a first fleet setup, `systemctl --user is-enabled pit-stop-restart.timer` printed nothing on stdout, \"Failed to get unit file state for pit-stop-restart.timer: No such file or directory\" on stderr, and exit 1. `setup.py --fleet --apply` then said \"the service manager gave no answer\", told the person to run it again from a login where systemctl --user answers (\"a direct login, not su or sudo\"), and made nothing of fleet mode. Both lines are false, and fleet mode could not be set up there. systemd 253 and later answer `not-found` (exit 4), which setup counts as an answer; its tests stood in with that answer only, and the earlier stock-guest proofs ran Ubuntu 24.04 (systemd 255).",
+   "promise": "Before its first fleet write, setup reads the user service manager's answer on every systemd version: \"no such unit\" is an answer, as `not-found` on systemd 253 and later, or as exit 1 with \"No such file or directory\" on systemd 252 and earlier, so a first fleet setup goes on to make its timer. Only a manager that gives no answer stops it, with what was said and the one step. This is the check of row P122 (G12.61), whose code ships in 0.6.5.",
+   "test": "test_G12_77_no_such_unit_is_an_answer_on_every_systemd",
+   "proven": "",
+   "moved_why": "",
+   "moved_by_person": "",
+   "filed": ""
   }
  ],
  "declined": []
