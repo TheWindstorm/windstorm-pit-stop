@@ -165,7 +165,7 @@
    "proven": "2026-11-27, seen once, on a stock Ubuntu 24.04.5 guest, in a home of its own, walked by a script with no model session (sha256 bb97c304895427cf...), with Claude Code 2.1.321 from Anthropic's installer. Steered, each step: the walk added the catalog from GitHub and set its local copy back by hand to the commit that listed Pit Stop as './' with plugin.json 0.6.1 (e695537); 0.6.1 was installed from that entry (registry row 0.6.1 at e695537f; its scripts/setup.py, sha256 e1fe113b9cf7bf47..., the same bytes as tag v0.6.1's); that setup.py was run by hand with --apply --no-tune-now (setup.py's exit 0), not typed in a session, so pit-stop/config.json and the catalog's autoUpdate were in place. Then the README's two update lines, typed by the script as written: the catalog line fetched GitHub's catalog afresh (its head 1ebf1994, Pit Stop pinned to v0.6.2) and the plugin line said \"updated from 0.6.1 to 0.6.2\" (Claude Code's exit 0 for each). After them: one registry row under the same key, version 0.6.2 at 9597d25a, its install time the same as before (no reinstall); settings.json the same bytes and mode 664 as before; pit-stop/config.json the same bytes, mode 600; Claude Code marked the 0.6.1 cache folder as left. An install of 0.1.4, the same day, on the same guest, in a home of its own, walked by a second script with no model session (sha256 9b5e74f365e73b35...), with Claude Code 2.1.321 from Anthropic's installer. Steered, each step: the walk set the catalog's local copy back by hand to the commit that listed Pit Stop as './' at 0.1.4 (85274ea), installed 0.1.4 from that entry (registry row 0.1.4 at 85274eae), wrote a made-up settings.json (5 keys, mode 664), and started one Claude Code process in tmux at its first screen, not signed in, nothing pressed. Then the README's two update lines, typed by the script as written: the catalog line fetched GitHub's catalog afresh (head 1ebf1994) and the plugin line said \"updated from 0.1.4 to 0.6.2\" (Claude Code's exit 0 for each). After them: one registry row under the same key, version 0.6.2 at 9597d25a; settings.json the same bytes and mode 664 as before; no pit-stop/config.json before or after; the running process the same one as before.",
    "moved_why": "The proof is a test that needs the conformance kit's interactive session (G16.1, open), and no honest test of it can be written before the 0.6.2 tag: moved once, on the maintainer's ruling of 2026-11-24. The README's two update lines ship in 0.6.2. Seen by hand, not by a test: on a stock virtual machine on 2026-11-23, against a copy of the catalog, installs of 0.1.4, 0.6.1 at its tag and 0.6.1 at a later commit each reached the candidate of that day with the two update lines and kept their settings; that candidate had no fleet launcher or timer in place, no session was started through it, and no way back was walked. For 0.6.4 the kit's session and the test are built, or the row goes back to the maintainer before 0.6.4's first cut. Renumbered on 2026-11-25: a cure release took the number 0.6.3; the day this row is due did not change.",
    "moved_by_person": "maintainer",
-   "filed": "By the maintainer's word, 2026-12-01: waits for a real report."
+   "filed": "By the maintainer's word, 2026-12-01: waits for a real report. Seen by hand on one virtual machine only, and steered there; no person's own install moving from './' to a pinned source has been reported, and a report of one, working or not, moves it."
   },
   {
    "id": "P12",
@@ -362,7 +362,7 @@
    "proven": "",
    "moved_why": "Renumbered on 2026-11-25: a cure release took the number 0.6.3; the day this row is due did not change.",
    "moved_by_person": "",
-   "filed": "By the maintainer's word, 2026-12-01: waits for a real report."
+   "filed": "By the maintainer's word, 2026-12-01: waits for a real report. Read in the code only: no machine has been seen with an old unit whose limit cut a helper run; a report of one moves it."
   },
   {
    "id": "P35",
@@ -391,7 +391,7 @@
    "proven": "",
    "moved_why": "Renumbered on 2026-11-25: a cure release took the number 0.6.3; the day this row is due did not change.",
    "moved_by_person": "",
-   "filed": "By the maintainer's word, 2026-12-01: waits for a real report."
+   "filed": "By the maintainer's word, 2026-12-01: waits for a real report. Read in the code: no timer run of 0.6.2 or later meets it, since every call carries -u; a report of a run that read no pane and said nothing moves it."
   },
   {
    "id": "P37",
@@ -434,7 +434,7 @@
    "proven": "",
    "moved_why": "Renumbered on 2026-11-25: a cure release took the number 0.6.3; the day this row is due did not change.",
    "moved_by_person": "",
-   "filed": "By the maintainer's word, 2026-12-01: waits for a real report."
+   "filed": "By the maintainer's word, 2026-12-01: waits for a real report. Counted in the source, not seen to do harm: none of the lines is a command that changes something; a report of a copied line that ran as something else moves it."
   },
   {
    "id": "P40",
@@ -463,7 +463,7 @@
    "proven": "",
    "moved_why": "Renumbered on 2026-11-25: a cure release took the number 0.6.3; the day this row is due did not change.",
    "moved_by_person": "",
-   "filed": "By the maintainer's word, 2026-12-01: waits for a real report."
+   "filed": "By the maintainer's word, 2026-12-01: waits for a real report. Read in the gate only: no version of this skill has gone out on a line that owes part; a version that did moves it."
   },
   {
    "id": "P42",
@@ -493,7 +493,7 @@
    "proven": "",
    "moved_why": "Renumbered on 2026-11-25: a cure release took the number 0.6.3; the day this row is due did not change.",
    "moved_by_person": "",
-   "filed": "By the maintainer's word, 2026-12-01: waits for a real report."
+   "filed": "By the maintainer's word, 2026-12-01: waits for a real report. Seen once on a virtual machine where the plugin's folder was taken out by hand; no person's machine has shown an old launcher running on after an uninstall, and a report of one moves it."
   },
   {
    "id": "P44",
@@ -522,7 +522,7 @@
    "proven": "",
    "moved_why": "Renumbered on 2026-11-25: a cure release took the number 0.6.3; the day this row is due did not change.",
    "moved_by_person": "",
-   "filed": "By the maintainer's word, 2026-12-01: waits for a real report."
+   "filed": "By the maintainer's word, 2026-12-01: waits for a real report. Not seen with a real session: no session ran in such a folder; a report of a session in a folder whose name is not UTF-8 moves it."
   },
   {
    "id": "P46",
@@ -565,7 +565,7 @@
    "proven": "",
    "moved_why": "Renumbered on 2026-11-25: a cure release took the number 0.6.3; the day this row is due did not change.",
    "moved_by_person": "",
-   "filed": "By the maintainer's word, 2026-12-01: waits for a real report."
+   "filed": "By the maintainer's word, 2026-12-01: waits for a real report. A question of wording: that Claude Code acts on the key at a session's start rests on its documentation and has not been seen by us; a report that it does not moves it."
   },
   {
    "id": "P49",
@@ -580,7 +580,7 @@
    "proven": "",
    "moved_why": "Renumbered on 2026-11-25: a cure release took the number 0.6.3; the day this row is due did not change.",
    "moved_by_person": "",
-   "filed": "By the maintainer's word, 2026-12-01: waits for a real report."
+   "filed": "By the maintainer's word, 2026-12-01: waits for a real report. Read from the code and made-up screens only: no real status line that starts with the prompt mark has been seen; a report of one moves it."
   },
   {
    "id": "P50",
@@ -609,7 +609,7 @@
    "proven": "",
    "moved_why": "Renumbered on 2026-11-25: a cure release took the number 0.6.3; the day this row is due did not change.",
    "moved_by_person": "",
-   "filed": "By the maintainer's word, 2026-12-01: waits for a real report."
+   "filed": "By the maintainer's word, 2026-12-01: waits for a real report. Read in the code only: no machine where setup wrote another tmux server than the one its sessions use has been seen; a report of one moves it."
   },
   {
    "id": "P52",
@@ -639,7 +639,7 @@
    "proven": "",
    "moved_why": "Renumbered on 2026-11-25: a cure release took the number 0.6.3; the day this row is due did not change.",
    "moved_by_person": "",
-   "filed": "By the maintainer's word, 2026-12-01: waits for a real report."
+   "filed": "By the maintainer's word, 2026-12-01: waits for a real report. Read in the code only: no timer left naming a removed version folder has been seen; a report of one moves it."
   },
   {
    "id": "P54",
@@ -654,7 +654,7 @@
    "proven": "",
    "moved_why": "Renumbered on 2026-11-25: a cure release took the number 0.6.3; the day this row is due did not change.",
    "moved_by_person": "",
-   "filed": "By the maintainer's word, 2026-12-01: waits for a real report."
+   "filed": "By the maintainer's word, 2026-12-01: waits for a real report. Read in the code only: no program the helper starts has been seen to fail for the environment the timer gives it; a report of one moves it."
   },
   {
    "id": "P55",
@@ -669,7 +669,7 @@
    "proven": "",
    "moved_why": "Renumbered on 2026-11-25: a cure release took the number 0.6.3; the day this row is due did not change.",
    "moved_by_person": "",
-   "filed": "By the maintainer's word, 2026-12-01: waits for a real report."
+   "filed": "By the maintainer's word, 2026-12-01: waits for a real report. Read in the code; setup already names such lines: a report of a person's own timer naming a cache folder that the checkup or status missed moves it."
   },
   {
    "id": "P56",
@@ -684,7 +684,7 @@
    "proven": "",
    "moved_why": "Renumbered on 2026-11-25: a cure release took the number 0.6.3; the day this row is due did not change.",
    "moved_by_person": "",
-   "filed": "By the maintainer's word, 2026-12-01: waits for a real report."
+   "filed": "By the maintainer's word, 2026-12-01: waits for a real report. A gap in the tests, not a fault: the README and the code agree; a report of a 200K-context folder with no points starting anywhere else moves it."
   },
   {
    "id": "P57",
@@ -741,7 +741,7 @@
    "proven": "",
    "moved_why": "Renumbered on 2026-11-25: a cure release took the number 0.6.3; the day this row is due did not change.",
    "moved_by_person": "",
-   "filed": "By the maintainer's word, 2026-12-01: waits for a real report."
+   "filed": "By the maintainer's word, 2026-12-01: waits for a real report. Seen once on a virtual machine where the key was taken out by hand; no person's machine has shown setup switching auto-update on unasked, and a report of one moves it."
   },
   {
    "id": "P61",
@@ -756,7 +756,7 @@
    "proven": "",
    "moved_why": "Renumbered on 2026-11-25: a cure release took the number 0.6.3; the day this row is due did not change.",
    "moved_by_person": "",
-   "filed": "By the maintainer's word, 2026-12-01: waits for a real report."
+   "filed": "By the maintainer's word, 2026-12-01: waits for a real report. Seen on a virtual machine and counted on one machine, with no harm reported; a report of a plan that could not be read for its length moves it."
   },
   {
    "id": "P62",
@@ -771,7 +771,7 @@
    "proven": "",
    "moved_why": "Renumbered on 2026-11-25: a cure release took the number 0.6.3; the day this row is due did not change.",
    "moved_by_person": "",
-   "filed": "By the maintainer's word, 2026-12-01: waits for a real report."
+   "filed": "By the maintainer's word, 2026-12-01: waits for a real report. Seen once on a virtual machine with a shallow clone, where the line said truly that the cache was not checked; a report of a cache fault missed that way moves it."
   },
   {
    "id": "P63",
@@ -814,7 +814,7 @@
    "proven": "",
    "moved_why": "Moved on 2026-12-05 by the maintainer's reviewer: the suite's own world on a Mac, not a road a person reaches; first of 0.6.5.",
    "moved_by_person": "",
-   "filed": "By the maintainer's word, 2026-12-01: waits for a real report."
+   "filed": "By the maintainer's word, 2026-12-01: waits for a real report. Most failures were the suite's own setup on a Mac, not seen in Pit Stop's use; a report of a fault on a Mac that a Linux run let through moves it."
   },
   {
    "id": "P66",
@@ -885,7 +885,7 @@
    "proven": "",
    "moved_why": "Renumbered on 2026-11-25: a cure release took the number 0.6.3; the day this row is due did not change.",
    "moved_by_person": "",
-   "filed": "By the maintainer's word, 2026-12-01: waits for a real report."
+   "filed": "By the maintainer's word, 2026-12-01: waits for a real report. Read in the tree and in one launch agent only: no Mac restart has been seen to stop fleet mode; a report from a Mac after a restart moves it."
   },
   {
    "id": "P71",
@@ -900,7 +900,7 @@
    "proven": "",
    "moved_why": "Renumbered on 2026-11-25: a cure release took the number 0.6.3; the day this row is due did not change.",
    "moved_by_person": "",
-   "filed": "By the maintainer's word, 2026-12-01: waits for a real report."
+   "filed": "By the maintainer's word, 2026-12-01: waits for a real report. Planted in a throwaway copy only: no real run has ended early and green; a report of one moves it."
   },
   {
    "id": "P72",
@@ -929,7 +929,7 @@
    "proven": "",
    "moved_why": "Renumbered on 2026-11-25: a cure release took the number 0.6.3; the day this row is due did not change.",
    "moved_by_person": "",
-   "filed": "By the maintainer's word, 2026-12-01: waits for a real report."
+   "filed": "By the maintainer's word, 2026-12-01: waits for a real report. Read and tried in a throwaway tree only: no re-arm list with characters that cannot be seen has been met in use; a report of one moves it."
   },
   {
    "id": "P74",
@@ -986,7 +986,7 @@
    "proven": "",
    "moved_why": "",
    "moved_by_person": "",
-   "filed": "By the maintainer's word, 2026-12-01: waits for a real report."
+   "filed": "By the maintainer's word, 2026-12-01: waits for a real report. Tried in a scratch copy only: no release has used a version that is not three numbers; a report of one moves it."
   },
   {
    "id": "P78",
@@ -1001,7 +1001,7 @@
    "proven": "",
    "moved_why": "",
    "moved_by_person": "",
-   "filed": "By the maintainer's word, 2026-12-01: waits for a real report."
+   "filed": "By the maintainer's word, 2026-12-01: waits for a real report. A guard on a shape that holds today: every hook command keeps its quotes; a report of a hook line that lost them moves it."
   },
   {
    "id": "P79",
@@ -1073,7 +1073,7 @@
    "proven": "",
    "moved_why": "",
    "moved_by_person": "",
-   "filed": "By the maintainer's word, 2026-12-01: waits for a real report."
+   "filed": "By the maintainer's word, 2026-12-01: waits for a real report. Read in the code, not tried: no record of the helper's own has been seen unreadable on a machine; a report of one moves it."
   },
   {
    "id": "P84",
@@ -1103,7 +1103,7 @@
    "proven": "",
    "moved_why": "",
    "moved_by_person": "",
-   "filed": "By the maintainer's word, 2026-12-01: waits for a real report."
+   "filed": "By the maintainer's word, 2026-12-01: waits for a real report. Seen only in a made home: no person's file in such a state has been seen; a report of one moves it."
   },
   {
    "id": "P86",
@@ -1146,7 +1146,7 @@
    "proven": "",
    "moved_why": "",
    "moved_by_person": "",
-   "filed": "By the maintainer's word, 2026-12-01: waits for a real report."
+   "filed": "By the maintainer's word, 2026-12-01: waits for a real report. Read in the code only: no printed command holding a path it should not carry has been seen; a report of one moves it."
   },
   {
    "id": "P89",
@@ -1190,7 +1190,7 @@
    "proven": "",
    "moved_why": "",
    "moved_by_person": "",
-   "filed": "By the maintainer's word, 2026-12-01: waits for a real report."
+   "filed": "By the maintainer's word, 2026-12-01: waits for a real report. A count by hand found every named number present; a report of a release that names a row it does not hold moves it."
   },
   {
    "id": "P92",
@@ -1235,7 +1235,7 @@
    "proven": "",
    "moved_why": "",
    "moved_by_person": "",
-   "filed": "By the maintainer's word, 2026-12-01: waits for a real report."
+   "filed": "By the maintainer's word, 2026-12-01: waits for a real report. Not seen on a Mac: both tunes started there ended at once; a report of a tune from the launch agent cut short, or finished, moves it."
   },
   {
    "id": "P95",
@@ -1350,7 +1350,7 @@
    "proven": "",
    "moved_why": "",
    "moved_by_person": "",
-   "filed": "By the maintainer's word, 2026-12-01: waits for a real report."
+   "filed": "By the maintainer's word, 2026-12-01: waits for a real report. Seen working on one Linux desktop, twice; a report of a scheduled task lost in a helper's restart moves it."
   },
   {
    "id": "P103",
@@ -2043,7 +2043,7 @@
    "proven": "",
    "moved_why": "",
    "moved_by_person": "",
-   "filed": "By the maintainer's word, 2026-12-05: waits for a real report."
+   "filed": "By the maintainer's word, 2026-12-05: waits for a real report. Read in the code, not seen firing: no gateway session has been seen to take the note; a report of one moves it."
   },
   {
    "id": "P152",
@@ -2058,7 +2058,7 @@
    "proven": "",
    "moved_why": "",
    "moved_by_person": "",
-   "filed": "By the maintainer's word, 2026-12-05: waits for a real report."
+   "filed": "By the maintainer's word, 2026-12-05: waits for a real report. Read in a gateway's code only: no process kept by a gateway has been seen behind its install; a report of one moves it."
   },
   {
    "id": "P153",
@@ -2770,7 +2770,7 @@
    "first_ship_in": "0.6.6",
    "ship_in": "0.6.6",
    "seen": "2026-12-11, read in the rows at fe8960d: five filed rows (P92, P167, P191, P192, P199) began with the opening and a date but not with \"waits for a real report.\", and `tests/test_promises.py` passed them, because `FILED_HEAD` checks only the opening and the date. Their texts were fixed by hand the same day; nothing stops the next one.",
-   "promise": "`tests/test_promises.py` refuses a filed row whose text, after the opening and the date, does not begin \"waits for a real report.\"; a planted row like that turns the test red, and the same row with the phrase passes.",
+   "promise": "`tests/test_promises.py` refuses a filed row whose text, after the opening and the date, does not begin \"waits for a real report.\" with a clause after it (why it waits, what report moves it); a planted row like that, or one with the bare phrase, turns the test red, and the same row with phrase and clause passes.",
    "test": "",
    "proven": "",
    "moved_why": "",
