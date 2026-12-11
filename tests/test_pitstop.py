@@ -11525,6 +11525,70 @@ def test_G12_61_fleet_setup_asks_before_its_first_write(tmp_path, monkeypatch, c
     assert tb == "" and "4. launcher" in out and os.path.exists(str(h["bin_"])), out
 
 
+def _timer_world_252(on=True):
+    """systemd 252 and earlier, as systemd 249 answered on a stock Ubuntu 22.04 guest (seen 2026-12-11): for a unit
+    it does not know, is-enabled prints nothing on stdout, "Failed to get unit file state for UNIT: No such file or
+    directory" on stderr, exit 1, and is-active "inactive" exit 3. Otherwise _timer_world's answers."""
+    world = _timer_world(on)
+
+    def answer(cmd):
+        r = world(cmd)
+        if r is not None and cmd[2:3] == ["is-enabled"] and r.stdout.strip() == "not-found":
+            return subprocess.CompletedProcess(cmd, 1, "", f"Failed to get unit file state for {cmd[-1]}: No such file "
+                                                           f"or directory\n")
+        if r is not None and cmd[2:3] == ["is-active"] and (r.stdout.strip(), r.returncode) == ("inactive", 4):
+            return subprocess.CompletedProcess(cmd, 3, "inactive\n", "")
+        return r
+    return answer
+
+
+def test_G12_77_no_such_unit_is_an_answer_on_every_systemd(tmp_path, monkeypatch, capsys):
+    """Seen 2026-12-11 on a stock Ubuntu 22.04 guest (systemd 249), a direct login whose user manager answered: for
+    its timer, which a first fleet setup has not made yet, is-enabled printed nothing on stdout and "Failed to get
+    unit file state for pit-stop-restart.timer: No such file or directory" on stderr, exit 1; fleet setup said "the
+    service manager gave no answer" and "a direct login, not su or sudo", both false, and could never be set up.
+    systemd 253 and later say the same as "not-found" exit 4. Now both are an answer wherever setup reads is-enabled
+    (G12.61's check, timer_state, the read-back after a start, undo's off read); a bus that cannot be reached, whatever
+    its errno, is still no answer and still stops it."""
+    if sys.platform == "win32":
+        return
+    R = subprocess.CompletedProcess
+    # a first fleet setup on systemd 252 and earlier: an answer, so fleet mode is made, the timer read back enabled
+    h, go = _fleet_home(tmp_path / "s249", monkeypatch, capsys, systemctl=_timer_world_252(on=False))
+    rc, out, tb = go("--fleet", "--apply")
+    assert tb == "" and "gave no answer" not in out and "a direct login" not in out, (rc, out, tb)
+    assert "4. launcher" in out and os.path.exists(os.path.join(h["su"].UNIT_DIR, "pit-stop-restart.timer")), out
+    assert any(c[2:4] == ["enable", "--now"] for c in h["ran"] if c[:1] == ["systemctl"]), h["ran"]
+    # systemd 253 and later (not-found, exit 4): still an answer
+    h, go = _fleet_home(tmp_path / "s255", monkeypatch, capsys, systemctl=_timer_world(on=False))
+    rc, out, tb = go("--fleet", "--apply")
+    assert tb == "" and "gave no answer" not in out and "4. launcher" in out, (rc, out, tb)
+    # a user bus that cannot be reached says "No such file or directory" too: that is no answer, and it stops
+    for err in ("Failed to connect to bus: No such file or directory", "Failed to connect to bus: No medium found"):
+        h, go = _fleet_home(tmp_path / f"nobus{len(err)}", monkeypatch, capsys,
+                            systemctl=lambda cmd, e=err: R(cmd, 1, "", e + "\n"))
+        rc, out, tb = go("--fleet", "--apply")
+        assert tb == "" and rc == 1 and _fleet_made(h) == [], (rc, out, tb)
+        assert err in out and "the service manager gave no answer" in out, out
+    # the same unit's line for ANOTHER unit is not this unit's answer
+    su = h["su"]
+    other = lambda c: R(c, 1, "", "Failed to get unit file state for other.timer: No such file or directory\n")
+    assert su.enabled_word(other(["systemctl", "--user", "is-enabled", "pit-stop-restart.timer"]),
+                           "pit-stop-restart.timer") is None
+    # every other is-enabled read keeps its three answers on systemd 252: not known (not "unread"), off, no answer
+    w = _timer_world_252(on=False)
+    st, said = su.timer_state("pit-stop-restart.timer", run_cmd=lambda c, t: w(c))
+    assert st == "unknown", (st, said)
+    assert "No such file or directory" in said, said
+    assert su.unit_off("pit-stop-restart.timer", lambda c: w(c))[0] == "off"
+    nobus = lambda c: R(c, 1, "", "Failed to connect to bus: No such file or directory\n")
+    assert su.timer_state("pit-stop-restart.timer", run_cmd=lambda c, t: nobus(c))[0] == "unread"
+    st, why = su.unit_off("pit-stop-restart.timer", nobus)
+    assert st == "unread" and isinstance(why, su.NoAnswer), (st, why)       # could not read: never removed on it
+    on = _timer_world_252(on=True)
+    assert su.timer_state("pit-stop-restart.timer", run_cmd=lambda c, t: on(c))[0] == "running"
+
+
 def test_G12_62_after_a_refused_start_setup_names_what_it_left(tmp_path, monkeypatch, capsys):
     """Seen 2026-12-01 in made-up homes: after a refused start setup printed the same command again (refused too) and
     said of fleet mode only that it was asked for and not checked. Now it names what it left, says setup --undo

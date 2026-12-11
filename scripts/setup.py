@@ -323,6 +323,25 @@ def session_tty(pid):
 LAUNCHD_LABEL = "ai.thewindstorm.pit-stop-restart"
 
 
+def enabled_word(r, unit):
+    """G12.77 (row P208): what `systemctl --user is-enabled UNIT` answered, as (word, exit code, its words to say),
+    or None where it gave no answer. systemd 253 and later say a unit they do not know as "not-found" exit 4. systemd
+    252 and earlier print nothing on stdout, "Failed to get unit file state for UNIT: No such file or directory" on
+    stderr, exit 1 (systemd 249, seen 2026-12-11 on a stock Ubuntu 22.04 guest, C locale): the same answer, read as
+    "not-found" with its own exit and words. Only that whole line, for this unit, counts: a user bus that cannot be
+    reached prints nothing on stdout too ("Failed to connect to bus: ..." with any errno, "No such file or directory"
+    among them), and that is no answer."""
+    if not r:
+        return None
+    word = (r.stdout or "").strip()
+    if word:
+        return word, r.returncode, word
+    err = (r.stderr or "").strip()
+    if r.returncode == 1 and err == f"Failed to get unit file state for {unit}: No such file or directory":
+        return "not-found", 1, 'not found ("No such file or directory")'
+    return None
+
+
 def timer_state(unit="pit-stop-restart.timer", run_cmd=None):
     """Rule 24, A SETTING SAYS WHAT WAS ASKED FOR, NOT WHAT IS THERE: whether the timer runs and comes back, read now
     from the thing itself, rule 6's answers: ("running" | "not-enabled" | "stopped" | "unknown" | "unread", what was read).
@@ -359,9 +378,11 @@ def timer_state(unit="pit-stop-restart.timer", run_cmd=None):
     if act not in ("active", "inactive", "failed"):
         return "unread", answer(r1, "systemctl --user is-active")
     r2 = run_cmd(["systemctl", "--user", "is-enabled", unit], 15)
-    en = (r2.stdout or "").strip() if r2 else ""
+    got = enabled_word(r2, unit)                     # G12.77: systemd 252's "no such unit" is "not-found" too
+    en = got[0] if got else ""
     if en == "not-found" or (act == "inactive" and r1.returncode == 4):
-        return "unknown", f"systemd does not know {unit} (is-active: {act}, exit {r1.returncode}; is-enabled: {en or 'not read'})"
+        return "unknown", (f"systemd does not know {unit} (is-active: {act}, exit {r1.returncode}; is-enabled: "
+                           f"{(got[2] + ('' if got[2] == got[0] else f', exit {got[1]}')) if got else 'not read'})")
     if en not in ("enabled", "disabled"):
         return "unread", answer(r2, "systemctl --user is-enabled")
     if act == "active" and en == "enabled":
@@ -910,7 +931,8 @@ def manager_silent(darwin, interval):
         return (said_answer(r, "launchctl print"),
                 f"Run this setup again from a login of {me} where launchctl print gui/{os.getuid()} answers.")
     r = run(["systemctl", "--user", "is-enabled", "pit-stop-restart.timer"], 15, env=c_locale())
-    if r and (r.stdout or "").strip() in IS_ENABLED_WORDS:
+    got = enabled_word(r, "pit-stop-restart.timer")   # G12.77: "no such unit" is an answer on every systemd
+    if got and got[0] in IS_ENABLED_WORDS:
         return None
     if r is None and not shutil.which("systemctl"):
         return ("systemctl gave no answer (it is not on this system)",
@@ -1029,7 +1051,8 @@ def install_timer(interval, apply):
         r = r1 if r1.returncode != 0 else r2                              # timer is read back before "refused"
         what = said_answer(r, "reloading its units" if r is r1 else "enabling and starting the timer")
         back = run(["systemctl", "--user", "is-enabled", "pit-stop-restart.timer"], 15, env=c_locale())
-        word = (back.stdout or "").strip() if back else ""
+        got = enabled_word(back, "pit-stop-restart.timer")      # G12.77
+        word = got[0] if got else ""
         on = run(["systemctl", "--user", "is-active", "pit-stop-restart.timer"], 15, env=c_locale())
         act = (on.stdout or "").strip() if on else ""
         if word == "enabled" or act == "active":
@@ -1605,22 +1628,25 @@ def unit_off(unit, run_cmd):
     """G12.27: ("off" | "run" | "not-off" | "unread", what was read) for UNIT, from is-active and is-enabled, each word
     with its exit code (systemd 255, seen). "run": active, or on its way. Off is both: inactive or failed (exit 3; 4
     where systemd does not know it) and not one to start again: disabled (1), not-found (4), a service's static (0)."""
-    said = []
+    said, shown = [], []
     for verb in ("is-active", "is-enabled"):
         r = run_cmd(["systemctl", "--user", verb, unit])
-        word = (r.stdout or "").strip() if r else ""
+        got = enabled_word(r, unit) if verb == "is-enabled" else None   # G12.77: systemd 252's "no such unit"
+        word = got[0] if got else (r.stdout or "").strip() if r else ""
         if not word or len(word.split()) != 1:
             why = f"{unit} could not be read (systemctl --user {verb} " + (
                 f"answered exit {r.returncode})" if r else "gave no answer)")
             return "unread", why if word or said else NoAnswer(why)
         said.append((word, r.returncode))
+        shown.append(got[2] if got else word)
     act, en = said
-    words = f"{unit} is {act[0]} (exit {act[1]}) and {en[0]} (exit {en[1]})"
+    words = f"{unit} is {shown[0]} (exit {act[1]}) and {shown[1]} (exit {en[1]})"
     if act[0] in ("active", "activating", "deactivating", "reloading"):
         return "run", words
     if act not in (("inactive", 3), ("inactive", 4), ("failed", 3)):
         return "unread", words + ", an answer not known here"
-    return "off" if en in (("disabled", 1), ("not-found", 4)) or (en == ("static", 0) and unit == SERVICE) else "not-off", words
+    return "off" if en in (("disabled", 1), ("not-found", 4), ("not-found", 1)) or (
+        en == ("static", 0) and unit == SERVICE) else "not-off", words
 
 
 def undo_again():
