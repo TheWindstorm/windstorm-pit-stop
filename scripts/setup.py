@@ -296,9 +296,27 @@ def is_wsl():
         return False
 
 
+TMUX_UNASKED = []   # G12.37 (row P51): [(server name, its answer)] for each server tmux_servers() could not ask
+
+
+def tmux_unasked_said(r):
+    """G12.37: None when a tmux server is simply not running (tmux's own words: "no server running on", or a socket
+    left behind by a server that ended: "Connection refused" / "No such file or directory"); otherwise what it
+    answered, for a server that is there but could not be asked."""
+    if r is None:
+        return "gave no answer"
+    err = (r.stderr or "").strip()
+    if "no server running on" in err or "Connection refused" in err or "No such file or directory" in err:
+        return None
+    first = (err.splitlines() or [""])[0][:160]
+    return f"answered exit {r.returncode}" + (f": \"{first}\"" if first else "")
+
+
 def tmux_servers():
-    """{socket name or None: set of pane ttys} for every tmux server of this user."""
+    """{socket name or None: set of pane ttys} for every tmux server of this user that answered; each server that
+    is there but did not answer goes into TMUX_UNASKED (G12.37)."""
     out = {}
+    del TMUX_UNASKED[:]
     names = [None]
     for d in glob.glob(os.path.join(os.environ.get("TMUX_TMPDIR") or "/tmp", f"tmux-{os.getuid()}", "*")):   # where tmux looks
         n = os.path.basename(d)
@@ -312,6 +330,8 @@ def tmux_servers():
                 env=None if n else outside)
         if r and r.returncode == 0:
             out[n] = set(r.stdout.split())
+        elif tmux_unasked_said(r):
+            TMUX_UNASKED.append((n, tmux_unasked_said(r)))
     return out
 
 
@@ -1637,6 +1657,12 @@ class NoAnswer(str):
     (OFF_WORD) count, and only for the timer (added to any other words, it is a plain str)."""
 
 
+class NoScreen(str):
+    """G12.36 (row P50): launchd's answer on a Mac account not logged in at the screen (exit 125, "Domain does not
+    support specified action"): there is no gui domain, so no job of this file is loaded there, and once the file is
+    gone it does not load at the next login either."""
+
+
 def unit_off(unit, run_cmd):
     """G12.27: ("off" | "run" | "not-off" | "unread", what was read) for UNIT, from is-active and is-enabled, each word
     with its exit code (systemd 255, seen). "run": active, or on its way. Off is both: inactive or failed (exit 3; 4
@@ -1743,6 +1769,8 @@ def agent_off(run_cmd):
         answer[:] = [f"answered exit {r.returncode}" if r else "gave no answer"]
         if r and r.returncode == 113:
             return "off"
+        if r and r.returncode == 125 and "Domain does not support specified action" in (r.stderr or "") + (r.stdout or ""):
+            return "noscreen"
         words = [x.split("=", 1)[1].strip() for x in (r.stdout or "").splitlines() if x.startswith("\tstate = ")] if (
             r and r.returncode == 0) else []
         return "unread" if len(words) != 1 else "idle" if words[0] == "not running" else "run"
@@ -1754,6 +1782,9 @@ def agent_off(run_cmd):
     end = wait_out_run(in_run, RUN_BOUND)
     if end != "ended":
         return end
+    if last[0] == "noscreen":   # G12.36 (row P50): nothing to boot out; removing the file is the whole step
+        return NoScreen(f"this account is not logged in at this Mac's screen, so launchd has no job of it loaded "
+                        f"(launchctl print {answer[0]})")
     if last[0] == "idle":
         run_cmd(["launchctl", "bootout", f"gui/{os.getuid()}", PLIST])
         for _ in range(10):                # bootout is not done when it returns (seen at install)
@@ -1796,10 +1827,11 @@ def undo(ledger=None, run_cmd=None, word=False):
                    f"To switch it off: systemctl --user disable --now pit-stop-restart.timer")
     elif os.path.exists(PLIST) and ours(PLIST, ledger):
         why = agent_off(run_cmd)
-        if why and not (word and isinstance(why, NoAnswer)):
+        if why and not isinstance(why, NoScreen) and not (word and isinstance(why, NoAnswer)):
             return out + not_off(why)
         os.remove(PLIST)
-        out.append(f"1. timer: {on_word(why)}removed {home(PLIST)}")
+        out.append(f"1. timer: {why}; removed {home(PLIST)}, so it does not load at the next login either"
+                   if isinstance(why, NoScreen) else f"1. timer: {on_word(why)}removed {home(PLIST)}")
     elif os.path.exists(PLIST):
         out.append(f"1. timer: {home(PLIST)} not written by Pit Stop's setup: left as it is. "
                    f"To switch it off: launchctl bootout gui/{os.getuid()} {shlex.quote(PLIST)}")
@@ -2213,7 +2245,7 @@ def say_fleet_states(states, notes, steps, darwin):
     return False
 
 
-def fleet_writes(a, sessions, servers, best, closed):
+def fleet_writes(a, sessions, servers, best, closed, read=True):
     """Fleet mode's steps 4 to 6 (the launcher, restart.json, the timer): (placed, hits). placed: True, False (no
     timer made; step 6 says why) or "refused" (G12.62). An OSError of a write is left to the caller (G12.63)."""
     print(f"4. launcher: {BIN}")
@@ -2249,12 +2281,18 @@ def fleet_writes(a, sessions, servers, best, closed):
         # schedules the helper and that could be read): another tool's interval is not known here
         h0, u0, _ = schedule_read(cron_none_said=a.crontab_has_no_pit_stop_line)
         every = max(2, min(a.interval, 30)) if not h0 and not u0 else None
-        print(f"5. {rj}: new, with tmux_socket = {best!r} and plugin_updates = {a.plugin_updates!r}"
+        print(f"5. {rj}: new, with " + (f"tmux_socket = {best!r} and " if read else "")
+              + f"plugin_updates = {a.plugin_updates!r}"
               + (" and claude_updates = 'auto'" if a.claude_updates else "")
               + (f" and run_every_min = {every}" if every else "") + " (add allow_names, "
               f"deny_names, deny_name_globs or deny_paths there to keep sessions out)")
+        if not read:   # G12.37 (row P51): no server was read holding a running session, so none is written
+            print("   tmux_socket is not set: no tmux server setup read holds a running session"
+                  + (" (and it could not ask every server, above)" if TMUX_UNASKED else "")
+                  + ", so the helper asks the default server. If your sessions run in another server, put its name "
+                  f'(the NAME of tmux -L NAME) in that file by hand, as {{"tmux_socket": "NAME"}}, then run this setup again.')
         if a.apply:
-            pc.write_json_atomic(rj, {"tmux_socket": best, "allow_names": [], "deny_names": [],
+            pc.write_json_atomic(rj, {**({"tmux_socket": best} if read else {}), "allow_names": [], "deny_names": [],
                                       "deny_name_globs": [], "deny_paths": [], "plugin_updates": a.plugin_updates,
                                       **({"claude_updates": "auto"} if a.claude_updates else {}),
                                       **({"run_every_min": every} if every else {})})
@@ -2484,9 +2522,7 @@ def main():
         return 1 if a.apply else 0
     servers = tmux_servers()
     ttys = {session_tty(s.get("pid")) for s in sessions} - {None}
-    best, holding = server_of(servers, ttys)
-    if not holding:   # no running session in tmux (or none running): as before, the server with the most panes
-        best = max(servers, key=lambda n: len(servers[n] & ttys)) if servers else None
+    best, holding = server_of(servers, ttys)   # G12.37 (row P51): no server read holding them, no server written
     in_tmux = len(ttys & set().union(*servers.values())) if servers else 0
     rj_there = os.path.exists(os.path.join(pc.STATE_DIR, "restart.json"))
     if len(holding) > 1:
@@ -2499,7 +2535,10 @@ def main():
                   '{"tmux_socket": "NAME"} (null for the default server), then run this setup again.')
             return 1 if a.apply else 0
     else:
-        print(f"  {in_tmux} of {len(sessions)} session(s) run in tmux" + (f" (server: {best or 'default'})" if servers else ""))
+        print(f"  {in_tmux} of {len(sessions)} session(s) run in tmux" + (f" (server: {best or 'default'})" if holding else ""))
+    if TMUX_UNASKED:   # G12.37: a server that is there but did not answer is named, never left out without a word
+        print("  setup could not ask " + ", ".join(f"the tmux server {n or 'default'} ({said})" for n, said in TMUX_UNASKED)
+              + "; the sessions in it, if any, are not counted above")
     mine = restart_settings()[0] if rj_there and holding else None
     if mine is not None and not servers.get(mine.get("tmux_socket"), set()) & ttys:
         # G12.78 (row P210): fleet setup never ends with a timer that sees no session; the person's file is never rewritten
@@ -2520,7 +2559,7 @@ def main():
             return 1 if a.apply else 0
     FLEET_MADE.clear()
     try:
-        placed, hits = fleet_writes(a, sessions, servers, best, closed)
+        placed, hits = fleet_writes(a, sessions, servers, best, closed, read=bool(holding))
     except OSError as e:   # G12.63 (row P124): a failed write is a named stop, never a traceback
         f = e.filename if isinstance(e.filename, str) else "a file"
         print(f"   {f.replace(pc.HOME, '~', 1)} could not be written ({e.strerror or type(e).__name__}).")

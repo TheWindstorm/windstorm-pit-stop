@@ -6258,6 +6258,18 @@ def test_G12_36_setup_prints_no_command_the_same_refusal_refuses(tmp_path, monke
     assert "launchctl bootstrap" not in out and "load it with" not in out and su.PLIST in out
     assert "Log in there, then run this setup again" in out and su.own_command("--undo") in out
     assert os.path.exists(su.PLIST)
+    # the --undo that line names does take it off there (seen 2026-12-11 on a macOS 13.7.8 test account with no
+    # screen login: launchctl print answered exit 125, and --undo removed nothing, asking for the person's own word)
+    asked = []
+    no_screen = lambda cmd: asked.append(cmd) or R(cmd, 125, "", "Could not print domain: 125: Domain does not "
+                                                                 "support specified action\n")
+    lines = su.undo(run_cmd=no_screen)
+    said = "\n".join(lines)
+    assert not os.path.exists(su.PLIST), said
+    assert "not logged in at this Mac's screen" in said and f"removed {os.path.basename(su.PLIST)}" not in said, said
+    assert "removed " in said and "does not load at the next login" in said, said
+    assert "Nothing was removed" not in said and su.OFF_WORD not in said, said
+    assert not any(c[:2] == ["launchctl", "bootout"] for c in asked), asked
     out = launchd(5, after=0)              # 5, then the read-back says loaded (G12.62): already loaded, not refused
     assert "was already loaded" in out and "refused" not in out and "launchctl bootstrap" not in out, out
     out = launchd(5)                       # 5, then not loaded: refused, never the refused command again
@@ -6670,7 +6682,7 @@ def test_G12_27_undo_stops_only_the_timer_and_says_off_only_when_it_read_both_of
     w = world(busy=600, leave_at=65)                                                     # the person leaves
     refused(w, "the restart helper was still in a run when you left")
     if mac:
-        for a, said in (((125, "", "Domain does not support specified action"), "exit 125"), ((5, "", ""), "exit 5"),
+        for a, said in (((5, "", ""), "exit 5"),
                         (None, "gave no answer"), ((0, "no state line\n", ""), "could not be read"),
                         ((0, "\tstate = not running\n\tstate = running\n", ""), "could not be read"),
                         ((0, "", ""), "could not be read")):
@@ -6678,6 +6690,14 @@ def test_G12_27_undo_stops_only_the_timer_and_says_off_only_when_it_read_both_of
             w["answer"][("print", f"gui/{os.getuid()}/{w['su'].LAUNCHD_LABEL}")] = a
             refused(w, said)
             assert not any(c[1] == "bootout" for c in w["ran"]), w["ran"]
+        # exit 125, no screen login (row P50, seen 2026-12-11): the plist loads only into the screen login's gui domain,
+        # which is not there, so no job of it is loaded: the file is removed, without a bootout, and that is said
+        w = world()
+        w["answer"][("print", f"gui/{os.getuid()}/{w['su'].LAUNCHD_LABEL}")] = (
+            125, "", "Could not print domain: 125: Domain does not support specified action")
+        rc, out = _off_undo(w, monkeypatch, capsys)
+        assert rc == 0 and not w["files"][0].exists() and "not logged in at this Mac's screen" in out, out
+        assert not any(c[1] == "bootout" for c in w["ran"]) and "Nothing was removed" not in out, (out, w["ran"])
         refused(world(stuck=("bootout",)), "is not read as off after launchctl bootout (launchctl print answered exit 0)")
         w = world(on=False)                                                              # not loaded: nothing to take off
         rc, out = _off_undo(w, monkeypatch, capsys)
@@ -12699,6 +12719,84 @@ def test_G12_78_setup_run_inside_a_named_tmux_server_names_that_server(tmp_path,
         f.write(old.replace("null", '"lanes"'))
     rc, out, tb = go("--fleet", "--apply")
     assert tb == "" and "4. launcher" in out and "left exactly as it is" in out and "holds none" not in out, out
+
+
+def test_G12_37_a_new_restart_json_names_a_tmux_server_only_when_read(tmp_path, monkeypatch, capsys):
+    """Row P51 (read in 0.6.2's code 2026-11-25; its report came 2026-12-11 as row P210): setup left out a tmux server
+    whose list-panes did not answer, and when no server it read held a running session (none running yet, none in
+    tmux, or they run in the server that did not answer) it wrote a server into a new restart.json anyway: the one
+    with the most panes, often the default. Now it writes a server only when it read that server holding the running
+    sessions; otherwise tmux_socket is not set, said with the one line to set it, and every server it could not ask is
+    named. A server that is not running (no socket answering) is not one it could not ask."""
+    if sys.platform == "win32":   # fleet mode is not offered on Windows (G6.29)
+        return
+    sys.path.insert(0, os.path.join(ROOT, "scripts"))
+    import setup as su
+    real_servers = su.tmux_servers
+    timeout = object()
+
+    def world(name, held, ttys, silent=()):
+        """HELD: {server: [pane tty, ...]} that answer; SILENT: {server: answer} that do not (timeout: no answer at
+        all); TTYS: the running sessions' terminals. setup runs outside tmux."""
+        silent = dict(silent)
+        h, go = _fleet_home(tmp_path / name, monkeypatch, capsys)
+        su_, pc = h["su"], sys.modules["pitstop_common"]
+        tdir = tmp_path / name / "tmuxdir" / f"tmux-{os.getuid()}"
+        tdir.mkdir(parents=True)
+        for n in list(held) + list(silent):
+            (tdir / n).write_text("")
+        monkeypatch.setenv("TMUX_TMPDIR", str(tdir.parent))
+        monkeypatch.delenv("TMUX", raising=False)
+        monkeypatch.setattr(pc, "live_sessions", lambda *a, **k: (
+            [{"name": f"S{i}", "pid": 100 + i, "sessionId": f"s{i}", "version": "2.1.345", "cwd": "/w"}
+             for i in range(len(ttys))], "registry"))
+        monkeypatch.setattr(su_, "session_tty", lambda pid: ttys[int(pid) - 100] if pid else None)
+        before = su_.run
+
+        def run(cmd, timeout_=30, env=None):
+            if cmd[:1] != ["tmux"]:
+                return before(cmd, timeout_, env)
+            srv = cmd[cmd.index("-L") + 1] if "-L" in cmd else "default"
+            if srv in silent:
+                a = silent[srv]
+                return None if a is timeout else subprocess.CompletedProcess(cmd, 1, "", a)
+            if srv not in held:
+                return subprocess.CompletedProcess(cmd, 1, "", f"no server running on {tdir / srv}\n")
+            return subprocess.CompletedProcess(cmd, 0, "".join(t + "\n" for t in held[srv]), "")
+        monkeypatch.setattr(su_, "run", run)
+        monkeypatch.setattr(su_, "tmux_servers", real_servers)
+        return h, go, os.path.join(str(h["st"]), "restart.json")
+
+    one_line = '"tmux_socket": "NAME"'
+    # no session running yet, the default server up with panes: no server is written, and that is said
+    for name, held, ttys in (("none", {"default": ["/dev/pts/7"]}, []),
+                             ("outside", {"default": ["/dev/pts/7"], "lanes": ["/dev/pts/8"]}, ["/dev/pts/1"]),
+                             ("noserver", {}, ["/dev/pts/1"])):
+        h, go, rj = world(name, held, ttys)
+        rc, out, tb = go("--fleet")
+        assert tb == "" and "tmux_socket is not set" in out and one_line in out, (name, out)
+        assert "(server: default)" not in out and "tmux_socket = None" not in out, (name, out)
+        rc, out, tb = go("--fleet", "--apply")
+        assert tb == "" and "tmux_socket" not in json.load(open(rj)), (name, out, tb)
+        assert "tmux_socket is not set" in out and one_line in out and "could not ask" not in out, (name, out)
+    # the sessions run in a server that gives no answer: it is named, and no other server is written
+    h, go, rj = world("silent", {"default": ["/dev/pts/7", "/dev/pts/9"]}, ["/dev/pts/1", "/dev/pts/2"],
+                      silent={"lanes": timeout})
+    rc, out, tb = go("--fleet", "--apply")
+    assert tb == "" and "tmux_socket" not in json.load(open(rj)), (out, tb)
+    assert "could not ask" in out and "lanes" in out and "tmux_socket is not set" in out and one_line in out, out
+    # one server answers holding them, another answers with an error: the one read is written, the other named
+    h, go, rj = world("mixed", {"other": ["/dev/pts/1"]}, ["/dev/pts/1"],
+                      silent={"stuck": "server exited unexpectedly\n"})
+    rc, out, tb = go("--fleet", "--apply")
+    assert tb == "" and json.load(open(rj))["tmux_socket"] == "other", (out, tb)
+    assert "could not ask" in out and "stuck" in out and "server exited unexpectedly" in out, out
+    assert "tmux_socket is not set" not in out, out
+    # a socket left by a server that has ended (connection refused) is not running, not a server it could not ask
+    h, go, rj = world("dead", {"other": ["/dev/pts/1"]}, ["/dev/pts/1"],
+                      silent={"gone": "error connecting to /tmp/tmux-1/gone (Connection refused)\n"})
+    rc, out, tb = go("--fleet", "--apply")
+    assert tb == "" and json.load(open(rj))["tmux_socket"] == "other" and "could not ask" not in out, (out, tb)
 
 
 def test_G4_85_a_helper_whose_tmux_server_holds_no_session_says_so(tmp_path, monkeypatch):

@@ -589,7 +589,7 @@
    "owner": "maintainer",
    "first_ship_in": "0.6.3",
    "ship_in": "0.6.4",
-   "seen": "2026-11-25, read from the code of the 0.6.2 release; the refusal itself seen 2026-11-24 on a clean Mac test account: on a Mac account not logged in at the screen, launchctl bootstrap answers exit 125 'Domain does not support specified action'; setup then prints 'written; load it with: launchctl bootstrap ...', a line launchd refuses there, before its last line says to log in at the Mac's screen and run setup again.",
+   "seen": "2026-11-25, read from the code of the 0.6.2 release; the refusal itself seen 2026-11-24 on a clean Mac test account: on a Mac account not logged in at the screen, launchctl bootstrap answers exit 125 'Domain does not support specified action'; setup then prints 'written; load it with: launchctl bootstrap ...', a line launchd refuses there, before its last line says to log in at the Mac's screen and run setup again. 2026-12-11, on a macOS 13.7.8 test account (Intel) over ssh with no screen login, Pit Stop at rows e4e0fe6: setup --fleet --apply printed no launchctl line, named the launch agent's file it left, said to log in at the Mac's screen and run setup again, and named setup --undo to take it off; that --undo then exited 1: it read launchctl print's exit 125 as \"could not be read\", removed nothing, and asked for the person's own word. The file stayed (the lane removed it by hand after).",
    "promise": "Where launchd refuses a launch agent because the account is not logged in at the screen, setup prints only the step that works (log in at the Mac's screen as that account, then run setup again), names what it left on disk, and says that setup --undo removes it. A test holds it with launchctl answering exit 125.",
    "test": "test_G12_36_setup_prints_no_command_the_same_refusal_refuses",
    "proven": "",
@@ -602,14 +602,14 @@
    "issue": 109,
    "owner": "maintainer",
    "first_ship_in": "0.6.3",
-   "ship_in": "0.6.4",
+   "ship_in": "0.6.5",
    "seen": "2026-11-25, read from the code of the 0.6.2 release: setup leaves out a tmux server whose list-panes does not answer, and when it could not ask a server, or no session runs yet, it writes the default server into a new restart.json, which may not be the one the person's sessions use. 2026-12-11, on a Linux machine of ours with 0.6.4 (row P210, the report this row waited for): fleet setup run from a session inside a server started with `tmux -L NAME`, every session in that server, printed \"(server: default)\" and would have written `\"tmux_socket\": null` into a new restart.json. Its read of the default server went through the caller's `$TMUX` to the named server, so the server it would have written was one it had not read holding the sessions, and it did not say tmux_socket is not set. The person wrote restart.json by hand first.",
    "promise": "Setup writes a tmux server into a new restart.json only when it read that server holding the running sessions; otherwise it says which servers it could not ask and that tmux_socket is not set, with the one line to set it. A test holds it with one server that does not answer.",
-   "test": "",
+   "test": "test_G12_37_a_new_restart_json_names_a_tmux_server_only_when_read",
    "proven": "",
-   "moved_why": "Renumbered on 2026-11-25: a cure release took the number 0.6.3; the day this row is due did not change.",
+   "moved_why": "Renumbered on 2026-11-25: a cure release took the number 0.6.3; the day this row is due did not change. Moved to 0.6.5 on 2026-12-11 by the maintainer's ruling of 2026-12-11: unfiled. It was filed 2026-12-01 by the maintainer's word to wait for a real report; row P210's sighting of 2026-12-11 (its seen line) is that report. Its promise is unchanged; its remaining worlds each have a test: no session running yet, sessions not in tmux, no server running, the sessions in a server that gives no answer, and a server that answers with an error.",
    "moved_by_person": "",
-   "filed": "By the maintainer's word, 2026-12-01: waits for a real report. Read in the code only: no machine where setup wrote another tmux server than the one its sessions use has been seen; a report of one moves it."
+   "filed": ""
   },
   {
    "id": "P52",

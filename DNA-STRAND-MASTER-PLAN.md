@@ -761,9 +761,9 @@ The `/pit-stop` skill's frontmatter avoids what strict YAML parsers reject (G12.
 
 **G12.35 Setup's step 3 says where its update claim comes from (open).** Where setup switches a catalog's auto-update on, its line names the key it wrote and says that Claude Code's documentation says it checks for an update at each start; it says seen only after such an update was seen. Proof: `test_G12_35_setup_says_where_its_update_claim_comes_from`.
 
-**G12.36 Setup prints no command the same refusal refuses.** On a Mac account not logged in at the screen, setup names only the step that works and what it left. Proof: `test_G12_36_setup_prints_no_command_the_same_refusal_refuses`.
+**G12.36 Setup prints no command the same refusal refuses.** On a Mac account not logged in at the screen, setup names only the step that works and what it left, and the --undo it names removes that file there. Proof: `test_G12_36_setup_prints_no_command_the_same_refusal_refuses`.
 
-**G12.37 A new restart.json names a tmux server only when it was read (open).** Proof: `test_G12_37_a_new_restart_json_names_a_tmux_server_only_when_read`.
+**G12.37 A new restart.json names a tmux server only when it was read.** Setup writes tmux_socket into a new restart.json only when it read that server holding the running sessions; otherwise it leaves the key out, says so with the one line to set it, and names every server it could not ask. Proof: `test_G12_37_a_new_restart_json_names_a_tmux_server_only_when_read`.
 
 **G12.38 The timer names no version folder of Python or Node (open).** Proof: `test_G12_38_the_timer_names_no_version_folder`.
 
