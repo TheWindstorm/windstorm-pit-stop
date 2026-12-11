@@ -957,6 +957,8 @@ A codon or a PROMISES row counts as proven only by a test the runner collected a
 
 **G19.20 Python 3.14 (open).** Pit Stop runs on Python 3.14 as on the versions CI runs: the hooks, setup, the checkup and the tune. Row P191, filed: waits for a real report. Proof: `test_G19_20_python_3_14_runs_the_suite`.
 
+**G19.21 A filed row says it waits for a real report (open).** `tests/test_promises.py` refuses a filed row whose text, after "By the maintainer's word, " or "By the owner's word, " and the date, does not begin "waits for a real report."; a planted row like that turns the test red, and the same row with the phrase passes. Row P202. Proof: `test_G19_21_a_filed_row_begins_waits_for_a_real_report`.
+
 ## Part 5. Milestones
 
 - M0 (released 0.1 to 0.5): G1, G2, G3, G4, G5, G7 (fleet), G8, G9, G10, G11, G12.

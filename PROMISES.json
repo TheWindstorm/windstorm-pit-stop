@@ -1205,7 +1205,7 @@
    "proven": "",
    "moved_why": "",
    "moved_by_person": "",
-   "filed": "By the maintainer's word, 2026-12-01: required checks are not set on this repository. The check names move with each workflow change, so a required list would stop a merge for a renamed job. Every merge into main is made by the maintainer's hand after each check on that head was read as pass by its job. Looked at again the day a pull request with a failed check is merged."
+   "filed": "By the maintainer's word, 2026-12-01: waits for a real report. Required checks are not set on this repository. The check names move with each workflow change, so a required list would stop a merge for a renamed job. Every merge into main is made by the maintainer's hand after each check on that head was read as pass by its job. Looked at again the day a pull request with a failed check is merged."
   },
   {
    "id": "P93",
@@ -2259,7 +2259,7 @@
    "proven": "",
    "moved_why": "",
    "moved_by_person": "",
-   "filed": "By the maintainer's word, 2026-12-09: a count rounded to the nearest unit, as a person reads one; it holds no release date. It goes into 0.6.5 only if it is built before that release's final head is called, otherwise 0.6.6."
+   "filed": "By the maintainer's word, 2026-12-09: waits for a real report. A count rounded to the nearest unit, as a person reads one; it holds no release date. It goes into 0.6.5 only if it is built before that release's final head is called, otherwise 0.6.6."
   },
   {
    "id": "P168",
@@ -2615,7 +2615,7 @@
    "proven": "",
    "moved_why": "",
    "moved_by_person": "",
-   "filed": "By the maintainer's word, 2026-12-03: Python 3.14 waits for a real report."
+   "filed": "By the maintainer's word, 2026-12-03: waits for a real report. Python 3.14."
   },
   {
    "id": "P192",
@@ -2630,7 +2630,7 @@
    "proven": "",
    "moved_why": "",
    "moved_by_person": "",
-   "filed": "By the maintainer's word, 2026-12-03: Herdr with no tmux waits for a real report."
+   "filed": "By the maintainer's word, 2026-12-03: waits for a real report. Herdr with no tmux."
   },
   {
    "id": "P193",
@@ -2731,7 +2731,7 @@
    "proven": "",
    "moved_why": "",
    "moved_by_person": "",
-   "filed": "By the maintainer's word, 2026-12-10: kind FALSE, but it needs a coincidence (a session's own /proc/<pid>/exe unreadable by its own account), so filed for 0.6.6; read in code only. G2.37's test stays as it is until this row is built."
+   "filed": "By the maintainer's word, 2026-12-10: waits for a real report. Kind FALSE, but it needs a coincidence (a session's own /proc/<pid>/exe unreadable by its own account), so filed for 0.6.6; read in code only. G2.37's test stays as it is until this row is built."
   },
   {
    "id": "P200",
@@ -2761,6 +2761,21 @@
    "moved_why": "",
    "moved_by_person": "",
    "filed": "By the maintainer's word, 2026-12-11: waits for a real report. Kind FALSE and LOSS if seen; read in the code only, and every road into it needs a coincidence (a person's own rollback, an install cut off between folder and link, or a moment's timing)."
+  },
+  {
+   "id": "P202",
+   "codon": "G19.21",
+   "issue": 285,
+   "owner": "maintainer",
+   "first_ship_in": "0.6.6",
+   "ship_in": "0.6.6",
+   "seen": "2026-12-11, read in the rows at fe8960d: five filed rows (P92, P167, P191, P192, P199) began with the opening and a date but not with \"waits for a real report.\", and `tests/test_promises.py` passed them, because `FILED_HEAD` checks only the opening and the date. Their texts were fixed by hand the same day; nothing stops the next one.",
+   "promise": "`tests/test_promises.py` refuses a filed row whose text, after the opening and the date, does not begin \"waits for a real report.\"; a planted row like that turns the test red, and the same row with the phrase passes.",
+   "test": "",
+   "proven": "",
+   "moved_why": "",
+   "moved_by_person": "",
+   "filed": ""
   }
  ],
  "declined": []
