@@ -433,6 +433,8 @@ The helper `scripts/restart_at_break.py` types `/compact`, `/restart` or a short
 
 **G4.85 A helper whose tmux server holds no session says so (open).** When the server restart.json names holds none of the running sessions and no Herdr pane reaches them, `main()` in `scripts/restart_at_break.py` logs it once a day with the one step, and `collect()` in `scripts/needs_you.py` gives `/pit-stop status` the same line. `tmux()` asks the default server without the caller's `$TMUX`. Row P211. Proof: `test_G4_85_a_helper_whose_tmux_server_holds_no_session_says_so`.
 
+**G4.86 The Claude Code version last checked is never called the newest (open).** `FLEET_WIN_SAID` in `scripts/pitstop_common.py` (printed by the checkup, setup's plan and `setup --fleet` on Windows) names 2.1.337 as "the newest we read", a few lines under "Newest on the latest channel" with a newer one. It says the version it names is the last one checked, and where the machine shows a newer one, that one has not been checked. Row P214. Proof: `test_G4_86_the_version_last_checked_is_never_called_the_newest`.
+
 ### G5 Hook reload
 
 With `reload_plugins: true` in `restart.json`, the helper types `/reload-plugins` (no turn starts) into a session whose Pit Stop hooks are missing or of the wrong hook generation, at a break, and confirms it from the screen.

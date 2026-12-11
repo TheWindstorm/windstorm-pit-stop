@@ -10407,6 +10407,40 @@ def test_G12_66_on_windows_setups_plan_runs_to_its_end(monkeypatch, capsys):
     assert code == 0 and "Traceback" not in out and "has no attribute" not in out, out
 
 
+def test_G4_86_the_version_last_checked_is_never_called_the_newest(tmp_path, monkeypatch, capsys):
+    """Row P214 (seen 2026-12-11 on a Windows 11 test account, head 4ca5c1e): setup's plan printed "Newest on the
+    latest channel: 2.1.346" and, a few lines under it, "Claude Code (2.1.337, the newest we read) does not offer
+    /restart on Windows", which reads as if 2.1.346 had been checked. Where Pit Stop names the Claude Code version it
+    last checked, it says it is the last one checked, never the newest; where the machine shows a newer one, it says
+    that one has not been checked. The three places that print it: the checkup, setup's plan and setup --fleet."""
+    import re
+    import install_method
+    pc, ck, proj = _checkup(tmp_path, monkeypatch)
+    newer = tmp_path / ".local" / "share" / "claude" / "versions" / "2.1.346"   # the machine shows a newer one
+    newer.write_bytes(_elf64(4096))
+    newer.chmod(0o755)
+    read = dict(install_method.machine(os.getcwd(), write=False), released="2.1.346", channel="latest")  # off Windows
+    now = calendar.timegm((2026, 12, 11, 20, 0, 0))
+    d = ck.collect(14, now, [{"name": "Lane One", "cwd": proj, "version": "2.1.346", "status": "idle",
+                               "statusUpdatedAt": now * 1000}])
+    monkeypatch.setattr(ck.sys, "platform", "win32")
+    outs = {"checkup": ck.render_text(d, [])}
+    su = _windows_setup(monkeypatch)                         # the Windows stand-in takes os.getuid away
+    monkeypatch.setattr(install_method, "machine", lambda *a, **k: dict(read))
+    monkeypatch.setattr(su.shutil, "which", lambda *a, **k: None)   # Windows' which is not on this host
+    for argv in ((), ("--fleet",)):
+        monkeypatch.setattr(su.sys, "argv", ["setup.py", *argv])
+        assert su.main() == 0
+        outs["setup " + " ".join(argv)] = capsys.readouterr().out
+    for where, out in outs.items():
+        assert "newest we read" not in out, where
+        line = next(x for x in out.splitlines() if "2.1.337" in x)        # the sentence that names the one checked
+        assert re.search(r"2\.1\.337[^.;]*last one checked", line), where
+        shown = max(int(v) for v in re.findall(r"\b2\.1\.(\d{3})\b", out))
+        assert shown >= 346, where                                         # this world shows a newer one
+        assert re.search(r"2\.1\.%d[^.]*has not been checked" % shown, line), where
+
+
 def test_G4_71_on_windows_fleet_mode_names_claude_codes_reason_and_promises_no_release(monkeypatch, capsys):
     """Row P139 (W4): Claude Code offers /restart only on macOS and Linux (read in its code, not yet seen on Windows).
     --fleet on Windows says in Pit Stop's own words that fleet mode is not on Windows and why, names the Claude Code
