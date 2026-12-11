@@ -7319,17 +7319,26 @@ def _settle_ms_of(hook):
 _G1_TOOL_USE = {"type": "assistant", "message": {"content": [{"type": "tool_use", "id": "t1"}], "usage": usage(50000)}}
 _G1_RESULT = {"type": "user", "message": {"content": [{"type": "tool_result", "tool_use_id": "t1"}]}}
 # Test code, not the hook: runs HOOK in its own process as Claude Code does, and appends LINE to the transcript at the
-# hook's first wait step inside settle(), so the write lands after the wait began and before it could end (G1.24).
+# hook's first wait step inside settle(), so the write lands after the wait began and before it could end (G1.24). At
+# each wait step it notes settle()'s own quiet_from (where its quiet window began), so "the wait began again" is read
+# from the wait itself, never from a clock (a late wake on a loaded runner stretches any clock: run 48733803970). EXTRA
+# seconds are added to each wait step, to stand in for such a runner. A hook whose settle() has no quiet_from writes
+# NO-QUIET-FROM: the test then fails on its premise, loudly, never passes.
 _LATE_LAUNCHER = """import runpy, sys, time
 hook, tr, line, mark = sys.argv[1:5]
-real, done = time.sleep, []
+extra = float(sys.argv[5]) if len(sys.argv) > 5 else 0.0
+real, n = time.sleep, []
 def sleep(s):
-    if not done and sys._getframe(1).f_code.co_name == 'settle':
-        done.append(1)
-        with open(tr, 'a') as f:
-            f.write(line + '\\n')
-        open(mark, 'w').close()
-    real(s)
+    f = sys._getframe(1)
+    if f.f_code.co_name != 'settle':
+        return real(s)
+    if not n:
+        with open(tr, 'a') as h:
+            h.write(line + '\\n')
+    n.append(1)
+    with open(mark, 'a') as m:
+        m.write((repr(f.f_locals['quiet_from']) if 'quiet_from' in f.f_locals else 'NO-QUIET-FROM') + '\\n')
+    real(s + extra)
 time.sleep = sleep
 sys.argv = [hook]
 runpy.run_path(hook, run_name='__main__')
@@ -7352,21 +7361,22 @@ def _settle_of(line):
     return int(m.group(1)) if m else None
 
 
-def _late_tail_problems(work, hook):
-    """G1.23 case 1 on HOOK: a tool_result written during the wait is read. [] when right, else what went wrong."""
+def _late_tail_problems(work, hook, extra=0.0):
+    """G1.23 case 1 on HOOK: a tool_result written during the wait is read, and the wait begins again after it (its
+    quiet_from moves), with EXTRA seconds added to each wait step. [] when right, else what went wrong."""
     work.mkdir(parents=True, exist_ok=True)
-    step, quiet, _ = _settle_ms_of(hook)
     tr = transcript(work, "late", [_G1_TOOL_USE])
-    mark = work / "written-in-settle"
-    code, line, err = _g1_run(work, hook, tr, [str(tr), json.dumps(_G1_RESULT), str(mark)])
+    mark = work / "quiet-from-at-each-step"
+    code, line, err = _g1_run(work, hook, tr, [str(tr), json.dumps(_G1_RESULT), str(mark), str(extra)])
     if not mark.exists():
         return [f"no wait step in settle(): the line was never written during the wait ({code}, {err[-200:]})"]
+    seen = mark.read_text().split()
+    assert "NO-QUIET-FROM" not in seen, "premise: settle() keeps no quiet_from; G1.24's launcher reads it by that name"
     out = []
     if not (code == 2 and "mid-action:tool-result" in line and "tool-use" not in line):
         out.append(f"not judged from the late result: {line}")
-    s = _settle_of(line)
-    if s is None or s < step + quiet or "settle: limit" in line:   # growth seen after the first step: quiet begins again
-        out.append(f"the wait did not begin again after the growth: {line}")
+    if len(set(seen)) < 2:          # the quiet window never began again after the growth (a clock is not asked)
+        out.append(f"the wait did not begin again after the growth ({len(seen)} wait steps, quiet_from never moved): {line}")
     return out
 
 
@@ -7405,8 +7415,10 @@ def _bound_problems(work, hook):
 def test_G1_24_the_settle_bound_is_the_limit_plus_a_stated_margin(tmp_path):
     """G1.24 (P203): G1.23's test holds on a slow, loaded runner by design: its bounds come from the hook's own
     limit plus one named margin, and its late line is written from inside the hook's wait, not on a clock of the
-    test's own. Shown on planted copies of the hook (the hook itself is not changed): one that does not wait and one
-    that ignores growth are caught; one with another limit is bounded by that limit."""
+    test's own; that the wait began again is read from the wait's own quiet_from, never from a clock. Shown on planted
+    copies of the hook (the hook itself is not changed): one that does not wait and one that ignores growth are caught,
+    also with each wait step woken late; one whose wait keeps no quiet_from fails the premise; one with another limit is
+    bounded by that limit."""
     src = open(HOOK, encoding="utf-8").read()
 
     def planted(name, old, new):
@@ -7420,7 +7432,17 @@ def test_G1_24_the_settle_bound_is_the_limit_plus_a_stated_margin(tmp_path):
                       "    return 0, False\n")
     assert "no wait step" in " ".join(_late_tail_problems(tmp_path / "w1", no_wait))
     blind = planted("blind", "        if size != last:\n", "        if False:\n")
-    assert "did not begin again" in " ".join(_late_tail_problems(tmp_path / "w2", blind))
+    # each wait step woken 0.25 s late, as a loaded runner can: the blind copy passed on a late wake when "began again"
+    # was read from the wait's length (run 48733803970, macos 3.13); read from quiet_from it is caught either way
+    for extra in (0.0, 0.25):
+        assert "did not begin again" in " ".join(_late_tail_problems(tmp_path / f"w2-{extra}", blind, extra)), extra
+        assert _late_tail_problems(tmp_path / f"w2-real-{extra}", HOOK, extra) == [], extra
+    assert src.count("quiet_from") >= 2                                              # premise: the name is there
+    renamed = tmp_path / "renamed" / "hook.py"
+    renamed.parent.mkdir()
+    renamed.write_text(src.replace("quiet_from", "quiet_at"), encoding="utf-8")
+    with pytest.raises(AssertionError, match="premise: settle\\(\\) keeps no quiet_from"):
+        _late_tail_problems(tmp_path / "w2-renamed", renamed)
     _, _, limit = _settle_ms_of(HOOK)
     short = planted("short", f"SETTLE_LIMIT = 0.05, 0.2, {limit / 1000}", "SETTLE_LIMIT = 0.05, 0.2, 0.6")
     assert _settle_ms_of(short)[2] == 600 and _bound_problems(tmp_path / "w3", short) == []
