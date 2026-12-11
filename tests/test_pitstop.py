@@ -12296,3 +12296,12 @@ def test_G6_40_the_checkup_asks_no_server_and_writes_no_release_cache(tmp_path, 
     assert asked == [] and _all_files(*roots) == before                                 # stale, still not asked
     line = [x for x in text.split("\n") if "Newest on the latest channel: 2.1.345" in x]
     assert line and "as Pit Stop last read it 10 hours ago" in line[0], text
+
+    with open(im.RELEASED_FILE, "wb") as f:                                              # a kept file it cannot read:
+        f.write(b"\xff\xfe not json")
+    before = _all_files(*roots)
+    assert ck.main() == 0
+    text = capsys.readouterr().out
+    assert asked == [] and _all_files(*roots) == before                                 # not asked, not rewritten
+    assert ("Newest release: could not tell (Pit Stop holds no answer it can read; the checkup asks no server)"
+            in text.split("\n")), text

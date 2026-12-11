@@ -718,7 +718,7 @@ def describe(m, now=None, paths=True):
         out.append(f"Newest on the {m['channel']} channel: {m['released']}" + when
                    + (" (this machine has it)" if not m["behind"] and m.get("installed") else ""))   # G6.20
     elif kept:
-        out.append("Newest release: could not tell (Pit Stop has not read it on this machine yet; the checkup asks no server)")
+        out.append("Newest release: could not tell (Pit Stop holds no answer it can read; the checkup asks no server)")
     else:
         out.append("Newest release: not checked (switched off, or the download server could not be reached)")
     if m["behind"]:
