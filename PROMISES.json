@@ -2776,6 +2776,21 @@
    "moved_why": "",
    "moved_by_person": "",
    "filed": ""
+  },
+  {
+   "id": "P203",
+   "codon": "G1.24",
+   "issue": 287,
+   "owner": "maintainer",
+   "first_ship_in": "0.6.6",
+   "ship_in": "0.6.6",
+   "seen": "2026-12-11, CI run 48694188099 on the rows head 5050dbe, the macos (3.13) job: `test_G1_23_the_hook_reads_a_tail_written_late` failed at its assert `1000 <= settle_ms(line) <= 1100 and took < 2.0`: the hook logged settle=1131ms with \"settle: limit\", and the call took 1.18 s. No code changed since 0205e45, where the test passed on both Mac legs. The hook ended at its limit, as G1.23 says; 131 ms past it on a loaded runner is a margin in the test, not a fault that loses something, runs something not asked for or says something false.",
+   "promise": "The test's upper bound on the wait is the settle limit the hook was given, plus a margin for a slow runner that the test states by name; the lower bound stays the limit itself. The hook's code does not change.",
+   "test": "",
+   "proven": "",
+   "moved_why": "",
+   "moved_by_person": "",
+   "filed": ""
   }
  ],
  "declined": []
