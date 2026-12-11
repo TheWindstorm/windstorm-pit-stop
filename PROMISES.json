@@ -2912,6 +2912,20 @@
    "moved_why": "",
    "moved_by_person": "",
    "filed": ""
+  },
+  {
+   "id": "P212",
+   "codon": "G12.79",
+   "issue": 297,
+   "owner": "maintainer",
+   "first_ship_in": "0.6.6",
+   "ship_in": "0.6.6",
+   "seen": "2026-12-11, on a clean test account on a fleet Mac (macOS 13.7.8), over ssh, no screen login: fleet setup was run with --no-tune-now and no tune ran; `scripts/setup.py --undo` then printed \"5. folders: setup tuned none\" and, below it, \"A folder the daily tune changed after setup is not put back: its .claude/settings.local.json keeps CLAUDE_CODE_AUTO_COMPACT_WINDOW and CLAUDE_CODE_IDLE_COMPACT_MIN_TOKENS; remove those two there to take your own choice back.\" No folder had been changed. Read in the code of 0.6.4 as released: undo adds that line (G12.57) every time, whatever was tuned.",
+   "promise": "`setup --undo` says that a folder the daily tune changed is not put back only when setup or the daily tune changed a folder on this machine, and then names those folders; where none was changed, it does not say it.",
+   "test": "",
+   "proven": "",
+   "moved_why": "",
+   "moved_by_person": ""
   }
  ],
  "declined": []

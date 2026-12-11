@@ -847,6 +847,8 @@ The `/pit-stop` skill's frontmatter avoids what strict YAML parsers reject (G12.
 
 **G12.78 Fleet setup names the tmux server the sessions are in (open).** `tmux_servers()` in `scripts/setup.py` asks the default server without the caller's `$TMUX`; `server_of()` matches the running sessions' terminals to each server's panes. Run inside a named server, the plan names it. Sessions in two servers, or an existing restart.json whose server holds none of them: said, with the line to mend it, nothing made, the file untouched. Row P210. Proof: `test_G12_78_setup_run_inside_a_named_tmux_server_names_that_server`.
 
+**G12.79 Undo speaks of a folder the tune changed only when one was (open).** `scripts/setup.py --undo` prints the line that a folder the daily tune changed is not put back only when setup or the daily tune changed a folder here, and names those folders; with none changed it prints no such line. Proof: `test_G12_79_undo_speaks_of_a_tuned_folder_only_when_one_was_changed`.
+
 ### G13 Self-update for everyone (open)
 
 Every install, not only fleet mode, moves to a new Pit Stop release by itself and tells the person once.
