@@ -429,6 +429,8 @@ The helper `scripts/restart_at_break.py` types `/compact`, `/restart` or a short
 
 **G4.84 A person's short text is not cleared as ours (open).** After a stall, `stalled()` and `read_again()` in `scripts/restart_at_break.py` clear the input box only when it holds the note the helper typed, or its start; a person's text that is a piece of the note from its middle stays, and the person is told. Row P207. Proof: `test_G4_84_a_persons_short_text_is_not_cleared_after_a_stall`.
 
+**G4.85 A helper whose tmux server holds no session says so (open).** When the server restart.json names holds none of the running sessions and no Herdr pane reaches them, `main()` in `scripts/restart_at_break.py` logs it once a day with the one step, and `collect()` in `scripts/needs_you.py` gives `/pit-stop status` the same line. `tmux()` asks the default server without the caller's `$TMUX`. Row P211. Proof: `test_G4_85_a_helper_whose_tmux_server_holds_no_session_says_so`.
+
 ### G5 Hook reload
 
 With `reload_plugins: true` in `restart.json`, the helper types `/reload-plugins` (no turn starts) into a session whose Pit Stop hooks are missing or of the wrong hook generation, at a break, and confirms it from the screen.

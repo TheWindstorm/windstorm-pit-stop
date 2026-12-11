@@ -492,9 +492,21 @@ def collect(sessions, newest, now, panes=None, machine=None, machine_behind_s=No
             "off_allow": [] if rab.CFG_STOP or not (panes or herdr) else off_allow_list(
                 sessions, cfg, lambda s: (panes or {}).get(rab.pid_tty(s.get("pid")) or "")
                 or (herdr or {}).get(s.get("sessionId") or ""), now),
+            "server_empty": server_empty(rab, sessions, panes, herdr),
             "lost": lost_continues(rab, now), "dialogs": settings_dialogs(rab),
             "tunes": rab.tunes_unfinished(now), "tunes_still": rab.tunes_stand_still(sessions, now),
             "trust": [(n, c, max(0, now - t)) for n, c, t in rab.trust_waits()]}
+
+
+def server_empty(rab, sessions, panes, herdr):
+    """G4.85 (row P211): the helper's line when fleet mode is set up (restart.json is there), its pane map was read,
+    and the server it names holds none of the running sessions, nor does a Herdr pane; else None."""
+    have = [s for s in sessions if s.get("pid")]
+    if panes is None or not have or not os.path.exists(rab.RESTART_JSON):
+        return None
+    if any(panes.get(rab.pid_tty(s.get("pid")) or "") or (herdr or {}).get(s.get("sessionId") or "") for s in have):
+        return None
+    return rab.server_empty_said(len(have))
 
 
 def jobs_wait(sid, st, ver, newest, idle_for):
@@ -555,6 +567,8 @@ def render(d, now):
         out += [f"- {f.replace(pc.HOME, '~')}: started {hours(a)} ago" for f, a in d["tunes"]]
     if d.get("helper_stop"):
         out += ["", "The restart helper is stopped:", f"- {d['helper_stop']}"]
+    if d.get("server_empty"):   # G4.85 (row P211)
+        out += ["", f"{d['server_empty'][0].upper()}{d['server_empty'][1:]}."]
     run_said = last_run_lines(d)      # G4.48
     if run_said:
         out += ["", *run_said]

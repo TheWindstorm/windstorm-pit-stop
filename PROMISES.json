@@ -2896,6 +2896,21 @@
    "moved_why": "",
    "moved_by_person": "",
    "filed": ""
+  },
+  {
+   "id": "P211",
+   "codon": "G4.85",
+   "issue": 296,
+   "owner": "maintainer",
+   "first_ship_in": "0.6.5",
+   "ship_in": "0.6.5",
+   "seen": "2026-12-11, read in the code of 0.6.4 as released, after a sighting on a Linux machine of ours (row P210): there, fleet setup run from inside a server started with `tmux -L NAME` would have written `\"tmux_socket\": null`, so the timer, outside tmux, would have asked the default server, which held none of the sessions. In `scripts/restart_at_break.py` the pass over sessions skips a session that has no pane in the helper's tmux server (and no Herdr pane) without a log line, and the needs-you list (`scripts/needs_you.py`) names \"no pane the helper reaches\" only when the helper's pane map is not empty. So such a timer restarts nothing and types nothing, every run, and neither the log nor `/pit-stop status` says why. Also read: inside a tmux session, the helper's plain `tmux` reaches the server named in `$TMUX`, so `/pit-stop status` run from a session there finds the panes the timer cannot.",
+   "promise": "When the tmux server restart.json names holds none of the running sessions, and no Herdr pane reaches them, the helper's log says so once a day (the server, how many sessions, and the one step: set `tmux_socket` in restart.json to the server they run in), and `/pit-stop status` says so at every read. The helper and `/pit-stop status` reach the server restart.json names as the timer does: the default server is asked without the caller's `$TMUX`.",
+   "test": "test_G4_85_a_helper_whose_tmux_server_holds_no_session_says_so",
+   "proven": "",
+   "moved_why": "",
+   "moved_by_person": "",
+   "filed": ""
   }
  ],
  "declined": []

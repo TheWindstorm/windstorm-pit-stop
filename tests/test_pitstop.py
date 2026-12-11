@@ -12699,3 +12699,58 @@ def test_G12_78_setup_run_inside_a_named_tmux_server_names_that_server(tmp_path,
         f.write(old.replace("null", '"lanes"'))
     rc, out, tb = go("--fleet", "--apply")
     assert tb == "" and "4. launcher" in out and "left exactly as it is" in out and "holds none" not in out, out
+
+
+def test_G4_85_a_helper_whose_tmux_server_holds_no_session_says_so(tmp_path, monkeypatch):
+    """Row P211, read 2026-12-11 in 0.6.4 (restart_at_break.py, the pass over sessions): a session with no pane in
+    the helper's tmux server is skipped without a log line, and the needs-you list names "no pane the helper
+    reaches" only when the pane map is not empty. So with restart.json naming a server that holds none of the
+    sessions (setup run from inside a named server, row P210), the timer did nothing, every run, without a word.
+    Now the log says so once a day and /pit-stop status says so at every read; with a pane there, nothing is said.
+    The helper reaches the server restart.json names as the timer does: the default one without the caller's $TMUX."""
+    rab = _rab(tmp_path, monkeypatch)
+    import pitstop_common as pc
+    import needs_you as ny
+    s = _sess(version="2.1.300")
+    monkeypatch.setattr(sys, "argv", ["x", "--live"])
+    monkeypatch.setattr(rab, "LIVE", True)
+    monkeypatch.setattr(pc, "newest_installed_version", lambda: "2.1.345")
+    monkeypatch.setattr(pc, "newest_local_version", lambda: "2.1.345")
+    monkeypatch.setattr(pc, "live_sessions", lambda *a, **k: ([s], "registry"))
+    monkeypatch.setattr(rab, "pid_tty", lambda pid: "/dev/pts/9")
+    monkeypatch.setattr(rab, "handle", lambda *a: None)
+    monkeypatch.setattr(rab, "panes", lambda: {})                   # the server holds no pane of any session
+    said = lambda: [l for l in (open(rab.LOG).read().splitlines() if os.path.exists(rab.LOG) else [])
+                    if "holds none of the" in l]
+    rab.main()
+    assert len(said()) == 1 and "1 running session" in said()[0] and "tmux_socket" in said()[0], said()
+    rab.main()
+    assert len(said()) == 1, said()                                 # once a day, not every run
+    out = ny.render(ny.collect([s], "2.1.345", time.time(), panes={}), time.time())
+    assert "holds none of the" not in out, out                      # no restart.json: fleet mode is not set up here
+    os.makedirs(os.path.dirname(rab.RESTART_JSON), exist_ok=True)
+    with open(rab.RESTART_JSON, "w") as f:
+        json.dump({"tmux_socket": None}, f)
+    out = ny.render(ny.collect([s], "2.1.345", time.time(), panes={}), time.time())
+    assert "holds none of the 1 running session(s)" in out and "tmux_socket" in out, out
+    assert "holds none of the" not in ny.render(ny.collect([s], "2.1.345", time.time(), panes=None), time.time())
+    # with a pane there: nothing said, in the list or the log
+    out = ny.render(ny.collect([s], "2.1.345", time.time(), panes={"/dev/pts/9": "%1"}), time.time())
+    assert "holds none of the" not in out, out
+    os.remove(rab.LOG)
+    monkeypatch.setattr(rab, "panes", lambda: {"/dev/pts/9": "%1"})
+    for f in glob.glob(os.path.join(rab.BASE, "state", "*no-session*")):
+        os.remove(f)
+    rab.main()
+    assert said() == []
+    # the default server is asked without the caller's $TMUX (inside tmux, plain tmux reaches $TMUX's server)
+    seen = []
+    monkeypatch.setattr(rab.subprocess, "run", lambda cmd, **k: seen.append((cmd, k.get("env"))) or
+                        subprocess.CompletedProcess(cmd, 0, "", ""))
+    monkeypatch.setenv("TMUX", "/tmp/tmux-1/lanes,1,0")
+    rab.CFG["tmux_socket"] = None
+    rab.tmux("list-panes")
+    assert seen and seen[-1][1] is not None and "TMUX" not in seen[-1][1], seen
+    rab.CFG["tmux_socket"] = "lanes"
+    rab.tmux("list-panes")
+    assert seen[-1][0][:4] == ["tmux", "-u", "-L", "lanes"], seen

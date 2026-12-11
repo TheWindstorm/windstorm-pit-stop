@@ -268,7 +268,39 @@ def tmux(*args):
     the screen from capture-pane came out whole from such a client on 3.4 (seen); -u is carried on every call all
     the same. It is on the helper's own calls only; nothing in tmux's server changes."""
     base = ["tmux", "-u"] + (["-L", CFG["tmux_socket"]] if CFG["tmux_socket"] else [])
-    return subprocess.run(base + list(args), capture_output=True, text=True, timeout=15)
+    # G4.85 (row P211): inside a tmux session plain tmux reaches the server named in $TMUX; the default server is
+    # asked without it, as the timer (outside tmux) asks it
+    env = None if CFG["tmux_socket"] else {k: v for k, v in os.environ.items() if k not in ("TMUX", "TMUX_PANE")}
+    return subprocess.run(base + list(args), capture_output=True, text=True, timeout=15, env=env)
+
+
+def server_empty_said(n):
+    """G4.85 (row P211): the line for a tmux server that holds none of the N running sessions."""
+    return (f"the tmux server restart.json names ({CFG.get('tmux_socket') or 'the default server'}) holds none of the "
+            f"{n} running session(s), and no Herdr pane reaches them: nothing is restarted or typed. To mend it, set "
+            f"\"tmux_socket\" in {RESTART_JSON.replace(pc.HOME, '~', 1)} to the server they run in, by hand "
+            f"(/pit-stop setup --fleet names it)")
+
+
+def say_server_empty(sessions, tty_map, hmap, now):
+    """G4.85: once a day in the log (each dry run says it), when no running session has a pane the helper reaches."""
+    have = [s for s in sessions if s.get("pid")]
+    if not have or any(tty_map.get(pid_tty(s.get("pid")) or "") or hmap.get(s.get("sessionId") or "") for s in have):
+        return
+    stamp = os.path.join(BASE, "state", "no-session-in-server")
+    try:
+        if LIVE and now - os.path.getmtime(stamp) < 86400:
+            return
+    except OSError:
+        pass
+    log(server_empty_said(len(have)))
+    if LIVE:
+        try:
+            os.makedirs(os.path.dirname(stamp), exist_ok=True)
+            with open(stamp, "w"):
+                pass
+        except OSError:
+            pass
 
 
 def panes():
@@ -2650,6 +2682,10 @@ def main():
     order = walk_order(sessions, now)
     AHEAD.clear()
     AHEAD.update(ahead_of(order, newest))
+    try:
+        say_server_empty(sessions, tty_map, hmap, now)
+    except Exception as e:
+        log(f"tmux server check: skip: error {type(e).__name__}: {str(e)[:120]}")
     for s in order:
         try:
             target = tty_map.get(pid_tty(s.get("pid")) or "") or hmap.get(s.get("sessionId") or "")
