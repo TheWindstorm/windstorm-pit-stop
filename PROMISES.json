@@ -2050,7 +2050,7 @@
    "seen": "2026-12-05, read in a chat-gateway agent's own code: it keeps one Claude Code process across turns and ends it only on its own restart, a change of its arguments or settings, or when it holds sixteen and this one is idle. An update of Claude Code is not one of these, so an update does not reach the running process, and Pit Stop's only line that a session is behind (a message for a person at a terminal, naming /restart) reaches nobody: not the person in the chat app, not the agent, not a terminal.",
    "promise": "Where a chat gateway keeps a Claude Code process, Pit Stop says that the process is behind its install, what holds it, and the one command, where the gateway's keeper reads it. A design comes first.",
    "codon": "G15.5",
-   "issue": "",
+   "issue": 286,
    "owner": "maintainer",
    "first_ship_in": "0.6.6",
    "ship_in": "0.6.6",
@@ -2615,7 +2615,7 @@
    "proven": "",
    "moved_why": "",
    "moved_by_person": "",
-   "filed": "By the maintainer's word, 2026-12-03: waits for a real report. Python 3.14."
+   "filed": "By the maintainer's word, 2026-12-03: waits for a real report. On Python 3.14 the suite and the session hooks have run with no fault (one local run, one desktop through three reboots), but setup, the checkup and the tune have not run there; a report of one of them run on 3.14, failing or working, moves it."
   },
   {
    "id": "P192",
@@ -2630,7 +2630,7 @@
    "proven": "",
    "moved_why": "",
    "moved_by_person": "",
-   "filed": "By the maintainer's word, 2026-12-03: waits for a real report. Herdr with no tmux."
+   "filed": "By the maintainer's word, 2026-12-03: waits for a real report. Read in the code only: no machine running Herdr without tmux has been seen; a report from one, of what fleet mode said and did there, moves it."
   },
   {
    "id": "P193",
