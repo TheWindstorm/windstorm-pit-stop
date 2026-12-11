@@ -259,6 +259,8 @@ One shared module, `scripts/pitstop_common.py`, plus the hook generation file, r
 
 **G3.15 On Windows an ended process or a reused pid is not read as running (open).** `_win_pid_state()` in `scripts/pitstop_common.py` reads exit code 259 as running and does not pair the pid with its creation time. It takes the two limits as built and tested in Windstorm Tardigrade's T237 (its Windows CI leg green), copied with its tests: running only when `WaitForSingleObject(handle, 0)` answers `WAIT_TIMEOUT`, and the pid paired with its creation time (`GetProcessTimes`) against the session file's start. Row P200. Proof: `test_G3_15_on_windows_an_ended_259_or_a_reused_pid_is_not_alive`.
 
+**G3.16 A backup never overwrites an earlier backup (open).** `backup()` in `scripts/pitstop_common.py` names the copy `<name>.bak-pitstop-<UTC second>` and opens it with O_TRUNC, so a second backup of the same file in the same second writes over the first. Two backups in one second get two files, and no backup is written over. Row P213. Proof: `test_G3_16_a_backup_never_overwrites_an_earlier_backup`.
+
 ### G4 Restart helper at a break
 
 The helper `scripts/restart_at_break.py` types `/compact`, `/restart` or a short note into a session's tmux pane, or, when switched on, its Herdr pane (G4.35 to G4.38), only when the session is at a break and its input box is free, so every session moves to the newest Claude Code without a person.

@@ -2926,6 +2926,20 @@
    "proven": "",
    "moved_why": "",
    "moved_by_person": ""
+  },
+  {
+   "id": "P213",
+   "codon": "G3.16",
+   "issue": 298,
+   "owner": "maintainer",
+   "first_ship_in": "0.6.6",
+   "ship_in": "0.6.6",
+   "seen": "2026-12-11, on a Windows 11 test account, head 4ca5c1e, in a made home holding a settings file of the person's and a catalog install: `scripts/setup.py --apply` and then `--undo` ran inside one second (20:51:56Z). Each makes a copy of `~/.claude/settings.json` named `settings.json.bak-pitstop-<UTC second>` before it writes. One backup was left, and it held the file as apply left it (230 bytes); the copy of the file from before setup (204 bytes) that apply had made was gone. In a run where the two fell in different seconds, both copies were kept. Read in the code: `backup()` in `scripts/pitstop_common.py` names the copy by the second only and opens it with O_TRUNC, so a second backup in the same second writes over the first. Undo put the file back from setup's own record, so the person's file was whole.",
+   "promise": "A backup never overwrites an earlier backup; two in one second get two files.",
+   "test": "test_G3_16_a_backup_never_overwrites_an_earlier_backup",
+   "proven": "",
+   "moved_why": "",
+   "moved_by_person": ""
   }
  ],
  "declined": []

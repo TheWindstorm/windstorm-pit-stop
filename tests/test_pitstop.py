@@ -7289,6 +7289,28 @@ def test_G3_9_optimize_apply_keeps_three_backups(tmp_path, monkeypatch):
         assert json.load(f)["env"]["KEEP_ME"] == "1"
 
 
+def test_G3_16_a_backup_never_overwrites_an_earlier_backup(tmp_path, monkeypatch, capsys):
+    """Row P213 (seen 2026-12-11 on a Windows 11 test account, head 4ca5c1e): setup --apply then --undo fell in one
+    second; the backup undo made took the name of the one apply made, so the copy of the file from before setup was
+    gone and only the applied file was left. Two backups in one second get two files. The clock is held on one
+    second; the files are real."""
+    import glob
+    import time as _t
+    h, declared, with_auto, run, undo_line = _undo_entry_world(tmp_path, monkeypatch, capsys)
+    sp = h["sp"]
+    real_gmtime, held = _t.gmtime, _t.time()
+    monkeypatch.setattr(_t, "gmtime", lambda secs=None: real_gmtime(held if secs is None else secs))
+    before = sp.read_bytes()
+    run("--apply")
+    applied = sp.read_bytes()
+    assert applied != before
+    run("--undo")
+    assert json.loads(sp.read_text()) == declared            # undo put the entry back (written in its own form)
+    kept = {open(b, "rb").read() for b in glob.glob(glob.escape(str(sp)) + ".bak-pitstop-*")}
+    assert before in kept                     # the copy from before setup is still there
+    assert applied in kept                    # and the one undo made of the applied file
+
+
 def test_G1_16_readme_says_claude_code_asks_before_the_window():
     with open(os.path.join(ROOT, "README.md"), encoding="utf-8") as f:
         rows = [l for l in f if l.startswith("| **Window** |")]
