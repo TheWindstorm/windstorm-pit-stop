@@ -228,13 +228,20 @@ def registry_lines(claude_dir=None):
             "changes no session until it can, and reads it again every pass."]
 
 
+NOT_READ_SAID = ("The session list from claude was not read: no running session's record is here, and the checkup runs no "
+                 "other program to ask, so whether any session runs, and which are waiting, could not be told. "
+                 "/pit-stop status asks Claude Code itself")   # G9.18 with G6.35: never "none running"
+NO_STATUS_SAID = ("Could not tell which sessions are waiting: no running session's record here gives its status, and the "
+                  "checkup runs no other program to ask. /pit-stop status asks Claude Code itself.")
+
+
 def collect(days=14, now=None, sessions=None):
     now = now or time.time()
     unread, not_read = 0, None
     if sessions is None:
-        sessions, source = pc.live_sessions()
+        sessions, source = pc.live_sessions(use_cli=False)   # G9.18: never `claude agents`, which can reach a network
         unread = pc.UNREAD_PIDS
-        not_read = pc.CLI_NOT_READ if source == "not read" else None
+        not_read = pc.CLI_NOT_READ if source == "not read" else None if unread else NOT_READ_SAID   # a record unread: G3.13 says it
     newest = pc.newest_local_version()
     since = now - days * 86400
     budget = pc.config().get("budget")
@@ -250,7 +257,9 @@ def collect(days=14, now=None, sessions=None):
     k = {x: sum(s["kinds"][x] for s in stats) for x in ("mid_task", "prompt", "idle", "instant")}
     judged = k["mid_task"] + k["prompt"] + k["idle"]
     cfg = pc.config()
+    no_status = bool(rows) and not any(s.get("status") for s in sessions)   # G9.18: which sessions wait, not told here
     return {"at": now, "days": days, "newest": newest, "unread": unread, "not_read": None if rows else not_read, "sessions": rows, "folders": stats,
+            "no_status": no_status,
             "hookless": hookless(sessions, now),
             "totals": {"sessions": len(rows), "on_newest": sum(1 for r in rows if r["behind_s"] is None and r["version"]),
                        "behind": sum(1 for r in rows if r["behind_s"] is not None),
@@ -328,6 +337,8 @@ def render_text(d, cmp_lines):
            (f"{d['not_read']}." if d.get("not_read") else
             f"{t['sessions']} Claude Code sessions running; {t['on_newest']} on the newest version installed ({d['newest'] or pc.COULD_NOT_TELL})."
             + pc.unread_said(d.get("unread", 0)))]
+    if d.get("no_status"):
+        out += [NO_STATUS_SAID]
     if d.get("machine"):
         out += [""] + d["machine"]["lines"]
     if d.get("older_install"):
@@ -446,6 +457,7 @@ def render_html(d, cmp_lines, share=False):
     mach = ("<div class='card'><h2>Claude Code on this machine</h2><ul>" + "".join(f"<li>{e(x)}</li>" for x in lines)
             + "</ul></div>") if lines else ""
     sent = "nothing about you or your sessions was sent anywhere"   # G6.40: the checkup asks no server
+    nost = f"<p class='mut'>{e(NO_STATUS_SAID)}</p>" if d.get("no_status") else ""   # G9.18
     li = d.get("login_items") or []          # G12.64: the same block, its lines as written
     logins = ("<div class='card'><h2>" + e(li[0].rstrip(":")) + "</h2><ul>" + "".join(f"<li>{e(x.strip())}</li>" for x in li[1:])
               + "</ul></div>") if li else ""
@@ -465,6 +477,7 @@ your sessions on this computer only · counts and times, never what was said · 
 <svg viewBox="0 0 760 54" width="100%" role="img" aria-label="Where refreshes landed">{''.join(bars)}</svg>
 <p class="mut">A refresh in the middle of a task summarises half-done work. Pit Stop holds it while a tool call is in flight or its result is not yet answered.</p></div>
 {since}
+{nost}
 {mach}
 {'<div class="card"><h2>Waiting on you</h2><ul>' + people + '</ul></div>' if people else ''}
 {'<div class="card"><h2>Behind the newest Claude Code (' + e(d['newest'] or '') + ')</h2><ul>' + behind + '</ul></div>' if behind else ''}

@@ -647,6 +647,8 @@ Pit Stop keeps a short list, `~/.claude/pit-stop/needs-you.md`, of what only a p
 
 **G9.17 The checkup says each session since the boot (open).** For each session seen since the machine's last boot, the checkup says one of: back, Pit Stop loaded, or waiting at the folder-trust question. Row P187. Proof: `test_G9_17_the_checkup_says_each_session_since_the_boot`.
 
+**G9.18 The checkup runs no other program.** `scripts/checkup.py` reads sessions with `live_sessions(use_cli=False)`: never `claude agents --json`, which can reach Anthropic and change `~/.claude.json`. Rows with no status: "Could not tell which sessions are waiting"; no record: "The session list from claude was not read", never "none running"; both say `/pit-stop status` asks Claude Code. The README and the skill name that status call. Row P205. Proof: `test_G9_18_the_checkup_runs_no_claude_agents_and_says_what_it_could_not_tell`.
+
 ### G10 Reading check
 
 `/pit-stop reading` trims a memory index that has grown past what Claude Code loads, without losing a single link.

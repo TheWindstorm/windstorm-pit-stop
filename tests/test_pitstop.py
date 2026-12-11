@@ -12401,3 +12401,47 @@ def test_G6_40_the_checkup_asks_no_server_and_writes_no_release_cache(tmp_path, 
     assert asked == [] and _all_files(*roots) == before                                 # not asked, not rewritten
     assert ("Newest release: could not tell (Pit Stop holds no answer it can read; the checkup asks no server)"
             in text.split("\n")), text
+
+
+def test_G9_18_the_checkup_runs_no_claude_agents_and_says_what_it_could_not_tell(tmp_path, monkeypatch, capsys):
+    """G9.18 (P205): the checkup runs no other program that may reach a network or change a file: never `claude agents`
+    (seen 2026-12-11: that child reached Anthropic and rewrote ~/.claude.json). A stub `claude`, the program the PATH and
+    the native install give, records any run: none, in both worlds. Where no running session's record gives a status, it
+    says it could not tell which sessions are waiting, and that /pit-stop status asks Claude Code itself. The README and
+    the skill name the one place Pit Stop does run it."""
+    pc, ck, proj = _checkup(tmp_path, monkeypatch)
+    runs = tmp_path / "claude-runs.txt"
+    stub = tmp_path / ".local" / "share" / "claude" / "versions" / "2.1.322"
+    stub.write_text(f"#!/bin/sh\necho \"$@\" >> '{runs}'\necho '[]'\n")
+    stub.chmod(0o755)
+    assert pc.cli_sessions() == [] and runs.read_text().split() == ["agents", "--json"]   # premise: the fallback runs it
+    runs.unlink()
+    monkeypatch.chdir(proj)
+    monkeypatch.setattr(sys, "argv", ["checkup.py", "--no-save"])
+    said = "Could not tell which sessions are waiting"
+
+    def world(status):
+        row = {"pid": os.getpid(), "sessionId": "s-918", "cwd": str(proj), "name": "Lane 918", "version": "2.1.322"}
+        if status:
+            row.update(status=status, statusUpdatedAt=time.time() * 1000)
+        monkeypatch.setattr(pc, "registry_sessions", lambda: {"s-918": row})
+        assert ck.main() == 0
+        return capsys.readouterr().out
+
+    text = world("idle")                                                       # a registry with statuses
+    assert not runs.exists() and said not in text, (runs.read_text() if runs.exists() else "", text)
+    text = world(None)                                                         # a registry with none: the old fallback
+    assert not runs.exists(), runs.read_text()
+    line = [x for x in text.split("\n") if x.startswith(said)]
+    assert line and "/pit-stop status" in line[0] and "asks Claude Code itself" in line[0], text
+    monkeypatch.setattr(pc, "registry_sessions", lambda: {})                 # no record at all: never "none running"
+    assert ck.main() == 0
+    text = capsys.readouterr().out
+    assert not runs.exists(), runs.read_text()
+    assert "The session list from claude was not read" in text and "asks Claude Code itself" in text, text
+    assert "0 Claude Code sessions running" not in text and said not in text, text
+    readme = open(os.path.join(ROOT, "README.md"), encoding="utf-8").read()
+    skill = open(os.path.join(ROOT, "skills", "pit-stop", "SKILL.md"), encoding="utf-8").read()
+    status = skill[skill.index("### `/pit-stop status`"):].split("\n### ", 1)[0]
+    for t in (readme[readme.index("**Local, except"):].split("\n", 1)[0], status):
+        assert "claude agents --json" in t and "~/.claude.json" in t and "Anthropic" in t, t

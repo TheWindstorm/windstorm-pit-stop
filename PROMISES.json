@@ -2806,6 +2806,21 @@
    "moved_why": "",
    "moved_by_person": "",
    "filed": ""
+  },
+  {
+   "id": "P205",
+   "codon": "G9.18",
+   "issue": 289,
+   "owner": "maintainer",
+   "first_ship_in": "0.6.5",
+   "ship_in": "0.6.5",
+   "seen": "2026-12-11, seen in a throwaway home on a fleet machine, from a plain shell, Pit Stop at a5ba7e5 (after P204's fix), the checkup traced with strace -f by program: Pit Stop's own python made no network connection, but with no running session's record giving a status, the checkup fell back to Claude Code's own claude agents --json. That child, /usr/bin/claude, connected to a DNS resolver and to Anthropic on port 443 (IPv4 and IPv6), and rewrote ~/.claude.json (a lock folder, a temporary file and a rename onto it). A program Pit Stop starts is Pit Stop's act. The fallback runs whenever no registry row has a status, which depends on the Claude Code version and on where the checkup is run. The README also said Pit Stop is local \"except one version check\", which is untrue wherever status uses the same fallback.",
+   "promise": "The checkup runs no other program that may reach a network or change a file: it never runs `claude agents`. When the registry gives no session a status, it says it could not tell which sessions are waiting, and that `/pit-stop status` asks Claude Code itself. The README and the skill's status section say that `/pit-stop status` may run Claude Code's own `claude agents --json`, which is Claude Code's program and can reach Anthropic and update `~/.claude.json`.",
+   "test": "test_G9_18_the_checkup_runs_no_claude_agents_and_says_what_it_could_not_tell",
+   "proven": "",
+   "moved_why": "",
+   "moved_by_person": "",
+   "filed": ""
   }
  ],
  "declined": []
