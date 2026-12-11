@@ -129,7 +129,7 @@ An automatic compaction is held by a PreCompact hook until the session reaches a
 
 **G1.23 The hook judges the session as it is, not a tail written late (open).** The hook's tail lagged, so it allowed compaction just after a tool result. Cause, seen once: Claude Code wrote the newest line 0.10 to 0.15 s into the hook. An automatic ask now waits for the transcript to stop growing (50 ms reads, an unchanged 200 ms or 1 s), logs the wait, then judges; a manual one never waits. Row P131. Proof: `test_G1_23_the_hook_reads_a_tail_written_late`.
 
-**G1.24 The settle test's bound is the limit plus a stated margin (open).** In G1.23's test the upper bound on the hook's wait is the settle limit the hook was given plus a margin for a slow runner, named in the test, never a number of its own; the lower bound stays the limit. A fixed 1100 ms failed once on a loaded Mac runner at 1131 ms. Test only. Row P203. Proof: `test_G1_24_the_settle_bound_is_the_limit_plus_a_stated_margin`.
+**G1.24 G1.23's test holds on a loaded runner by design.** Its late line is written from inside the hook's wait (a launcher around the hook, test code), and the wait must begin again after it; its upper bounds are the hook's own `SETTLE_` values, read from its source, plus `SLOW_RUNNER_MARGIN_MS`. Planted copies of the hook that do not wait, ignore growth or wake past the limit fail it. Test only. Row P203. Proof: `test_G1_24_the_settle_bound_is_the_limit_plus_a_stated_margin`.
 
 ### G2 Refresh point tuned per folder
 `/pit-stop optimize` and a daily background tune read a folder's own session history and set its idle point, window and hook ceiling, moving one step at a time and checking each move before the next.

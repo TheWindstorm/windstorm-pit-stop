@@ -1,3 +1,4 @@
+import ast
 import calendar
 import glob
 import html
@@ -7303,6 +7304,132 @@ def test_G1_17_a_tool_call_cut_off_by_a_restart_is_a_break(tmp_path):
     assert run_hook(pay, tmp_path)[0] == 2
 
 
+SLOW_RUNNER_MARGIN_MS = 500   # G1.24: one stated margin for a slow, loaded runner (CI's Mac legs woke 131 and 146 ms late)
+
+
+def _settle_ms_of(hook):
+    """G1.24: the hook's own SETTLE_STEP, SETTLE_QUIET and SETTLE_LIMIT, in ms, read from its source, never written
+    in a test as numbers of their own."""
+    consts = {t.id: ast.literal_eval(v) for n in ast.parse(open(hook, encoding="utf-8").read()).body
+              if isinstance(n, ast.Assign) and isinstance(n.targets[0], ast.Tuple)
+              for t, v in zip(n.targets[0].elts, n.value.elts) if isinstance(t, ast.Name) and t.id.startswith("SETTLE_")}
+    return tuple(consts[k] * 1000 for k in ("SETTLE_STEP", "SETTLE_QUIET", "SETTLE_LIMIT"))
+
+
+_G1_TOOL_USE = {"type": "assistant", "message": {"content": [{"type": "tool_use", "id": "t1"}], "usage": usage(50000)}}
+_G1_RESULT = {"type": "user", "message": {"content": [{"type": "tool_result", "tool_use_id": "t1"}]}}
+# Test code, not the hook: runs HOOK in its own process as Claude Code does, and appends LINE to the transcript at the
+# hook's first wait step inside settle(), so the write lands after the wait began and before it could end (G1.24).
+_LATE_LAUNCHER = """import runpy, sys, time
+hook, tr, line, mark = sys.argv[1:5]
+real, done = time.sleep, []
+def sleep(s):
+    if not done and sys._getframe(1).f_code.co_name == 'settle':
+        done.append(1)
+        with open(tr, 'a') as f:
+            f.write(line + '\\n')
+        open(mark, 'w').close()
+    real(s)
+time.sleep = sleep
+sys.argv = [hook]
+runpy.run_path(hook, run_name='__main__')
+"""
+
+
+def _g1_run(work, hook, tr, launcher_args=None):
+    """Run HOOK (or the launcher around it) on transcript TR with its config under WORK: (exit code, last log line)."""
+    env = dict(os.environ, CLAUDE_CONFIG_DIR=str(work / "cfg"))
+    env.pop("PIT_STOP_CEILING", None)
+    argv = [sys.executable, "-I"] + (["-c", _LATE_LAUNCHER, hook] + launcher_args if launcher_args else [hook])
+    pay = {"trigger": "auto", "transcript_path": tr, "session_id": "settle01"}
+    r = subprocess.run(argv, input=json.dumps(pay), capture_output=True, text=True, encoding="utf-8", env=env)
+    logf = work / "cfg" / "pit-stop" / "precompact.log"
+    return r.returncode, (logf.read_text().splitlines()[-1] if logf.exists() else ""), r.stderr
+
+
+def _settle_of(line):
+    m = re.search(r"settle=(\d+)ms", line)
+    return int(m.group(1)) if m else None
+
+
+def _late_tail_problems(work, hook):
+    """G1.23 case 1 on HOOK: a tool_result written during the wait is read. [] when right, else what went wrong."""
+    work.mkdir(parents=True, exist_ok=True)
+    step, quiet, _ = _settle_ms_of(hook)
+    tr = transcript(work, "late", [_G1_TOOL_USE])
+    mark = work / "written-in-settle"
+    code, line, err = _g1_run(work, hook, tr, [str(tr), json.dumps(_G1_RESULT), str(mark)])
+    if not mark.exists():
+        return [f"no wait step in settle(): the line was never written during the wait ({code}, {err[-200:]})"]
+    out = []
+    if not (code == 2 and "mid-action:tool-result" in line and "tool-use" not in line):
+        out.append(f"not judged from the late result: {line}")
+    s = _settle_of(line)
+    if s is None or s < step + quiet or "settle: limit" in line:   # growth seen after the first step: quiet begins again
+        out.append(f"the wait did not begin again after the growth: {line}")
+    return out
+
+
+def _bound_problems(work, hook):
+    """G1.23 case 2 on HOOK: a file growing past the limit; the limit holds within the stated margin, is logged, and
+    the session is still judged. [] when right."""
+    import threading
+    work.mkdir(parents=True, exist_ok=True)
+    _, _, limit = _settle_ms_of(hook)
+    tr = transcript(work, "grow", [_G1_TOOL_USE])
+    stop = threading.Event()
+
+    def grow():
+        while not stop.is_set():
+            with open(tr, "a") as f:
+                f.write("\n")
+            time.sleep(0.03)
+    w = threading.Thread(target=grow)
+    w.start()
+    t0 = time.monotonic()
+    code, line, _ = _g1_run(work, hook, tr)
+    took = time.monotonic() - t0
+    stop.set()
+    w.join()
+    out = []
+    if not (code == 2 and "mid-action:tool-use" in line and "settle: limit" in line):
+        out.append(f"not held at the limit: {line}")
+    s = _settle_of(line)
+    if s is None or not limit <= s <= limit + SLOW_RUNNER_MARGIN_MS:
+        out.append(f"settle {s} ms outside {limit:.0f} to {limit + SLOW_RUNNER_MARGIN_MS:.0f}: {line}")
+    if took >= (limit + SLOW_RUNNER_MARGIN_MS) / 1000 + 1.0:   # plus one Python start
+        out.append(f"the call took {took:.2f} s")
+    return out
+
+
+def test_G1_24_the_settle_bound_is_the_limit_plus_a_stated_margin(tmp_path):
+    """G1.24 (P203): G1.23's test holds on a slow, loaded runner by design: its bounds come from the hook's own
+    limit plus one named margin, and its late line is written from inside the hook's wait, not on a clock of the
+    test's own. Shown on planted copies of the hook (the hook itself is not changed): one that does not wait and one
+    that ignores growth are caught; one with another limit is bounded by that limit."""
+    src = open(HOOK, encoding="utf-8").read()
+
+    def planted(name, old, new):
+        assert src.count(old) == 1, old                                                  # premise: the text is there
+        p = tmp_path / name / "hook.py"
+        p.parent.mkdir(parents=True)
+        p.write_text(src.replace(old, new), encoding="utf-8")
+        return str(p)
+
+    no_wait = planted("no-wait", "    t0 = time.monotonic()\n    quiet_from, last = t0, os.path.getsize(path)\n",
+                      "    return 0, False\n")
+    assert "no wait step" in " ".join(_late_tail_problems(tmp_path / "w1", no_wait))
+    blind = planted("blind", "        if size != last:\n", "        if False:\n")
+    assert "did not begin again" in " ".join(_late_tail_problems(tmp_path / "w2", blind))
+    _, _, limit = _settle_ms_of(HOOK)
+    short = planted("short", f"SETTLE_LIMIT = 0.05, 0.2, {limit / 1000}", "SETTLE_LIMIT = 0.05, 0.2, 0.6")
+    assert _settle_ms_of(short)[2] == 600 and _bound_problems(tmp_path / "w3", short) == []
+    late = planted("late", "            return round((now - t0) * 1000), True\n",       # wakes well past its limit
+                   f"            time.sleep({(SLOW_RUNNER_MARGIN_MS + 200) / 1000})\n"
+                   "            return round((time.monotonic() - t0) * 1000), True\n")
+    assert any("outside" in x for x in _bound_problems(tmp_path / "w4", late))
+
+
 def test_G1_23_the_hook_reads_a_tail_written_late(tmp_path):
     """G1.23 (P131 part 2): Claude Code can write the newest line DURING the hook (seen once, 0.10 to 0.15 s after
     its start). Before its read the hook re-reads the transcript's size every 50 ms and stops at the first unchanged
@@ -7322,46 +7449,15 @@ def test_G1_23_the_hook_reads_a_tail_written_late(tmp_path):
     result = {"type": "user", "message": {"content": [{"type": "tool_result", "tool_use_id": "t1"}]}}
     payload = lambda tr, trig="auto": {"trigger": trig, "transcript_path": tr, "session_id": "settle01"}
 
-    # 1. a planted writer appends the tool_result 150 ms after the hook starts: the hook judges from the result
-    tr = transcript(tmp_path, "late", [tool_use])
+    STEP_MS, QUIET_MS, LIMIT_MS = _settle_ms_of(HOOK)
+    assert _late_tail_problems(tmp_path / "c1", HOOK) == []        # 1. a tail written during the wait is read (G1.24)
+    assert _bound_problems(tmp_path / "c2", HOOK) == []            # 2. a file growing past the limit: the bound holds
 
-    def late():
-        time.sleep(0.15)
-        with open(tr, "a") as f:
-            f.write(json.dumps(result) + "\n")
-    w = threading.Thread(target=late)
-    w.start()
-    code, _ = run_hook(payload(tr), tmp_path)
-    w.join()
-    line = logged()
-    assert code == 2 and "mid-action:tool-result" in line and "tool-use" not in line, line
-    assert settle_ms(line) is not None and "settle: limit" not in line, line
-
-    # 2. a file that keeps growing past 1 s: the bound holds, "settle: limit" is logged, the session is still judged
-    tr = transcript(tmp_path, "grow", [tool_use])
-    stop = threading.Event()
-
-    def grow():
-        while not stop.is_set():
-            with open(tr, "a") as f:
-                f.write("\n")
-            time.sleep(0.03)
-    w = threading.Thread(target=grow)
-    w.start()
-    t0 = time.monotonic()
-    code, _ = run_hook(payload(tr), tmp_path)
-    took = time.monotonic() - t0
-    stop.set()
-    w.join()
-    line = logged()
-    assert code == 2 and "mid-action:tool-use" in line and "settle: limit" in line, line
-    assert 1000 <= settle_ms(line) <= 1100 and took < 2.0, (line, took)
-
-    # 3. an unchanged file adds about 200 ms
+    # 3. an unchanged file adds about the quiet window
     tr = transcript(tmp_path, "still", [tool_use, result, a("text")])
     code, _ = run_hook(payload(tr), tmp_path)
     line = logged()
-    assert code == 0 and "break:turn-ended" in line and 200 <= settle_ms(line) <= 320, line
+    assert code == 0 and "break:turn-ended" in line and QUIET_MS <= settle_ms(line) <= QUIET_MS + SLOW_RUNNER_MARGIN_MS, line
 
     # 4. a manual /compact never waits
     code, _ = run_hook(payload(tr, "manual"), tmp_path)
