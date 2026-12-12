@@ -209,7 +209,9 @@ def hook_python_answers(run=None, path=None):
     """G1.21: True when python3 or python runs Python here, by the hooks' own probe (-I -c pass, nothing read or
     written). Asked on Windows only, and only where a session shows no hook: there both names can be the Microsoft
     Store's app alias, and then every hook exits 0 and says nothing. G2.41: each name is run by the full path the
-    hooks' shell finds along PATH, never by a bare name (status run with py -3 would find a Python no hook reaches)."""
+    hooks' shell finds along PATH, never by a bare name (status run with py -3 would find a Python no hook reaches).
+    G1.25 (row P217): the child is told PYTHON_MANAGER_AUTOMATIC_INSTALL=0, as the hooks are, so python.org's install
+    manager installs no runtime for the probe."""
     given = path is not None
     path = os.environ.get("PATH", "") if path is None else path
     if run is None and not given and path in _HOOK_PY:
@@ -223,7 +225,8 @@ def hook_python_answers(run=None, path=None):
             continue
         try:
             if go([f, "-I", "-c", "pass"], stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
-                  stderr=subprocess.DEVNULL, timeout=20).returncode == 0:
+                  stderr=subprocess.DEVNULL, timeout=20,
+                  env=dict(os.environ, PYTHON_MANAGER_AUTOMATIC_INSTALL="0")).returncode == 0:   # G1.25: install nothing
                 ok = True
                 break
         except (OSError, subprocess.SubprocessError):

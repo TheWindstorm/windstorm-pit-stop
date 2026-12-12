@@ -2985,6 +2985,20 @@
    "proven": "",
    "moved_why": "",
    "moved_by_person": ""
+  },
+  {
+   "id": "P217",
+   "codon": "G1.25",
+   "issue": 302,
+   "owner": "maintainer",
+   "first_ship_in": "0.6.5",
+   "ship_in": "0.6.5",
+   "seen": "2026-12-11, on a Windows account where python.org's Python install manager was the only Python: a bare `python3 -I -c pass` installed a Python runtime and asked nothing (seen once, by another skill's walk; a second walk saw the manager refuse instead, and the difference is not yet named). Read the same day in v0.6.4's hooks/hooks.json: all three hook commands (PreCompact, Stop, SessionStart) open with exactly that probe, `python3 -I -c pass`, its output thrown away, then `python -I -c pass`, then exec the one that answered. So where only the manager is there, the first session start may install a runtime that nobody asked for and nobody sees. The status's own probe (`hook_python_answers` in scripts/needs_you.py, Windows only) runs the same two names. Also 2026-12-11, in a desktop logon on a Windows account: python.org's installer, Install Now with its defaults, left `python.exe` off PATH and put only its launcher `py` on the user PATH (seen by another skill's walk). Pit Stop's hooks try `python3` and `python` and never `py`, so there they find only the Store's stand-ins, which run no Python, and every hook exits 0 and says nothing: no hold at an automatic refresh, no Stop ask, no SessionStart line, the whole skill quietly off on the default install.",
+   "promise": "Every hook command opens with `export PYTHON_MANAGER_AUTOMATIC_INSTALL=0;`, so the probe and the exec both run with python.org's install manager told to install nothing; the status's probe hands its child the same variable. Each hook tries `python3`, then `python`, then `py -3`, all after the export, and runs the hook's script with the first that answers. A second proof before the tag, on a Windows desktop logon: Install Now with its defaults, then a Claude Code session with the plugin, and the SessionStart hook's line is seen to start under `py`. Before 0.6.5's tag, a wiped Windows seat with only the install manager starts a Claude Code session with the plugin, and the manager's runtimes and install folder read before and after show nothing installed.",
+   "test": "test_G1_25_no_hook_lets_the_install_manager_install_a_runtime",
+   "proven": "",
+   "moved_why": "",
+   "moved_by_person": ""
   }
  ],
  "declined": []

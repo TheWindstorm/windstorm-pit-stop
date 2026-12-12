@@ -856,6 +856,64 @@ def test_G1_19_a_hook_goes_on_where_no_python_3_answers(tmp_path):
             assert os.listdir(home) == [], (name, event)
 
 
+
+MANAGER_OFF = "export PYTHON_MANAGER_AUTOMATIC_INSTALL=0; "
+
+
+def test_G1_25_no_hook_lets_the_install_manager_install_a_runtime(tmp_path):
+    """Row P217 (seen 2026-12-11 on a Windows account where python.org's Python install manager was the only Python: a
+    bare `python3 -I -c pass`, the hooks' own probe, installed a runtime and asked nothing). Every hook command opens with
+    the export, so the probe and the exec both run with the manager told to install nothing; so does the status's probe
+    (needs_you.hook_python_answers), the one place the scripts start a Python by its name."""
+    import shutil
+    hooks = json.load(open(os.path.join(ROOT, "hooks", "hooks.json"), encoding="utf-8"))["hooks"]
+    cmds = [(e, h["command"]) for e, groups in hooks.items() for g in groups for h in g["hooks"]]
+    assert len(cmds) >= 3
+    for event, c in cmds:
+        assert c.startswith(MANAGER_OFF), (event, c[:80])
+        # python3, then python, then py -3 (python.org's Install Now puts only py on PATH), each after the export
+        at = [c.find(x) for x in ("python3 -I -c pass", " python -I -c pass", "py -3 -I -c pass")]
+        assert 0 < at[0] < at[1] < at[2], (event, at, c)
+    # the status's probe hands the child the same word
+    d = tmp_path / "bin"
+    d.mkdir()
+    for n in ("python3", "python"):
+        with open(d / n, "w", newline="\n") as f:
+            f.write("#!/bin/sh\nexit 9\n")
+        (d / n).chmod(0o755)
+    seen = []
+    def run(argv, **kw):
+        seen.append((os.path.basename(argv[0]), (kw.get("env") or {}).get("PYTHON_MANAGER_AUTOMATIC_INSTALL")))
+        return subprocess.CompletedProcess(argv, 9)
+    sys.path.insert(0, os.path.join(ROOT, "scripts"))
+    import needs_you
+    assert needs_you.hook_python_answers(run=run, path=str(d)) is False
+    assert [v for _, v in seen] == ["0"] * len(seen) and len(seen) == 2, seen
+    from _hookshell import posix_sh
+    sh = posix_sh()
+    if sh is None and (os.name == "nt" or not shutil.which("sh")):   # the same as `sh is None`, read from the machine
+        pytest.skip("needs a POSIX sh")
+    # the hooks' own run: each name the hook starts writes down what the manager was told, then does not answer
+    log = tmp_path / "told.txt"
+    for n, code in (("python3", 9), ("python", 9), ("py", 0)):   # only py answers: Install Now's defaults
+        with open(d / n, "w", newline="\n") as f:   # never \r\n on Windows: Git Bash would read "/bin/sh\r"
+            f.write(f"#!/bin/sh\necho \"{n} ${{PYTHON_MANAGER_AUTOMATIC_INSTALL-unset}} $1 $2 $3\" >> '{_hook_path(log)}'\n"
+                    f"exit {code}\n")
+        (d / n).chmod(0o755)
+    home = tmp_path / "home"
+    home.mkdir()
+    for event, c in cmds:
+        log.write_text("")
+        env = _child_env({"HOME": str(home), "CLAUDE_CONFIG_DIR": str(home / "cfg"), "CLAUDE_PLUGIN_ROOT": _hook_path(ROOT),
+                          "PATH": str(d), "TMUX_TMPDIR": os.environ["TMUX_TMPDIR"]})
+        env.pop("PYTHON_MANAGER_AUTOMATIC_INSTALL", None)
+        r = subprocess.run([sh, "-c", c], input="{}", capture_output=True, text=True, encoding="utf-8", env=env)
+        assert (r.returncode, r.stdout) == (0, ""), (event, r)
+        got = [x.split()[:5] for x in log.read_text().splitlines()]
+        assert got == [["python3", "0", "-I", "-c", "pass"], ["python", "0", "-I", "-c", "pass"],
+                       ["py", "0", "-3", "-I", "-c"], ["py", "0", "-3", "-I", got[-1][4]]], (event, got)
+        assert got[-1][4].endswith(".py"), (event, got)   # the hook's own script, run by py -3
+
 # ---------------------------------------------------------------- 0.2.0
 
 def test_G1_7_hook_instructions_can_be_switched_off_or_extended(tmp_path):
@@ -1466,7 +1524,7 @@ def test_G1_12_every_hook_command_uses_the_python_probe_and_the_stop_command_pas
     for event, files in (("PreCompact", "precompact_wait_for_break.py"), ("Stop", "stop_pit_stop.py"),
                          ("SessionStart", "session_start.py")):
         command = hooks[event][0]["hooks"][0]["command"]
-        assert command.startswith(f'F="${{CLAUDE_PLUGIN_ROOT}}/hooks/{files}"; [ -f "$F" ] || exit 0; P=python3; python3 -I -c pass')
+        assert command.startswith(MANAGER_OFF + f'F="${{CLAUDE_PLUGIN_ROOT}}/hooks/{files}"; [ -f "$F" ] || exit 0; P=python3; python3 -I -c pass')
         assert os.path.exists(os.path.join(ROOT, "hooks", files))
     assert hooks["PreCompact"][0]["matcher"] == "auto"
     asks = tmp_path / "cfg" / "pit-stop" / "asks"

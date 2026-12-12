@@ -131,6 +131,8 @@ An automatic compaction is held by a PreCompact hook until the session reaches a
 
 **G1.24 G1.23's test holds on a loaded runner by design.** Its late line is written from inside the hook's wait (a launcher around the hook, test code), and the wait must begin again after it, read from the wait's own `quiet_from`, never a clock; its upper bounds are the hook's own `SETTLE_` values plus `SLOW_RUNNER_MARGIN_MS`. Planted copies that do not wait, ignore growth (also woken late) or wake past the limit fail it. Test only. Row P203. Proof: `test_G1_24_the_settle_bound_is_the_limit_plus_a_stated_margin`.
 
+**G1.25 No hook lets the install manager install a runtime, and every hook finds py.** Every hook command opens with `export PYTHON_MANAGER_AUTOMATIC_INSTALL=0;`, then tries `python3`, `python`, then `py -3` (python.org's Install Now puts only `py` on PATH); the status's probe passes the same variable. Seen 2026-12-11. Before the tag: a manager-only seat shows nothing installed, and an Install Now desktop shows SessionStart under `py`. Row P217. Proof: `test_G1_25_no_hook_lets_the_install_manager_install_a_runtime`.
+
 ### G2 Refresh point tuned per folder
 `/pit-stop optimize` and a daily background tune read a folder's own session history and set its idle point, window and hook ceiling, moving one step at a time and checking each move before the next.
 
