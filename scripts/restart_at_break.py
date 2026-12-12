@@ -230,7 +230,11 @@ NOTE_MAX = 560          # the longest note ever typed: Claude Code folds longer 
                         # block, the box then no longer shows our text, and the note is (safely) never sent
 KEY_NAME_MAX = 40       # letters of a session's name kept in its state key (the key is in a path that is typed)
 REARM_MAX_AGE = 7200    # a re-arm list older than this is history, not a session waiting to be told
-DIALOG = re.compile(r"Do you want|" + PROMPT + r" \d+\.|Enter to confirm|\(y/n\)")
+# G4.88 (row P220): Claude Code's account screen ("belongs to another account", its options under an indented cursor, a
+# foot in lower case) is a dialog by each of its signs; Enter there picks "Exit Claude Code". The slash-command
+# list's cursor row is indented too and is not a dialog.
+DIALOG = re.compile(r"Do you want|" + PROMPT + r" \d+\.|(?i:enter to confirm)|\(y/n\)|belongs to another account|"
+                    r"^[ \t]+" + PROMPT + r" (?!/)\S", re.M)
 SEARCH = re.compile(r"\s*search prompts:")   # Claude Code's search of earlier prompts (G4.66): its row under the box
 TRUST_WORDS = ("Yes, I trust this folder", "Do you trust the files in this folder")   # Claude Code's folder-trust question
 TRUST_SAID = "waiting at Claude Code's folder-trust question: the person's choice"     # G4.51 (row P101), word for word

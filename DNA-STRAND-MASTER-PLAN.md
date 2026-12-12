@@ -445,7 +445,7 @@ The helper `scripts/restart_at_break.py` types `/compact`, `/restart` or a short
 
 **G4.87 A home-folder session is told to run in a folder of its own (open).** For a session the helper skips because its folder is the home folder (Claude Code asks the folder-trust question there at each start, and Pit Stop never answers it), `trust_said()` in `scripts/pitstop_common.py` names the cause and the one next step in the fleet log and the needs-you list: run that session in a folder of its own. Row P215. Proof: `test_G4_87_a_home_folder_session_is_told_to_run_in_a_folder_of_its_own`.
 
-**G4.88 Claude Code's account screen is a dialog by its own signs (open).** `rows_busy()` in `scripts/restart_at_break.py` is True where the account screen shows, by each sign alone: "belongs to another account", an indented `❯` cursor row not of the slash-command list, an "enter to confirm" foot in any case, whatever stands above. The input-box read is not the only guard: `type_line()` types nothing there. A reply quoting them above an empty box is not one. Row P220. Proof: `test_G4_88_the_account_screen_is_a_dialog_by_its_own_signs`.
+**G4.88 Claude Code's account screen is a dialog by its own signs.** `rows_busy()` in `scripts/restart_at_break.py` is True where the account screen shows, by each sign alone: "belongs to another account", an indented `❯` cursor row not of the slash-command list, an "enter to confirm" foot in any case, whatever stands above. The input-box read is not the only guard: `type_line()` types nothing there. A reply quoting them above an empty box is not one. Row P220. Proof: `test_G4_88_the_account_screen_is_a_dialog_by_its_own_signs`.
 
 ### G5 Hook reload
 
