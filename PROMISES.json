@@ -2999,6 +2999,20 @@
    "proven": "2026-12-12, both proofs the promise names, at b39aee8 on Windows 11 seats read clean first: with only the install manager 26.5, over ssh, a session's SessionStart hook, and the hooks' other two commands run by hand through Git Bash as hooks.json gives them, installed nothing (the manager's runtimes, its folder and HKCU Software\\Python read before and after; v0.6.4's bare probe on the same seat installed Python 3.14.11); after Install Now at a desktop logon, the SessionStart hook's script ran under py, read by the file it writes on a resume (v0.6.4's hooks wrote none). Sessions not signed in; Windows 10 not seen.",
    "moved_why": "",
    "moved_by_person": ""
+  },
+  {
+   "id": "P218",
+   "codon": "G2.48",
+   "issue": 303,
+   "owner": "maintainer",
+   "first_ship_in": "0.6.6",
+   "ship_in": "0.6.6",
+   "seen": "2026-12-12, seen three times on lab Windows 11 seats with Claude Code 2.1.346 from Anthropic's native installer, once at a desktop logon (by another skill's walk) and twice at a network logon over ssh by install.ps1, on seats read clean first: the installer finished and said \"Native installation exists but C:\\Users\\<account>\\.local\\bin is not in your PATH. Add it by opening: System Properties → Environment Variables → Edit User PATH → New → Add the path above. Then restart your terminal.\", and the user PATH read after held no .local\\bin. So in a terminal there `claude` is not found by name until that hand step and a new terminal. Read the same day in the README at the 0.6.5 rows head: the terminal form of steps 1 and 2 (`claude plugin marketplace add`, `claude plugin install`), the two update lines, the uninstall line and the issue list's `claude --version` run `claude` by name and say nothing of it.",
+   "promise": "Beside each README line a person runs in a terminal that starts `claude` by name (the terminal form of steps 1 and 2, the two update lines, the uninstall line, and `claude --version` in the issue list), the README says what to do on Windows when `claude` is not found: Claude Code's native installer was seen, on 2.1.346, to leave `%USERPROFILE%\\.local\\bin` off the user PATH and say so when it finished; add that folder to the user PATH and open a new terminal, or run `claude` by its full path, `%USERPROFILE%\\.local\\bin\\claude.exe`. The words say what was seen and on which version, never that the installer always does it.",
+   "test": "test_G2_48_on_windows_each_claude_line_says_what_to_do_when_claude_is_not_found",
+   "proven": "",
+   "moved_why": "",
+   "moved_by_person": ""
   }
  ],
  "declined": []

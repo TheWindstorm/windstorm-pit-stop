@@ -1954,6 +1954,30 @@ def test_G2_47_on_windows_the_catalog_add_says_git_is_needed():
             "PowerShell: `$env:PYTHON_MANAGER_AUTOMATIC_INSTALL='0'; <python> -I ...`") in skill
 
 
+CLAUDE_BY_NAME = ("claude plugin marketplace add TheWindstorm/windstorm-pit-stop",
+                  "claude plugin install windstorm-pit-stop@thewindstorm",
+                  "claude plugin marketplace update thewindstorm",
+                  "claude plugin update windstorm-pit-stop@thewindstorm",
+                  "`claude plugin uninstall windstorm-pit-stop@thewindstorm`",
+                  "`claude --version`")
+
+
+def test_G2_48_on_windows_each_claude_line_says_what_to_do_when_claude_is_not_found():
+    """Row P218 (seen 2026-12-12 three times on lab Windows 11 seats with Claude Code 2.1.346: the native installer left
+    .local\\bin off the user PATH and said so, so in a terminal `claude` was not found by name). Within six lines of the
+    first README line holding each command a person types with claude by name, a Windows line names the folder, the user
+    PATH, a new terminal, the full path and the version it was seen on; no such line says the installer always does it."""
+    lines = open(os.path.join(ROOT, "README.md"), encoding="utf-8").read().splitlines()
+    first = {c: next((i for i, x in enumerate(lines) if c in x), None) for c in CLAUDE_BY_NAME}
+    assert None not in first.values(), [c for c, i in first.items() if i is None]       # the premise: each line is there
+
+    def note(x):
+        return all(w in x for w in ("Windows", ".local\\bin", "PATH", "new terminal", "claude.exe", "2.1.346"))
+    missing = [c for c, at in first.items() if not any(note(x) for x in lines[max(0, at - 6):at + 7])]
+    assert not missing, missing
+    assert not [x for x in lines if note(x) and re.search(r"\balways\b", x, re.I)]
+
+
 def test_G4_87_a_home_folder_session_is_told_to_run_in_a_folder_of_its_own(tmp_path, monkeypatch, capsys):
     """Row P215 (2026-12-11: a fleet run on a machine of ours skipped three sessions that run in the home folder, which
     Claude Code asks to trust at every start). Pit Stop never answers that question and has no switch to; the way on is

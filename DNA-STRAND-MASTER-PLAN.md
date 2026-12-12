@@ -230,6 +230,8 @@ An automatic compaction is held by a PreCompact hook until the session reaches a
 
 **G2.47 On Windows the install says Git is needed, and its python lines tell the install manager to install nothing.** Under step 1, the README and INSTALL-FOR-AGENTS.md say step 1 needs Git on Windows, and to install Git for Windows from git-scm.com, then do step 1 again. Their Windows python lines and SKILL.md's name `py -3` first and set `PYTHON_MANAGER_AUTOMATIC_INSTALL` in each shell's form. Seen 2026-12-11 on lab Windows 11 accounts, and again 2026-12-12 on one read clean first. Row P216. Proof: `test_G2_47_on_windows_the_catalog_add_says_git_is_needed`.
 
+**G2.48 On Windows each README line that runs claude by name says what to do when claude is not found (open).** Beside the terminal form of steps 1 and 2, the two update lines, the uninstall line and the issue list's `claude --version`, the README says for Windows: the native installer was seen on 2.1.346 to leave `.local\bin` off the user PATH; add it and open a new terminal, or run claude by its full path. Row P218. Proof: `test_G2_48_on_windows_each_claude_line_says_what_to_do_when_claude_is_not_found`.
+
 ### G3 Shared readers
 One shared module, `scripts/pitstop_common.py`, plus the hook generation file, reads Claude Code's transcripts, session listings, plugin records and Pit Stop's own state the same way for every part of the plugin.
 
