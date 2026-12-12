@@ -3013,6 +3013,20 @@
    "proven": "",
    "moved_why": "",
    "moved_by_person": ""
+  },
+  {
+   "id": "P219",
+   "codon": "G2.49",
+   "issue": 304,
+   "owner": "maintainer",
+   "first_ship_in": "0.6.5",
+   "ship_in": "0.6.5",
+   "seen": "2026-12-12, seen once by another skill's walk on a lab Windows 11 Pro seat read clean first, with only python.org's Python install manager 26.5 and `PYTHON_MANAGER_AUTOMATIC_INSTALL` unset: `python3 -I` on a script path that does not exist (that skill's Linux and macOS uninstall line, typed in Windows PowerShell) installed Python 3.14.11 by itself in about 12 seconds, then said it could not open the file. Windows PowerShell hands a leading `~` to `python3` unexpanded, so such a path is read from the working folder and is not found. Read the same day in the README of the released 0.6.4 (the same file on main): `python3 -I <plugin>/scripts/install_method.py`, the fleet launcher line `python3 -I ~/.claude/plugins/cache/thewindstorm/windstorm-pit-stop/0.6.2/scripts/setup.py`, `python3 -I scripts/setup.py --leave-out`, `python3 -I scripts/setup.py --undo`, the two `python3 -m pytest` lines and `python3 --version`, and `python3 --version` in INSTALL-FOR-AGENTS.md: none says it is for Linux and macOS, and no Windows line says that a `python3` line installs a Python even when its script is missing. The Windows forms of these lines are row P216's.",
+   "promise": "Every line of the README and INSTALL-FOR-AGENTS.md that runs `python3` says in its own sentence that it is for Linux and macOS (for a line in a code block, the sentence that leads into the block), and the README says for Windows: with only python.org's Python install manager there, a `python3` line installs a Python by itself, even when its script is missing, and a `~` path typed in PowerShell is not expanded, so its script is not found; type the line's Windows form instead. The Windows forms stay row P216's.",
+   "test": "test_G2_49_each_python3_line_is_for_linux_and_macos_and_windows_is_told_a_missing_script_installs_a_python",
+   "proven": "",
+   "moved_why": "",
+   "moved_by_person": ""
   }
  ],
  "declined": []

@@ -232,6 +232,8 @@ An automatic compaction is held by a PreCompact hook until the session reaches a
 
 **G2.48 On Windows each README line that runs claude by name says what to do when claude is not found (open).** Beside the terminal form of steps 1 and 2, the two update lines, the uninstall line and the issue list's `claude --version`, the README says for Windows: the native installer was seen on 2.1.346 to leave `.local\bin` off the user PATH; add it and open a new terminal, or run claude by its full path. Row P218. Proof: `test_G2_48_on_windows_each_claude_line_says_what_to_do_when_claude_is_not_found`.
 
+**G2.49 Each python3 line says it is for Linux and macOS, and Windows is told a missing script still installs a Python (open).** Every README and INSTALL-FOR-AGENTS.md line that runs `python3` says it is for Linux and macOS. The README tells Windows: with only python.org's install manager, a `python3` line installs a Python even when its script is missing, and PowerShell leaves a `~` path unexpanded. Row P219. Proof: `test_G2_49_each_python3_line_is_for_linux_and_macos_and_windows_is_told_a_missing_script_installs_a_python`.
+
 ### G3 Shared readers
 One shared module, `scripts/pitstop_common.py`, plus the hook generation file, reads Claude Code's transcripts, session listings, plugin records and Pit Stop's own state the same way for every part of the plugin.
 

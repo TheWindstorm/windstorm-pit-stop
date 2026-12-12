@@ -1978,6 +1978,41 @@ def test_G2_48_on_windows_each_claude_line_says_what_to_do_when_claude_is_not_fo
     assert not [x for x in lines if note(x) and re.search(r"\balways\b", x, re.I)]
 
 
+PY3_RUN = re.compile(r"python3 (?:-I|-m|-X|--version)")
+
+
+def _lead_sentence(lines, i):
+    """The line itself, or for a line inside a ``` block, the last prose line above the block."""
+    opened = None
+    for j in range(i):
+        if lines[j].startswith("```"):
+            opened = None if opened is not None else j
+    if opened is None:
+        return lines[i]
+    k = opened - 1
+    while k >= 0 and not lines[k].strip():
+        k -= 1
+    return lines[k] if k >= 0 else ""
+
+
+def test_G2_49_each_python3_line_is_for_linux_and_macos_and_windows_is_told_a_missing_script_installs_a_python():
+    """Row P219 (seen 2026-12-12 once, by another skill's walk, on a lab Windows 11 Pro seat read clean first with only
+    python.org's install manager 26.5: `python3 -I` on a script path that does not exist installed Python 3.14.11 by
+    itself, and Windows PowerShell hands a leading ~ to python3 unexpanded). Every README and INSTALL-FOR-AGENTS.md line
+    that runs python3 says "for Linux and macOS" (a line in a code block: the prose line leading into it), and one README
+    line tells Windows that a python3 line installs a Python even when its script is missing. Windows forms: row P216."""
+    bare = []
+    for name in ("README.md", "INSTALL-FOR-AGENTS.md"):
+        lines = open(os.path.join(ROOT, name), encoding="utf-8").read().splitlines()
+        at = [i for i, x in enumerate(lines) if PY3_RUN.search(x)]
+        assert at, name                                                      # the premise: such lines are there
+        bare += [(name, i + 1) for i in at if "for Linux and macOS" not in _lead_sentence(lines, i)]
+    assert not bare, bare
+    readme = open(os.path.join(ROOT, "README.md"), encoding="utf-8").read().splitlines()
+    words = ("Windows", "install manager", "`python3`", "missing", "installs a Python", "`~`", "PowerShell")
+    assert [x for x in readme if all(w in x for w in words)]
+
+
 def test_G4_87_a_home_folder_session_is_told_to_run_in_a_folder_of_its_own(tmp_path, monkeypatch, capsys):
     """Row P215 (2026-12-11: a fleet run on a machine of ours skipped three sessions that run in the home folder, which
     Claude Code asks to trust at every start). Pit Stop never answers that question and has no switch to; the way on is
