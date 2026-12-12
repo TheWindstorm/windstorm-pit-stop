@@ -189,6 +189,36 @@ def older_install_lines(o, share=False):
                              o["command"].replace(shlex.quote(o["folder"]), where).replace(o["folder"], where))]
 
 
+def start_window(folder, environ=None):
+    """G2.39: the window this session's start set (CLAUDE_CODE_AUTO_COMPACT_WINDOW in the checkup's own
+    environment: a value passed with --settings, or a host program's launch environment, puts it there) when
+    it is not the one Pit Stop gives this session (its lane profile, then the folder's). Unset, not a number,
+    or equal: None. Only inside a Claude Code session (CLAUDE_CODE_SESSION_ID or CLAUDECODE set): a checkup run
+    by hand from a terminal whose shell exports the value has no session to speak of, and says nothing.
+    Reads only; writes nothing."""
+    env = os.environ if environ is None else environ
+    if not (env.get("CLAUDE_CODE_SESSION_ID") or env.get("CLAUDECODE")):
+        return None
+    v = str(env.get(pc.WINDOW_ENV) or "").strip()
+    if not v.isdigit() or int(v) <= 0:
+        return None
+    given = pc.points(folder, env.get("CLAUDE_CODE_SESSION_ID") or None).get("window")
+    if given == int(v):
+        return None
+    return {"folder": folder, "start": int(v), "given": given}
+
+
+def start_window_lines(w, share=False):
+    if not w:
+        return []
+    where = label(w["folder"]) if share else w["folder"]
+    mine = (f"Pit Stop's window for {where} is {pc.fmt_k(w['given'])}, for sessions started without that value"
+            if w.get("given") else f"Pit Stop sets no window for {where}")
+    return [f"This session runs with a {pc.fmt_k(w['start'])} window: the session's start set it "
+            f"({pc.WINDOW_ENV}={w['start']}, passed with --settings or by the program that started it). "
+            f"{mine}. Nothing was changed."]
+
+
 def registry_lines(claude_dir=None):
     """G12.8: while Claude Code's plugin registry cannot be read, the fleet helper changes no session; say so."""
     import launcher
@@ -198,12 +228,20 @@ def registry_lines(claude_dir=None):
             "changes no session until it can, and reads it again every pass."]
 
 
+NOT_READ_SAID = ("The session list from claude was not read: no running session's record is here, and the checkup runs no "
+                 "other program to ask, so whether any session runs, and which are waiting, could not be told. "
+                 "/pit-stop status asks Claude Code itself")   # G9.18 with G6.35: never "none running"
+NO_STATUS_SAID = ("Could not tell which sessions are waiting: no running session's record here gives its status, and the "
+                  "checkup runs no other program to ask. /pit-stop status asks Claude Code itself.")
+
+
 def collect(days=14, now=None, sessions=None):
     now = now or time.time()
-    unread = 0
+    unread, not_read = 0, None
     if sessions is None:
-        sessions, _ = pc.live_sessions()
+        sessions, source = pc.live_sessions(use_cli=False)   # G9.18: never `claude agents`, which can reach a network
         unread = pc.UNREAD_PIDS
+        not_read = pc.CLI_NOT_READ if source == "not read" else None if unread else NOT_READ_SAID   # a record unread: G3.13 says it
     newest = pc.newest_local_version()
     since = now - days * 86400
     budget = pc.config().get("budget")
@@ -219,7 +257,9 @@ def collect(days=14, now=None, sessions=None):
     k = {x: sum(s["kinds"][x] for s in stats) for x in ("mid_task", "prompt", "idle", "instant")}
     judged = k["mid_task"] + k["prompt"] + k["idle"]
     cfg = pc.config()
-    return {"at": now, "days": days, "newest": newest, "unread": unread, "sessions": rows, "folders": stats,
+    no_status = bool(rows) and not any(s.get("status") for s in sessions)   # G9.18: which sessions wait, not told here
+    return {"at": now, "days": days, "newest": newest, "unread": unread, "not_read": None if rows else not_read, "sessions": rows, "folders": stats,
+            "no_status": no_status,
             "hookless": hookless(sessions, now),
             "totals": {"sessions": len(rows), "on_newest": sum(1 for r in rows if r["behind_s"] is None and r["version"]),
                        "behind": sum(1 for r in rows if r["behind_s"] is not None),
@@ -230,15 +270,29 @@ def collect(days=14, now=None, sessions=None):
                        "saving_tokens_day": sum(s.get("saving_tokens_day") or 0 for s in stats)},
             "pitstop": {"auto_tune": cfg.get("auto_tune") is True, "fleet": pc.fleet_active()},
             "machine": machine_info(now), "older_install": older_install(os.getcwd()),
-            "registry": registry_lines()}
+            "start_window": start_window(os.getcwd()),
+            "registry": registry_lines(), "login_items": login_items_now()}
+
+
+def login_items_now():
+    """G12.64 (row P130): setup's Login Items block on a Mac where setup's launch agent is there; [] elsewhere. On a
+    Mac a read that fails is said in one line, with the error's class: an error is never an absence."""
+    try:
+        import setup as su
+        return su.login_items_lines()
+    except Exception as e:
+        if sys.platform != "darwin":
+            return []
+        return pc.login_items_unread(e)
 
 
 def machine_info(now):
     """install_method.machine() plus how long this machine has been behind, or None when it cannot be read."""
     try:
         import install_method as im
-        m = im.machine(os.getcwd(), now)
-        m["behind_s"] = im.behind_for(m, now)
+        m = im.machine(os.getcwd(), now, allowed=False, write=False)   # G6.40: asks no server, keeps no answer
+        m["released_from"], m["released_read"] = "kept", im.released_read(m["channel"])
+        m["behind_s"] = im.behind_for(m, now, write=False)
         m["lines"], m["share_lines"] = im.describe(m, now), im.describe(m, now, paths=False)
         return m
     except Exception:
@@ -280,12 +334,17 @@ def render_text(d, cmp_lines):
     t = d["totals"]
     out = [f"PIT STOP CHECKUP ({time.strftime('%a %Y-%m-%d %H:%M', time.localtime(d['at']))}, last {d['days']} days, your sessions on this computer only)",
            "",
-           f"{t['sessions']} Claude Code sessions running; {t['on_newest']} on the newest version installed ({d['newest'] or 'not found'})."
-           + pc.unread_said(d.get("unread", 0))]
+           (f"{d['not_read']}." if d.get("not_read") else
+            f"{t['sessions']} Claude Code sessions running; {t['on_newest']} on the newest version installed ({d['newest'] or pc.COULD_NOT_TELL})."
+            + pc.unread_said(d.get("unread", 0)))]
+    if d.get("no_status"):
+        out += [NO_STATUS_SAID]
     if d.get("machine"):
         out += [""] + d["machine"]["lines"]
     if d.get("older_install"):
         out += [""] + older_install_lines(d["older_install"])
+    if d.get("start_window"):
+        out += [""] + start_window_lines(d["start_window"])
     if d.get("registry"):
         out += [""] + d["registry"]
     waiting = sorted((r for r in d["sessions"] if r["waiting_s"] is not None), key=lambda r: -r["waiting_s"])
@@ -324,7 +383,7 @@ def render_text(d, cmp_lines):
         out += ["", f"{len(mem)} project(s) have a memory index past the {pc.MEMORY_LOAD_LINES} lines Claude Code loads: "
                     f"run /pit-stop reading in each."]
     out += ["", "What Pit Stop does now:",
-            "- holds an automatic refresh while a tool call is in flight (in every session with its hooks); it can let one run just after a tool result, due to be fixed in 0.6.5",
+            "- holds an automatic refresh while a tool call is in flight or its result is not yet answered (in every session with its hooks)",
             ("- daily tuning is ON: each project moves one step toward its fitted point and the step is measured"
              if d["pitstop"]["auto_tune"] else "- daily tuning is OFF: /pit-stop setup switches it on"),
             ("- sessions behind: " + pc.FLEET_WIN_SAID if sys.platform == "win32" else
@@ -335,6 +394,8 @@ def render_text(d, cmp_lines):
              if d["pitstop"]["fleet"] else "- sessions behind: type /restart in each at a break (or set up fleet mode, for tmux)")]
     if waiting:
         out.append("- sessions waiting on you: only you can answer them")
+    if d.get("login_items"):          # G12.64
+        out += ["", *d["login_items"]]
     if cmp_lines:
         out += [""] + cmp_lines
     return "\n".join(out) + "\n"
@@ -392,12 +453,14 @@ def render_html(d, cmp_lines, share=False):
               f"An estimate from your own history, not a measurement.</p>" if t["saving_usd_month"] > 0 else "")
     m = d.get("machine") or {}
     lines = (m.get("lines") if not share else m.get("share_lines")) or []
-    lines = lines + older_install_lines(d.get("older_install"), share) + (d.get("registry") or [])
+    lines = lines + older_install_lines(d.get("older_install"), share) + start_window_lines(d.get("start_window"), share) + (d.get("registry") or [])
     mach = ("<div class='card'><h2>Claude Code on this machine</h2><ul>" + "".join(f"<li>{e(x)}</li>" for x in lines)
             + "</ul></div>") if lines else ""
-    sent = ("Pit Stop asked Anthropic's download server for the newest version number; like any web request, "
-            "it reached Anthropic's server from your IP address; nothing else about you or your sessions was sent"
-            if m.get("released") and release_asked() else "nothing about you or your sessions was sent anywhere")
+    sent = "nothing about you or your sessions was sent anywhere"   # G6.40: the checkup asks no server
+    nost = f"<p class='mut'>{e(NO_STATUS_SAID)}</p>" if d.get("no_status") else ""   # G9.18
+    li = d.get("login_items") or []          # G12.64: the same block, its lines as written
+    logins = ("<div class='card'><h2>" + e(li[0].rstrip(":")) + "</h2><ul>" + "".join(f"<li>{e(x.strip())}</li>" for x in li[1:])
+              + "</ul></div>") if li else ""
     since = ("<div class='card'><h2>Since your first checkup</h2><ul>" + "".join(f"<li>{e(x[2:])}</li>" for x in cmp_lines[1:])
              + "</ul></div>") if cmp_lines else ""
     return f"""<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
@@ -412,25 +475,19 @@ your sessions on this computer only · counts and times, never what was said · 
 </div>
 <div class="card"><h2>Where your {t['compactions']} automatic refreshes landed</h2>
 <svg viewBox="0 0 760 54" width="100%" role="img" aria-label="Where refreshes landed">{''.join(bars)}</svg>
-<p class="mut">A refresh in the middle of a task summarises half-done work. Pit Stop holds it while a tool call is in flight; it can let one run just after a tool result (due to be fixed in 0.6.5).</p></div>
+<p class="mut">A refresh in the middle of a task summarises half-done work. Pit Stop holds it while a tool call is in flight or its result is not yet answered.</p></div>
 {since}
+{nost}
 {mach}
 {'<div class="card"><h2>Waiting on you</h2><ul>' + people + '</ul></div>' if people else ''}
 {'<div class="card"><h2>Behind the newest Claude Code (' + e(d['newest'] or '') + ')</h2><ul>' + behind + '</ul></div>' if behind else ''}
+{logins}
 <div class="card"><h2>By project</h2><table><tr><th>Project</th><th>Refreshes</th><th>Mid-task</th><th>Re-reads after</th>
 <th>Window now</th><th>Fitted</th><th>Modelled saving</th></tr>{''.join(rows)}</table>{saving}</div>
 <p class="mut">Made by Windstorm Pit Stop (github.com/TheWindstorm/windstorm-pit-stop). Pit Stop is an independent plugin. It is not made or
 endorsed by Anthropic. Prices: Anthropic list API prices as published on November 3, 2026.</p>
 </main></body></html>
 """
-
-
-def release_asked():
-    try:
-        import install_method as im
-        return im.release_check_allowed()
-    except Exception:
-        return False
 
 
 def save(d, page, share_page):

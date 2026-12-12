@@ -33,7 +33,7 @@ Requirements line, in its Install section, names the oldest version it runs on. 
 python3 --version
 ```
 
-On Windows run `python --version` instead (or `py -3 --version` where the Python launcher is): `python3` there is often the Microsoft Store's app alias, which prints "Python was not found" and exits 9009 even with Python installed. If `python` gives only that message too, Python is not installed.
+On Windows run it as `py -3` instead (python.org's launcher: its installer's Install Now, with its defaults, puts only `py` on PATH, not `python`), or as `python` where a Python is on PATH, with the variable that keeps python.org's Python install manager from installing a runtime unasked, in the form of the shell you run it in: Git Bash (Claude Code's Bash tool on Windows): `PYTHON_MANAGER_AUTOMATIC_INSTALL=0 py -3 --version`; PowerShell: `$env:PYTHON_MANAGER_AUTOMATIC_INSTALL='0'; py -3 --version` (as `python`, Git Bash (Claude Code's Bash tool on Windows): `PYTHON_MANAGER_AUTOMATIC_INSTALL=0 python --version`; PowerShell: `$env:PYTHON_MANAGER_AUTOMATIC_INSTALL='0'; python --version`). There `python3` is often the Microsoft Store's app alias, which prints "Python was not found" and exits 9009 even with Python installed. If `py` is not found and `python` gives only that message too, Python is not installed.
 
 If it is missing or older, tell the person, and go on only if they say so. Claude Code fetches the catalog with git:
 
@@ -54,6 +54,8 @@ It should end with `Successfully added marketplace: thewindstorm` (or, where it 
 https, and a line saying that SSH is not configured is no error. If it ends with `Failed to add marketplace`, **stop
 here**: do not go on to step 2, and show the person what it printed, word for word.
 
+On Windows, step 1 needs Git: Claude Code fetches the catalog with git. If it says git was not found, install Git for Windows from git-scm.com (your own install), then do step 1 again.
+
 ## 2. Install it
 
 ```bash
@@ -73,7 +75,9 @@ error suggests.
 
 ## 3. Setup is the person's choice
 
-Setup changes the person's settings: it switches on daily tuning and Pit Stop's own updates, and can offer fleet mode.
+Setup changes the person's settings: it switches on daily tuning and Claude Code's auto-update for the marketplace
+Pit Stop came from. The setting belongs to that marketplace, so it covers every plugin the person installed from it,
+not Pit Stop alone. Setup can also offer fleet mode.
 It shows a plan first and changes nothing until it is told to. Do not run setup's apply step yourself unless the
 person has read the plan and said yes.
 

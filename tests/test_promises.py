@@ -93,10 +93,26 @@ def due_problems(rows, now, have, text):
     return out
 
 
+def owed(r):
+    """What a row says is still to be seen on a real machine (row P41, G19.8): its 'proof_owed', or "" when that is
+    absent, empty or only spaces. Words in the 'proven' line are never read here."""
+    return str(r.get("proof_owed") or "").strip()
+
+
 def proof_problems(rows, now):
-    """The version after a row's needs its 'proven' line; it is not asked of a filed row."""
-    return [f"{r['id']} shipped in {r['ship_in']} and no real machine has proven it yet"
-            for r in rows if v(r["ship_in"]) < now and not is_filed(r) and not r.get("proven")]
+    """The version after a row's needs its 'proven' line and nothing in 'proof_owed' (G19.8, row P41); neither is asked
+    of a filed row. The one function that decides whether a shipped row is proven."""
+    out = []
+    for r in rows:
+        if v(r["ship_in"]) >= now or is_filed(r):
+            continue
+        if not r.get("proven"):
+            out.append(f"{r['id']} shipped in {r['ship_in']} and no real machine has proven it yet"
+                       + (f"; still owed: {owed(r)}" if owed(r) else ""))
+        elif owed(r):
+            out.append(f"{r['id']} shipped in {r['ship_in']} and is proven only in part; still owed on a real machine: "
+                       f"{owed(r)}")
+    return out
 
 
 def test_PROMISES_every_row_is_whole_and_its_codon_is_in_the_plan():
@@ -147,6 +163,40 @@ def test_PROMISES_the_gate_fails_where_its_version_cannot_be_read(tmp_path, monk
             monkeypatch.setitem(globals(), "defined_tests", set)
             with pytest.raises((OSError, ValueError, KeyError, TypeError, AttributeError)):
                 gate()
+
+
+def test_G19_8_a_row_that_still_owes_part_is_not_proven():
+    """Row P41, G19.8: a row may carry 'proof_owed', what is still to be seen on a real machine. The gate
+    counts a shipped row as proven only when its 'proven' is not empty and its 'proof_owed' holds nothing, and names
+    what is owed; words in the 'proven' line decide nothing. One function (proof_problems) decides, and the gate's own
+    test calls it too. The file's own rows first: read as a version after all of them, every row that owes is refused
+    with its owed words. Then rows made here."""
+    rows = load()["rows"]
+    owing = [r for r in rows if str(r.get("proof_owed") or "").strip() and not is_filed(r)]
+    assert owing, "no row of the file owes: nothing here would be read red first"
+    last = max(v(r["ship_in"]) for r in rows)
+    after = last[:2] + (last[2] + 1,)
+    said = proof_problems(owing, after)
+    for r in owing:
+        hit = [p for p in said if p.startswith(r["id"] + " ")]
+        assert len(hit) == 1 and r["proof_owed"].strip() in hit[0], (r["id"], said)
+    base = dict(rows[0], id="PZ", ship_in="0.0.1", first_ship_in="0.0.1", proven="seen on a stock guest")
+    for k in ("filed", "proof_owed"):
+        base.pop(k, None)
+    now = (0, 0, 2)
+    made = {
+        "owed with a proven line": (dict(base, proof_owed="the Mac half"), True),
+        "owed with no proven line": (dict(base, proven="", proof_owed="the Mac half"), True),
+        "words in the line, no field": (dict(base, proven="seen on Linux. Not proven yet: the Mac half"), False),
+        "an empty field": (dict(base, proof_owed=""), False),
+        "a field of spaces": (dict(base, proof_owed="   "), False),
+        "owed, shipping in the version itself": (dict(base, ship_in="0.0.2", proof_owed="the Mac half"), False),
+    }
+    for what, (row, refused) in made.items():
+        got = proof_problems([row], now)
+        assert bool(got) == refused, (what, got)
+        if refused and row.get("proven"):
+            assert "the Mac half" in got[0], (what, got)
 
 
 def test_PROMISES_a_filed_row_names_whose_word_and_when():

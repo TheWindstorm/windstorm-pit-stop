@@ -2,6 +2,7 @@
 
 ## Now
 - [ ] 2026-12-09 Walk the Stop-hook ask followed by a restart (row P95) on a stock machine before 0.6.5's tag: it was seen once, steered, on a machine of ours on 2026-12-09; the stock walk moved there by the owner's order of 2026-12-09, because it needs a test account signed in to Claude Code.
+- [x] 2026-12-05 At the rebase onto the 0.6.4 head (after the tag): codon G1.21 is used twice. The head's tests test_G1_21_* (status's Python probe, commit 2ba5fa5) have no G1.21 line in the head's plan, and this branch's plan gives G1.21 to P131 (the hook judges a tail written late, #209). Give the probe's tests and P131 one codon each, the plan's numbers without gaps, before any push of this branch.
 - [x] 2026-11-17 `DNA-STRAND-MASTER-PLAN.md` for Pit Stop, written in arrears: vision, terminology, critical invariants, the decisions so far, strands of codons (each naming its file and the test that proves it), gap analysis. A test fails when a script, hook or setting has no codon. Done 2026-11-20 (plan 1.0, `tests/test_strand.py`).
 - [ ] 2026-11-10 Check what the keep-list does to real summaries: compare 5 compactions with and without it (does the next turn re-read less? is the next step stated?).
 - [ ] 2026-11-10 Run `/pit-stop setup --fleet --apply` on a clean macOS account and record that the launchd timer loads and runs.

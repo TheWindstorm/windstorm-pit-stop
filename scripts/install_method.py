@@ -123,15 +123,63 @@ def version_from_path(real, method):
     return None
 
 
+_BY_RUNNING = {}
+
+
+def mise_version(path, folder=None, env=None):
+    """G6.35 (row P159): the version a mise claude at PATH starts, read from the names in mise's installs folder, with
+    nothing run: the pinned version when it is there, else the newest there that the pin allows ("latest", no pin, or a
+    prefix such as 2.1). None when that cannot be read so."""
+    env = os.environ if env is None else env
+    n = _norm(path)
+    i = n.lower().find("/mise/shims/")
+    if i >= 0:
+        data = n[:i + len("/mise")]
+    else:
+        data = env.get("MISE_DATA_DIR") or os.path.join(env.get("XDG_DATA_HOME") or os.path.join(pc.HOME, ".local", "share"), "mise")
+    have = []
+    for name in ("claude", "claude-code"):
+        d = os.path.join(data, "installs", name)
+        try:
+            have += [v for v in os.listdir(d) if VER.fullmatch(v) and os.path.isdir(os.path.join(d, v))
+                     and not os.path.islink(os.path.join(d, v))]
+        except OSError:
+            continue
+    pin = tool_pin("mise", folder)[1]
+    if pin and VER.fullmatch(pin):
+        return pin if pin in have else None
+    if pin and pin != "latest":
+        if not re.fullmatch(r"\d+(?:\.\d+)?", pin):
+            return None
+        have = [v for v in have if v.startswith(pin + ".")]
+    return max(have, key=pc.vkey) if have else None
+
+
 def version_by_running(path, run=None):
-    """`claude --version`, read as x.y.z; None when it fails or says something else."""
-    run = run or (lambda c: subprocess.run(c, capture_output=True, text=True, timeout=20, stdin=subprocess.DEVNULL))
+    """`claude --version`, read as x.y.z; None when it fails or says something else. G6.35 (row P159): where PATH runs
+    mise (its program, or a shim, which is mise itself), nothing is run and the version is read from mise's installs
+    folder (mise_version). Else one run of a program per read, its answer kept while the program file is the same."""
+    if pc.runs_mise(path):
+        return mise_version(path)
+    key = None
+    if run is None:
+        try:
+            st = os.stat(path)
+            key = (path, st.st_ino, st.st_size, st.st_mtime_ns)
+        except (OSError, TypeError, ValueError):
+            key = None
+        if key in _BY_RUNNING:
+            return _BY_RUNNING[key]
+    go = run or (lambda c: subprocess.run(c, capture_output=True, text=True, timeout=20, stdin=subprocess.DEVNULL))
     try:
-        r = run([path, "--version"])
+        r = go([path, "--version"])
         m = VER.search(r.stdout or "") if r.returncode == 0 else None
-        return m.group(0) if m else None
+        v = m.group(0) if m else None
     except Exception:
-        return None
+        v = None
+    if key is not None:
+        _BY_RUNNING[key] = v
+    return v
 
 
 # G6.19 (row P17): which Claude Code a person's sessions really run. What running sessions execute comes first;
@@ -467,6 +515,14 @@ def newest_released(chan, now=None, fetch=None, path=None, allowed=None, write=T
     return (v, row.get("first_seen")) if isinstance(v, str) and VER.fullmatch(v) else (None, None)
 
 
+def released_read(chan, path=None):
+    """When Pit Stop last read the newest release on CHAN (the kept answer's time), or None (G6.40)."""
+    data = pc.read_json(path or RELEASED_FILE, {})
+    row = data.get(chan) if isinstance(data, dict) and isinstance(data.get(chan), dict) else {}
+    t = row.get("checked")
+    return t if isinstance(t, (int, float)) and not isinstance(t, bool) else None
+
+
 def updater_state(method, env=None, settings=None):
     """Whether Claude Code updates itself here: "on", "off (<why>)", or "not used (<method>)"."""
     if METHODS.get(method, ("unknown",))[0] != "self":
@@ -600,7 +656,8 @@ def update_plan(m, cfg=None, which=shutil.which, env=None, settings=None):
         if f and f not in (os.path.join(pc.HOME, ".config", "mise", "config.toml"),):
             return None, f"pinned in a project's own file ({f.replace(pc.HOME, '~')}); Pit Stop moves only the global pin"
         if v and not VER.fullmatch(v):   # "latest" or a prefix: install what it now resolves to
-            return [mise, "upgrade", "claude"], None
+            # G6.34 (row P158): --no-prune, so the version a session still runs is not scheduled for removal
+            return [mise, "upgrade", "--no-prune", "claude"], None
         return [mise, "use", "-g", f"claude@{rel}"], None
     if method == "winget":
         return None, "WinGet updates run on Windows, where the helper does not run yet"
@@ -652,9 +709,16 @@ def describe(m, now=None, paths=True):
         out = [f"Claude Code here: could not be told which one your sessions run: {m['why']}. "
                f"Run /pit-stop setup from one of your sessions"]
     out += disagreement(m, paths)
+    kept = m.get("released_from") == "kept"   # G6.40: a read that asks no server says how old its answer is
     if m["released"]:
-        out.append(f"Newest on the {m['channel']} channel: {m['released']}"
+        read = m.get("released_read")
+        when = ("" if not kept else ", as Pit Stop last read it at an unknown time" if read is None or read > now
+                else ", as Pit Stop last read it under an hour ago" if now - read < 3600
+                else f", as Pit Stop last read it {hours(now - read)} ago")
+        out.append(f"Newest on the {m['channel']} channel: {m['released']}" + when
                    + (" (this machine has it)" if not m["behind"] and m.get("installed") else ""))   # G6.20
+    elif kept:
+        out.append("Newest release: could not tell (Pit Stop holds no answer it can read; the checkup asks no server)")
     else:
         out.append("Newest release: not checked (switched off, or the download server could not be reached)")
     if m["behind"]:
