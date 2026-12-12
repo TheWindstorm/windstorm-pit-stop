@@ -1585,6 +1585,37 @@ def test_G4_2_only_the_rows_around_the_input_box_count_as_busy(tmp_path, monkeyp
     assert rab.input_box_text(["some other program owns this pane"]) is None   # ... and nothing is typed there
 
 
+ACCOUNT_SCREEN = ["─" * 36, "  This session belongs to another", "  account", "  Started as    another account",
+                  "  Logged in as  you@example.com", "  ❯ Exit Claude Code", "    Change login",
+                  "    Copy to you@example.com and", "    continue", "  enter to confirm · esc to exit"]
+
+
+def test_G4_88_the_account_screen_is_a_dialog_by_its_own_signs(tmp_path, monkeypatch):
+    """Row P220 (2026-12-12: Claude Code's account screen stood on many sessions of a machine of ours; Enter there picks
+    "Exit Claude Code" and closes the session). rows_busy reads it as a dialog by each of its own signs: its words, its
+    indented cursor row, its foot in lower case; whatever the rows above it hold. The input-box read is not the only
+    thing between the helper and a key there: with an empty prompt row above the screen, type_line types nothing."""
+    rab = _rab(tmp_path, monkeypatch)
+    border = "─" * 40
+    for above in ([], ["❯ /rename Lane One", "  ⎿  Session renamed"], ["● done", border, "❯ "]):
+        assert rab.rows_busy(above + ACCOUNT_SCREEN) is True, above
+    base = ["● done", border, "❯ ", border]
+    for sign in (["  This session belongs to another account"], ["  ❯ Exit Claude Code", "    Change login"],
+                 ["  enter to confirm · esc to exit"]):
+        assert rab.rows_busy(base + sign) is True, sign              # each sign alone holds it
+    slash = ["● done", border, "❯ /re", border, "  ❯ /resume                     Resume a previous session"]
+    assert rab.rows_busy(slash) is False                              # the slash-command list's cursor row is not it
+    quoted = ["● The screen said: This session belongs to another account.", border, "❯ ", border, "  status"]
+    assert rab.rows_busy(quoted) is False                             # words in a reply above the box: not a dialog
+    sent = []
+    monkeypatch.setattr(rab, "LIVE", True)
+    monkeypatch.setattr(rab, "screen", lambda t, escapes=False: base[:3] + ACCOUNT_SCREEN)
+    monkeypatch.setattr(rab, "pane_in_mode", lambda t: False)
+    monkeypatch.setattr(rab, "tmux", lambda *a: (sent.append(a), subprocess.CompletedProcess(a, 0, "", ""))[1])
+    assert rab.type_line("pane", "/restart") == (False, "busy")
+    assert not [a for a in sent if "send-keys" in a]
+
+
 def test_G3_4_state_keys_and_stale_lists(tmp_path, monkeypatch):
     rab = _rab(tmp_path, monkeypatch)
     # names with no ASCII letters, and names that reduce to the same letters, never share state
