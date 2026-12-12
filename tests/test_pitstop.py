@@ -194,7 +194,8 @@ def test_G1_21_the_skill_never_hands_windows_a_bare_python3():
     assert len(runs) >= 5 and all(c.startswith("<python> -I <scripts>/") for c in runs), runs
     assert not [c for c in cmds if re.match(r"python3\s+\S", c)], cmds          # a command, not the name alone
     said = text.split("Run them with `<python> -I`.", 1)[1].split("\n", 1)[0]
-    for w in ("`<python>` is `python3`", "on Windows it is `python`", "`py -3`", "Python was not found", "9009",
+    for w in ("`<python>` is `python3`", "on Windows it is `py -3`", "or `python` where a Python is on PATH",   # P216: py first
+              "Install Now", "Python was not found", "9009",
               "Python is not installed", "Python 3.9 or newer", "run nothing else"):
         assert w in said, (w, said)
 
@@ -205,22 +206,50 @@ def test_G1_21_a_person_on_windows_is_given_python_beside_each_python3():
     Linux and macOS only (fleet mode is not on Windows)."""
     readme, _ = _doc_commands("README.md")
     line = next(l for l in readme.splitlines() if "`python3 -I scripts/setup.py --undo`" in l)
-    assert "on Windows `python -I scripts/setup.py --undo`" in line and "`py -3 -I scripts/setup.py --undo`" in line
+    ps = "$env:PYTHON_MANAGER_AUTOMATIC_INSTALL='0'; "     # G1.21 changed 2026-12-11 (row P216): PowerShell's form
+    assert f"on Windows, in PowerShell, `{ps}py -3 -I scripts/setup.py --undo`, or, where a Python is on PATH, " \
+           f"`{ps}python -I scripts/setup.py --undo`" in line, line   # py first (P216)
     req = next(l for l in readme.splitlines() if l.startswith("Requirements:"))
     assert "9009" in req and "`py -3`" in req and "the commands you type" in req, req
     agents, _ = _doc_commands("INSTALL-FOR-AGENTS.md")
     after = agents.split("```bash\npython3 --version\n```\n", 1)[1]
-    assert after.lstrip().startswith("On Windows run `python --version`") and "`py -3 --version`" in after, after[:300]
+    assert after.lstrip().startswith("On Windows run it as `py -3` instead"), after[:300]   # changed 2026-12-11 (P216)
+    for c in ("python --version", "py -3 --version"):
+        assert f"`$env:PYTHON_MANAGER_AUTOMATIC_INSTALL='0'; {c}`" in after.lstrip().split("\n", 1)[0], (c, after[:300])
+
+
+_PREFIX = re.compile(r"(?:[A-Z_][A-Z0-9_]*=\S*\s+)+\S")
+GIT_BASH = "Git Bash (Claude Code's Bash tool on Windows): "
+
+
+def _git_bash_line(text, c):
+    """True when the inline command c stands in text right after the words that mark it Git Bash's, and the same line
+    gives PowerShell's form ("PowerShell: `$env:...")."""
+    for line in text.splitlines():
+        if (GIT_BASH + "`" + c + "`") in line and "PowerShell: `$env:" in line:
+            return True
+    return False
 
 
 def test_G1_21_no_command_handed_out_joins_with_and_or_sets_a_prefix():
     """Windows PowerShell 5.1 (the one a stock Windows 11 opens) refuses && and ||, and neither
     it nor cmd runs VAR=value cmd. No command the skill, README or INSTALL-FOR-AGENTS hands out uses either. (The
     hook command lines in hooks/hooks.json run in Git Bash, a POSIX shell, and keep theirs.)"""
+    # Changed 2026-12-11 by the maintainer's ruling (row P216): a VAR=value prefix is allowed ONLY
+    # on an agent's line the text marks as Git Bash's ("Git Bash (Claude Code's Bash tool on Windows): `...`"), and
+    # that line gives PowerShell's form too. && and || stay refused everywhere.
     for rel in ("skills/pit-stop/SKILL.md", "README.md", "INSTALL-FOR-AGENTS.md"):
-        _, cmds = _doc_commands(rel)
-        bad = [c for c in cmds if "&&" in c or "||" in c or re.match(r"(?:[A-Z_][A-Z0-9_]*=\S*\s+)+\S", c)]
+        text, cmds = _doc_commands(rel)
+        bad = [c for c in cmds if "&&" in c or "||" in c or (_PREFIX.match(c) and not _git_bash_line(text, c))]
         assert bad == [], (rel, bad)
+    planted = ("Run `X=0 python a.py`.\n",                                             # no shell named
+               "On Windows, in PowerShell, `X=0 python a.py`.\n",                      # a person's line
+               "Git Bash (Claude Code's Bash tool on Windows): `X=0 python a.py`.\n",  # no PowerShell form beside it
+               "```bash\nX=0 python a.py\n```\n")                                     # a code block
+    for p in planted:
+        assert not _git_bash_line(p, "X=0 python a.py"), p
+    good = "Git Bash (Claude Code's Bash tool on Windows): `X=0 python a.py`; PowerShell: `$env:X='0'; python a.py`.\n"
+    assert _git_bash_line(good, "X=0 python a.py")
 
 
 def test_G1_21_printed_commands_name_the_python_a_person_types(tmp_path, monkeypatch):
@@ -1819,6 +1848,34 @@ def test_G4_53_folder_trust_answers_as_claude_code_was_seen_to(tmp_path, monkeyp
     assert f.read_bytes() == before and list(pc._TRUST.values())[0] == frozenset({r + "/plain"})   # that and nothing else
     _account(tmp_path / "alt", {"/x": True})                                    # a file that changed is read again
     assert pc.folder_trust(r + "/plain") == no
+
+
+GIT_ON_WINDOWS = ("On Windows, step 1 needs Git: Claude Code fetches the catalog with git. If it says git was not found, "
+                  "install Git for Windows from git-scm.com (your own install), then do step 1 again.")
+
+
+def test_G2_47_on_windows_the_catalog_add_says_git_is_needed():
+    """Row P216 (seen 2026-12-11 on a stock Windows 11 account with no Git on its PATH: Claude Code's catalog add failed
+    with "Command 'git' not found or is in an unsafe location", and the README's step 1 said nothing of Git). The sentence
+    is in the README once, between step 1 and step 2, and once in INSTALL-FOR-AGENTS.md's section 1."""
+    readme = open(os.path.join(ROOT, "README.md"), encoding="utf-8").read()
+    assert readme.count(GIT_ON_WINDOWS) == 1, "README: the Git sentence is not there once"
+    one, two, at = readme.index("**Step 1.**"), readme.index("**Step 2.**"), readme.index(GIT_ON_WINDOWS)
+    assert one < at < two, "README: the Git sentence is not between step 1 and step 2"
+    agents = open(os.path.join(ROOT, "INSTALL-FOR-AGENTS.md"), encoding="utf-8").read()
+    assert agents.count(GIT_ON_WINDOWS) == 1, "INSTALL-FOR-AGENTS.md: the Git sentence is not there once"
+    s1, s2, at = agents.index("\n## 1. "), agents.index("\n## 2. "), agents.index(GIT_ON_WINDOWS)
+    assert s1 < at < s2, "INSTALL-FOR-AGENTS.md: the Git sentence is not in section 1"
+    # every Windows line that runs python or py -3 runs it with python.org's install manager told not to install a runtime
+    # (seen 2026-12-11: with only that manager, a bare python3 -I -c pass installed a runtime and asked nothing)
+    run = re.compile(r"`((?:\$env:\w+='\w*'; |\w+=\S+ )*)(python|py -3) [^`]+`")
+    for name in ("README.md", "INSTALL-FOR-AGENTS.md", os.path.join("skills", "pit-stop", "SKILL.md")):
+        lines = [x for x in open(os.path.join(ROOT, name), encoding="utf-8").read().splitlines() if "Windows" in x]
+        bare = [m.group(0) for x in lines for m in run.finditer(x) if not re.search(r"PYTHON_MANAGER_AUTOMATIC_INSTALL(=0 |='0'; )", m.group(1))]
+        assert not bare, (name, bare)
+    skill = open(os.path.join(ROOT, "skills", "pit-stop", "SKILL.md"), encoding="utf-8").read()
+    assert ("Git Bash (Claude Code's Bash tool on Windows): `PYTHON_MANAGER_AUTOMATIC_INSTALL=0 <python> -I ...`; "
+            "PowerShell: `$env:PYTHON_MANAGER_AUTOMATIC_INSTALL='0'; <python> -I ...`") in skill
 
 
 def test_G4_87_a_home_folder_session_is_told_to_run_in_a_folder_of_its_own(tmp_path, monkeypatch, capsys):

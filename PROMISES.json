@@ -2971,6 +2971,20 @@
    "proven": "",
    "moved_why": "",
    "moved_by_person": ""
+  },
+  {
+   "id": "P216",
+   "codon": "G2.47",
+   "issue": 301,
+   "owner": "maintainer",
+   "first_ship_in": "0.6.5",
+   "ship_in": "0.6.5",
+   "seen": "2026-12-11, on a stock Windows 11 account with no Git on its PATH: Claude Code's `claude plugin marketplace add` for another catalog failed with \"Failed to clone marketplace repository: Command 'git' not found or is in an unsafe location\". Read in Pit Stop's README at v0.6.4 and at the 0.6.5 rows head: step 1 (`/plugin marketplace add TheWindstorm/windstorm-pit-stop`) and its terminal form say nothing of Git, and the Requirements line names Git Bash only as the shell the hooks run in. A person on Windows without Git meets that failure at step 1 with no next step from us. Also 2026-12-11, on a Windows account where python.org's Python install manager was the only Python: a bare `python3 -I -c pass` installed a Python runtime and asked nothing (seen once, by another skill's walk). Read the same day: five Windows lines of the README, INSTALL-FOR-AGENTS.md and the skill's SKILL.md run `python` or `py -3` with nothing to stop that. Also 2026-12-11, in a desktop logon on a Windows account: python.org's installer, Install Now with its defaults, left `python.exe` off PATH and put only its launcher `py` on the user PATH, so `python` there ended in the Microsoft Store's stand-in (9009), seen by another skill's walk. Pit Stop's Windows lines gave `python` first, and its 9009 step said only that Python is not installed, from python.org.",
+   "promise": "Under step 1 of the install, the README and INSTALL-FOR-AGENTS.md say: \"On Windows, step 1 needs Git: Claude Code fetches the catalog with git. If it says git was not found, install Git for Windows from git-scm.com (your own install), then do step 1 again.\" Every Windows line of the README, INSTALL-FOR-AGENTS.md and the skill's SKILL.md names `py -3` first (Install Now, with its defaults, puts only `py` on PATH) and `python` only for a Python on PATH, and its 9009 step names `py -3`. And every such line that runs `python` or `py -3` tells python.org's Python install manager to install nothing, in each shell's own form: a line a person types gives PowerShell's form, `$env:PYTHON_MANAGER_AUTOMATIC_INSTALL='0'; python ...`; a line the agent runs gives both, each named: \"Git Bash (Claude Code's Bash tool on Windows): `PYTHON_MANAGER_AUTOMATIC_INSTALL=0 python ...`; PowerShell: `$env:PYTHON_MANAGER_AUTOMATIC_INSTALL='0'; python ...`\". A VAR=value prefix stands only on a line marked as Git Bash's (G1.21, changed by the maintainer's ruling of 2026-12-11), and && and || nowhere.",
+   "test": "test_G2_47_on_windows_the_catalog_add_says_git_is_needed",
+   "proven": "",
+   "moved_why": "",
+   "moved_by_person": ""
   }
  ],
  "declined": []
