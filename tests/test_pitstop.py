@@ -1931,7 +1931,7 @@ GIT_ON_WINDOWS = ("On Windows, step 1 needs Git: Claude Code fetches the catalog
 
 
 def test_G2_47_on_windows_the_catalog_add_says_git_is_needed():
-    """Row P216 (seen 2026-12-11 on a stock Windows 11 account with no Git on its PATH: Claude Code's catalog add failed
+    """Row P216 (seen 2026-12-11 on a lab Windows 11 account with no Git on its PATH: Claude Code's catalog add failed
     with "Command 'git' not found or is in an unsafe location", and the README's step 1 said nothing of Git). The sentence
     is in the README once, between step 1 and step 2, and once in INSTALL-FOR-AGENTS.md's section 1."""
     readme = open(os.path.join(ROOT, "README.md"), encoding="utf-8").read()
