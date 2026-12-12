@@ -1978,7 +1978,12 @@ def test_G2_48_on_windows_each_claude_line_says_what_to_do_when_claude_is_not_fo
     assert not [x for x in lines if note(x) and re.search(r"\balways\b", x, re.I)]
 
 
-PY3_RUN = re.compile(r"python3 (?:-I|-m|-X|--version)")
+PY_RUN = re.compile(r"(?<![\w<>/.$-])(python3|python|py -3|<python>)(?= +(?:-I|-m|-X|-c|--version)\b)")
+WIN_SET = ("PYTHON_MANAGER_AUTOMATIC_INSTALL=0 ", "$env:PYTHON_MANAGER_AUTOMATIC_INSTALL='0'; ")
+SKILL_BOTH_FORMS = ("Git Bash (Claude Code's Bash tool on Windows): `PYTHON_MANAGER_AUTOMATIC_INSTALL=0 <python> -I ...`; "
+                    "PowerShell: `$env:PYTHON_MANAGER_AUTOMATIC_INSTALL='0'; <python> -I ...`")
+MISSING_SCRIPT_WORDS = ("Windows", "install manager", "`python3` or `python` line", "installs a Python", "script is missing",
+                        "names none", "`~`", "PowerShell")
 
 
 def _lead_sentence(lines, i):
@@ -1995,22 +2000,63 @@ def _lead_sentence(lines, i):
     return lines[k] if k >= 0 else ""
 
 
+def _python_runs_out_of_form(text):
+    """Each python run in the text that keeps neither form: a python3 run whose sentence does not say it is for Linux
+    and macOS; a python or py -3 run without the install manager's setting just before it; a <python> run where the
+    text does not give the setting for <python> in both shells."""
+    lines = text.splitlines()
+    bad, runs = [], 0
+    for i, x in enumerate(lines):
+        for m in PY_RUN.finditer(x):
+            runs += 1
+            name, before = m.group(1), x[:m.start()]
+            if name == "python3":
+                ok = "for Linux and macOS" in _lead_sentence(lines, i)
+            elif name == "<python>":
+                ok = before.endswith(WIN_SET) or SKILL_BOTH_FORMS in text
+            else:
+                ok = before.endswith(WIN_SET)
+            if not ok:
+                bad.append((i + 1, name))
+    return runs, bad
+
+
 def test_G2_49_each_python3_line_is_for_linux_and_macos_and_windows_is_told_a_missing_script_installs_a_python():
     """Row P219 (seen 2026-12-12 once, by another skill's walk, on a lab Windows 11 Pro seat read clean first with only
     python.org's install manager 26.5: `python3 -I` on a script path that does not exist installed Python 3.14.11 by
-    itself, and Windows PowerShell hands a leading ~ to python3 unexpanded). Every README and INSTALL-FOR-AGENTS.md line
-    that runs python3 says "for Linux and macOS" (a line in a code block: the prose line leading into it), and one README
-    line tells Windows that a python3 line installs a Python even when its script is missing. Windows forms: row P216."""
-    bare = []
+    itself, and Windows PowerShell hands a leading ~ to python3 unexpanded). Every python, python3, py -3 and <python>
+    run in the README, INSTALL-FOR-AGENTS.md and SKILL.md keeps a form: python3 says "for Linux and macOS" (a line in a
+    code block: the prose line leading into it), a Windows form has the setting first (row P216), <python> has the
+    setting in both shells; the README and INSTALL-FOR-AGENTS.md tell Windows that a python3 or python line installs a
+    Python even when its script is missing or it names none, and that PowerShell leaves a ~ path unexpanded."""
+    out = {}
+    for name in ("README.md", "INSTALL-FOR-AGENTS.md", os.path.join("skills", "pit-stop", "SKILL.md")):
+        text = open(os.path.join(ROOT, name), encoding="utf-8").read()
+        runs, bad = _python_runs_out_of_form(text)
+        assert runs, name                                                    # the premise: such runs are there
+        if bad:
+            out[name] = bad
+    assert not out, out
     for name in ("README.md", "INSTALL-FOR-AGENTS.md"):
         lines = open(os.path.join(ROOT, name), encoding="utf-8").read().splitlines()
-        at = [i for i, x in enumerate(lines) if PY3_RUN.search(x)]
-        assert at, name                                                      # the premise: such lines are there
-        bare += [(name, i + 1) for i in at if "for Linux and macOS" not in _lead_sentence(lines, i)]
-    assert not bare, bare
-    readme = open(os.path.join(ROOT, "README.md"), encoding="utf-8").read().splitlines()
-    words = ("Windows", "install manager", "`python3`", "missing", "installs a Python", "`~`", "PowerShell")
-    assert [x for x in readme if all(w in x for w in words)]
+        assert [x for x in lines if all(w in x for w in MISSING_SCRIPT_WORDS)], name
+
+
+def test_G2_49_the_form_reader_catches_each_kind_of_line_out_of_form():
+    """The control for the reader above: each kind of run out of form is caught, each kept form passes."""
+    fence = "```"
+    good = "\n".join(["Type it as it is, for Linux and macOS:", "", fence + "bash", "python3 -I ~/x.py", fence,
+                      "Run, for Linux and macOS, `python3 -m pytest tests/`, or on Windows "
+                      "`$env:PYTHON_MANAGER_AUTOMATIC_INSTALL='0'; py -3 -m pytest tests/`.",
+                      "Git Bash: `PYTHON_MANAGER_AUTOMATIC_INSTALL=0 python --version`.",
+                      "Prose naming `python3` and `py -3` runs nothing."])
+    assert _python_runs_out_of_form(good) == (4, [])
+    bad = "\n".join(["Type it as it is:", "", fence + "bash", "python3 -I ~/x.py", fence,
+                     "CI runs them on Linux and macOS: `python3 -m pytest tests/`.", "On Windows `py -3 --version`.",
+                     "Or `python -I x.py`.", "Run `<python> -I <scripts>/a.py`."])
+    assert _python_runs_out_of_form(bad) == (5, [(4, "python3"), (6, "python3"), (7, "py -3"), (8, "python"),
+                                                 (9, "<python>")])
+    assert _python_runs_out_of_form(SKILL_BOTH_FORMS + "\nRun `<python> -I <scripts>/a.py`.")[1] == []
 
 
 def test_G4_87_a_home_folder_session_is_told_to_run_in_a_folder_of_its_own(tmp_path, monkeypatch, capsys):

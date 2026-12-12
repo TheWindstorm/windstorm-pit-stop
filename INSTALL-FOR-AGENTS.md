@@ -27,13 +27,13 @@ Lovable, another harness) with no Claude Code on this computer, **stop here** an
 Do not install anything else in its place, and do not say it was installed.
 
 Pit Stop also needs Python, as `python3` (or as `python` where `python3` is not a real interpreter). The README's
-Requirements line, in its Install section, names the oldest version it runs on. Run:
+Requirements line, in its Install section, names the oldest version it runs on. Run, for Linux and macOS:
 
 ```bash
 python3 --version
 ```
 
-On Windows run it as `py -3` instead (python.org's launcher: its installer's Install Now, with its defaults, puts only `py` on PATH, not `python`), or as `python` where a Python is on PATH, with the variable that keeps python.org's Python install manager from installing a runtime unasked, in the form of the shell you run it in: Git Bash (Claude Code's Bash tool on Windows): `PYTHON_MANAGER_AUTOMATIC_INSTALL=0 py -3 --version`; PowerShell: `$env:PYTHON_MANAGER_AUTOMATIC_INSTALL='0'; py -3 --version` (as `python`, Git Bash (Claude Code's Bash tool on Windows): `PYTHON_MANAGER_AUTOMATIC_INSTALL=0 python --version`; PowerShell: `$env:PYTHON_MANAGER_AUTOMATIC_INSTALL='0'; python --version`). There `python3` is often the Microsoft Store's app alias, which prints "Python was not found" and exits 9009 even with Python installed. If `py` is not found and `python` gives only that message too, Python is not installed.
+On Windows run it as `py -3` instead (python.org's launcher: its installer's Install Now, with its defaults, puts only `py` on PATH, not `python`), or as `python` where a Python is on PATH, with the variable that keeps python.org's Python install manager from installing a runtime unasked, in the form of the shell you run it in: Git Bash (Claude Code's Bash tool on Windows): `PYTHON_MANAGER_AUTOMATIC_INSTALL=0 py -3 --version`; PowerShell: `$env:PYTHON_MANAGER_AUTOMATIC_INSTALL='0'; py -3 --version` (as `python`, Git Bash (Claude Code's Bash tool on Windows): `PYTHON_MANAGER_AUTOMATIC_INSTALL=0 python --version`; PowerShell: `$env:PYTHON_MANAGER_AUTOMATIC_INSTALL='0'; python --version`). There `python3` is often the Microsoft Store's app alias, which prints "Python was not found" and exits 9009 even with Python installed. If `py` is not found and `python` gives only that message too, Python is not installed. With only python.org's Python install manager, a `python3` or `python` line installs a Python by itself even when its script is missing or it names none, and Windows PowerShell leaves a `~` path unexpanded, so the script is not found there.
 
 If it is missing or older, tell the person, and go on only if they say so. Claude Code fetches the catalog with git:
 
