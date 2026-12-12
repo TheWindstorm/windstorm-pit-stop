@@ -864,7 +864,9 @@ def test_G1_25_no_hook_lets_the_install_manager_install_a_runtime(tmp_path):
     """Row P217 (seen 2026-12-11 on a Windows account where python.org's Python install manager was the only Python: a
     bare `python3 -I -c pass`, the hooks' own probe, installed a runtime and asked nothing). Every hook command opens with
     the export, so the probe and the exec both run with the manager told to install nothing; so does the status's probe
-    (needs_you.hook_python_answers), the one place the scripts start a Python by its name."""
+    (needs_you.hook_python_answers), the one place the scripts start a Python by its name. That probe tries the hooks'
+    own names in the hooks' own order (read at 2e01dc1: with py alone answering, status said no hook finds
+    a Python while every hook ran under py)."""
     import shutil
     hooks = json.load(open(os.path.join(ROOT, "hooks", "hooks.json"), encoding="utf-8"))["hooks"]
     cmds = [(e, h["command"]) for e, groups in hooks.items() for g in groups for h in g["hooks"]]
@@ -874,21 +876,37 @@ def test_G1_25_no_hook_lets_the_install_manager_install_a_runtime(tmp_path):
         # python3, then python, then py -3 (python.org's Install Now puts only py on PATH), each after the export
         at = [c.find(x) for x in ("python3 -I -c pass", " python -I -c pass", "py -3 -I -c pass")]
         assert 0 < at[0] < at[1] < at[2], (event, at, c)
-    # the status's probe hands the child the same word
+    # the status's probe tries the hooks' own names in the hooks' own order, read here from each hook command, so the
+    # two cannot drift; each by the full path the hooks' shell finds, with the same word to the install manager
+    orders = {tuple(m.group(1) for m in re.finditer(r"(?<![\w/=\"-])(py -3|python3|python) -I -c pass", c)) for _, c in cmds}
+    assert len(orders) == 1, orders
+    order = [n.split() for n in orders.pop()]
+    assert order == [["python3"], ["python"], ["py", "-3"]], order
     d = tmp_path / "bin"
     d.mkdir()
-    for n in ("python3", "python"):
+    for n in ("python3", "python", "py"):
         with open(d / n, "w", newline="\n") as f:
             f.write("#!/bin/sh\nexit 9\n")
         (d / n).chmod(0o755)
-    seen = []
-    def run(argv, **kw):
-        seen.append((os.path.basename(argv[0]), (kw.get("env") or {}).get("PYTHON_MANAGER_AUTOMATIC_INSTALL")))
-        return subprocess.CompletedProcess(argv, 9)
     sys.path.insert(0, os.path.join(ROOT, "scripts"))
     import needs_you
-    assert needs_you.hook_python_answers(run=run, path=str(d)) is False
-    assert [v for _, v in seen] == ["0"] * len(seen) and len(seen) == 2, seen
+    def probe(path, answers):
+        seen = []
+        def run(argv, **kw):
+            name = os.path.splitext(os.path.basename(argv[0]))[0]
+            assert os.path.dirname(argv[0]) == path and argv[-3:] == ["-I", "-c", "pass"], argv   # G2.41: full path
+            seen.append(([name] + argv[1:-3], (kw.get("env") or {}).get("PYTHON_MANAGER_AUTOMATIC_INSTALL")))
+            return subprocess.CompletedProcess(argv, answers.get(name, 9))
+        return needs_you.hook_python_answers(run=run, path=path), seen
+    ok, seen = probe(str(d), {})                       # none answers: every name tried, in the hooks' order
+    assert ok is False and [a for a, _ in seen] == order and [v for _, v in seen] == ["0"] * 3, seen
+    ok, seen = probe(str(d), {"py": 0})                # only py answers: the hooks run under py, so status says so
+    assert ok is True and [a for a, _ in seen] == order, seen
+    only = tmp_path / "only-py"                        # Install Now's defaults: py alone on PATH
+    only.mkdir()
+    shutil.copy(d / "py", only / "py")
+    ok, seen = probe(str(only), {"py": 0})
+    assert ok is True and seen == [(["py", "-3"], "0")], seen
     from _hookshell import posix_sh
     sh = posix_sh()
     if sh is None and (os.name == "nt" or not shutil.which("sh")):   # the same as `sh is None`, read from the machine

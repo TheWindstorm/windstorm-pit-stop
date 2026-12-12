@@ -185,10 +185,11 @@ def tries_made(rab, kind, rec):
     return said if kind == "unread" else said.rsplit("; it is ", 1)[0]
 
 
-NO_PYTHON = ("Pit Stop's hooks run nothing on this computer: neither python3 nor python runs Python here, as the hooks "
+NO_PYTHON = ("Pit Stop's hooks run nothing on this computer: none of python3, python and py -3 runs Python here, as the hooks "
              f"look for it (on Windows both can be the Microsoft Store's app alias, which {pc.ALIAS_EXIT_SAID}). No "
              "session waits for a break until Python 3.9 or newer is installed from python.org.")
 _HOOK_PY = {}   # PATH -> the answer: asked once per run, again only where PATH differs
+HOOK_PYTHONS = (("python3",), ("python",), ("py", "-3"))   # G1.25: the hooks' own names, in hooks.json's order
 
 
 def _hook_shell_finds(name, path):
@@ -206,12 +207,14 @@ def _hook_shell_finds(name, path):
 
 
 def hook_python_answers(run=None, path=None):
-    """G1.21: True when python3 or python runs Python here, by the hooks' own probe (-I -c pass, nothing read or
-    written). Asked on Windows only, and only where a session shows no hook: there both names can be the Microsoft
-    Store's app alias, and then every hook exits 0 and says nothing. G2.41: each name is run by the full path the
-    hooks' shell finds along PATH, never by a bare name (status run with py -3 would find a Python no hook reaches).
-    G1.25 (row P217): the child is told PYTHON_MANAGER_AUTOMATIC_INSTALL=0, as the hooks are, so python.org's install
-    manager installs no runtime for the probe."""
+    """G1.21: True when python3, python or py -3 runs Python here, by the hooks' own probe (-I -c pass, nothing read
+    or written), tried in the hooks' own order (G1.25: HOOK_PYTHONS, read against hooks.json by its test). Asked on
+    Windows only, and only where a session shows no hook: there python3 and python can be the Microsoft Store's app
+    alias, and then, with no py either, every hook exits 0 and says nothing. G2.41: each name is run by the full path
+    the hooks' shell finds along PATH, never by a bare name (Windows, asked for a bare name, looks first in the folder
+    of the program asking, which a hook's shell never does). G1.25 (row P217): the child is told
+    PYTHON_MANAGER_AUTOMATIC_INSTALL=0, as the hooks are, so python.org's install manager installs no runtime for the
+    probe."""
     given = path is not None
     path = os.environ.get("PATH", "") if path is None else path
     if run is None and not given and path in _HOOK_PY:
@@ -219,12 +222,12 @@ def hook_python_answers(run=None, path=None):
     import subprocess
     go = run or subprocess.run
     ok = False
-    for name in ("python3", "python"):
+    for name, *first in HOOK_PYTHONS:
         f = _hook_shell_finds(name, path)
         if f is None:
             continue
         try:
-            if go([f, "-I", "-c", "pass"], stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
+            if go([f, *first, "-I", "-c", "pass"], stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
                   stderr=subprocess.DEVNULL, timeout=20,
                   env=dict(os.environ, PYTHON_MANAGER_AUTOMATIC_INSTALL="0")).returncode == 0:   # G1.25: install nothing
                 ok = True
@@ -659,7 +662,7 @@ def headline(d):
     """One line for notify_command, or '' when nothing needs a person."""
     parts = []
     if d.get("no_python"):   # G1.21: before the rest, which it explains
-        parts.append("Pit Stop's hooks run nothing here: no python3 or python runs Python")
+        parts.append("Pit Stop's hooks run nothing here: no python3, python or py -3 runs Python")
     if d.get("trust"):   # G4.51: leads
         parts.append(f"{len(d['trust'])} session(s) {rab_trust_said()} ({d['trust'][0][0]})")
     if d.get("off_allow"):
