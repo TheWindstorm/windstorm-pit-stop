@@ -447,6 +447,8 @@ The helper `scripts/restart_at_break.py` types `/compact`, `/restart` or a short
 
 **G4.88 Claude Code's account screen is a dialog by its own signs.** `rows_busy()` in `scripts/restart_at_break.py` is True where the account screen shows, by each sign alone: "belongs to another account", an indented `❯` cursor row not of the slash-command list, an "enter to confirm" foot in any case, whatever stands above. The input-box read is not the only guard: `type_line()` types nothing there. A reply quoting them above an empty box is not one. Row P220. Proof: `test_G4_88_the_account_screen_is_a_dialog_by_its_own_signs`.
 
+**G4.89 A bad restart ends the run's typing (open).** In `scripts/restart_at_break.py`, after a restart that is refused, not restarted, not confirmed, or lands on a dialog, the account screen or the usage-limit menu (read on its screen after the restart), the run types into no further session; the log and the needs-you list name that session and what showed. Row P223. Proof: `test_G4_89_a_run_types_into_no_further_session_after_a_bad_restart`.
+
 ### G5 Hook reload
 
 With `reload_plugins: true` in `restart.json`, the helper types `/reload-plugins` (no turn starts) into a session whose Pit Stop hooks are missing or of the wrong hook generation, at a break, and confirms it from the screen.

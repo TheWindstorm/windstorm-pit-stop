@@ -3069,6 +3069,20 @@
    "proven": "",
    "moved_why": "",
    "moved_by_person": ""
+  },
+  {
+   "id": "P223",
+   "codon": "G4.89",
+   "issue": 308,
+   "owner": "maintainer",
+   "first_ship_in": "0.6.6",
+   "ship_in": "0.6.6",
+   "seen": "2026-12-13, read in the code of 0.6.4 as released and at the 0.6.5 rows head (`scripts/restart_at_break.py`): `handle()` counts a restart as soon as /restart is typed; after a refusal, an unknown command or a restart not confirmed it logs, notifies and returns, and the run's loop goes on to the next session until max_per_run restarts are typed. A restart that is confirmed and lands on Claude Code's account screen counts as done: the read after a restart knows only the settings dialogs. Asked by the keeper of a machine of ours with more than 100 sessions as the condition for more than one restart per run.",
+   "promise": "After a restart that is refused, not restarted, not confirmed, or lands on a dialog, Claude Code's account screen or the usage-limit menu (read on that session's screen after the restart), the run types into no further session: no /restart, no /compact, no note and no reload. Its log and the needs-you list name that session and what its screen showed. The next run starts as usual.",
+   "test": "",
+   "proven": "",
+   "moved_why": "",
+   "moved_by_person": ""
   }
  ],
  "declined": []
