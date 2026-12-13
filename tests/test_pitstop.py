@@ -1011,7 +1011,8 @@ def test_G7_5_stop_hook_update_line_once_per_version(tmp_path):
     (sessions / "1.json").write_text(json.dumps({"sessionId": "sess-2", "pid": os.getpid(), "version": "2.1.319"}))
     code, out, _ = _run("stop_pit_stop.py", {"session_id": "sess-2"}, tmp_path)
     msg = json.loads(out)["systemMessage"]
-    assert code == 0 and "2.1.322" in msg and "2.1.319" in msg and "/restart" in msg
+    # G6.43: the step is the claude --resume words here, since this session's program is the test's Python
+    assert code == 0 and "2.1.322" in msg and "2.1.319" in msg and "claude --resume sess-2" in msg
     assert _run("stop_pit_stop.py", {"session_id": "sess-2"}, tmp_path)[:2] == (0, "")   # once per version
     # a session already on the newest version, and "nudge": false, print nothing
     (sessions / "1.json").write_text(json.dumps({"sessionId": "sess-3", "pid": os.getpid(), "version": "2.1.322"}))
@@ -13454,6 +13455,88 @@ def _p52_no_next_tmux_step(line):
     low = line.lower()
     return not re.search(r"\btmux (ls|list-|kill-|attach|new|has-|start|-l |-s )", low) and "missing" not in low \
         and "on path" not in low and "not found" not in low
+
+
+def test_G6_43_the_update_line_names_restart_only_where_claude_code_has_it(tmp_path, monkeypatch):
+    """G6.43 (row P232): /restart is named only for Anthropic's native install on macOS or Linux, not WSL; every other
+    world, and a program that could not be read, gets the claude --resume words, true everywhere. Nothing is run to
+    tell: the kind comes from the program path already read for the version."""
+    import importlib
+    import pitstop_common as pc
+    importlib.reload(pc)
+    home = tmp_path / "home"
+    native = home / ".local" / "share" / "claude" / "versions" / "2.1.346"
+    native.parent.mkdir(parents=True)
+    native.write_bytes(b"x")
+    linux_text = tmp_path / "version-linux"
+    linux_text.write_text("Linux version 6.8.0-111-generic (buildd@lcy02) (gcc 13.3.0) #111-Ubuntu SMP\n")
+    wsl_text = tmp_path / "version-wsl"
+    wsl_text.write_text("Linux version 6.6.87.2-microsoft-standard-WSL2 (root@x) (gcc 11.2.0) #1 SMP\n")
+    changed = tmp_path / "version-changed"
+    changed.write_text("Linux version 6.6.87.2-custom (root@x)\n")
+    no_interop = str(tmp_path / "no-interop")
+    interop = tmp_path / "WSLInterop"
+    interop.write_text("enabled\n")
+    nat = str(native)
+
+    def started(*a, **k):
+        raise AssertionError("G6.43 starts no program")
+    monkeypatch.setattr(pc.subprocess, "run", started)
+    monkeypatch.setattr(pc.subprocess, "Popen", started)
+
+    def here(prog, system, pv=str(linux_text), env=None, ip=no_interop):
+        return pc.restart_here(prog, system=system, proc_version=pv, env=env or {}, interop=ip)
+    # offered: native on Linux (also a version folder removed since the session started), native on a Mac
+    assert here(nat, "linux") is True
+    assert here(nat + " (deleted)", "linux") is True
+    assert here(nat, "darwin") is True
+    link = home / ".local" / "bin" / "claude"
+    link.parent.mkdir(parents=True)
+    try:
+        os.symlink(nat, str(link))
+    except (OSError, NotImplementedError):   # a seat with no right to make links: the Mac's link world is not made here
+        pass
+    else:
+        assert here(str(link), "darwin") is True
+    # not offered: a Mac answer that names no file, npm, a version manager, another program
+    assert here("claude", "darwin") is False
+    assert here("/usr/local/lib/node_modules/@anthropic-ai/claude-code/node_modules/.bin/node", "linux") is False
+    assert here("/usr/bin/node", "darwin") is False
+    assert here(str(home / ".local/share/mise/installs/claude/2.1.346/bin/claude"), "linux") is False
+    assert here(sys.executable, "linux") is False
+    # WSL: by its own text, by its variables, by its interop file, and /proc/version that cannot be read
+    assert here(nat, "linux", pv=str(wsl_text)) is False
+    assert here(nat, "linux", pv=str(changed), env={"WSL_DISTRO_NAME": "Ubuntu"}) is False
+    assert here(nat, "linux", pv=str(changed), env={"WSL_INTEROP": "/run/WSL/1_interop"}) is False
+    assert here(nat, "linux", pv=str(changed), ip=str(interop)) is False
+    assert here(nat, "linux", pv=str(tmp_path / "not-there")) is False
+    assert here(nat, "linux", pv=str(changed)) is True   # changed text and no other sign: Linux as it reads
+    # Windows, whatever the path; a program that could not be read
+    assert here(r"C:\Users\me\.local\share\claude\versions\2.1.346", "win32") is False
+    assert here(nat, "win32") is False
+    assert here(None, "linux") is False and here("", "darwin") is False
+    # the step's words in each case
+    yes = pc.update_step(nat, "sess-9", system="linux", proc_version=str(linux_text), env={}, interop=no_interop)
+    no = pc.update_step(nat, "sess-9", system="win32", proc_version=str(linux_text), env={}, interop=no_interop)
+    assert yes == "Type /restart at a break to move onto it (same conversation)."
+    assert "/restart" not in no and "claude --resume sess-9" in no and "in the same folder" in no
+    monkeypatch.undo()
+    # the hook as a person meets it: the session's program here is the test's Python, not a native install
+    versions = tmp_path / "home2" / ".local" / "share" / "claude" / "versions"
+    versions.mkdir(parents=True)
+    (versions / "2.1.322").write_bytes(_elf64(4096))
+    sessions = tmp_path / "cfg" / "sessions"
+    sessions.mkdir(parents=True)
+    (sessions / "1.json").write_text(json.dumps({"sessionId": "sess-9", "pid": os.getpid(), "version": "2.1.319"}))
+    env = {"HOME": str(tmp_path / "home2"), "USERPROFILE": str(tmp_path / "home2")}
+    code, out, _ = _run("stop_pit_stop.py", {"session_id": "sess-9"}, tmp_path, env)
+    msg = json.loads(out)["systemMessage"]
+    assert code == 0 and msg == ("Pit Stop: Claude Code 2.1.322 is installed; this session runs 2.1.319. To move onto "
+                                 "it, end this session at a break and start it again in the same folder with: "
+                                 "claude --resume sess-9 (same conversation).")
+    # the README's table row names where /restart works and the other road
+    row = [ln for ln in open(os.path.join(ROOT, "README.md"), encoding="utf-8") if ln.startswith("| **Update line**")]
+    assert len(row) == 1 and "native install on macOS or Linux, not WSL" in row[0] and "claude --resume" in row[0]
 
 
 def test_G4_43_tmux_that_cannot_be_asked_is_said(tmp_path, monkeypatch):
