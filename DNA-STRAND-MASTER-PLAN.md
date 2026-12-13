@@ -449,7 +449,7 @@ The helper `scripts/restart_at_break.py` types `/compact`, `/restart` or a short
 
 **G4.89 A bad restart ends the run's typing (open).** In `scripts/restart_at_break.py`, after a restart that is refused, not restarted, not confirmed, or lands on a dialog, the account screen or the usage-limit menu (read on its screen after the restart), the run types into no further session; the log and the needs-you list name that session and what showed. Row P223. Proof: `test_G4_89_a_run_types_into_no_further_session_after_a_bad_restart`.
 
-**G4.90 A mismatch presses no key on a box it has not read.** After typing, `type_line()` in `scripts/restart_at_break.py` clears only when the box it read is its own text alone (`is_ours()`); a person's letters with it, or alone, are left and the person told; an empty box, a short beginning of ours or no box gets no key and a stall mark (G4.69). Row P226. Proof: `test_G4_90_a_mismatch_presses_no_key_on_a_box_it_has_not_read`.
+**G4.90 A mismatch presses no key on a box it has not read.** After typing, `type_line()` in `scripts/restart_at_break.py` clears only when the box it read is its text alone (`is_ours()`); a person's letters with it, or alone, are left and the person told; an empty box, a short beginning of ours or no box gets no key and a mark, read again as a typing mismatch (`said_as()`); Ctrl-U said as one line at a press. Row P226. Proof: `test_G4_90_a_mismatch_presses_no_key_on_a_box_it_has_not_read`.
 
 ### G5 Hook reload
 

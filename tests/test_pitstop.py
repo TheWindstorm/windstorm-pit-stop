@@ -13664,3 +13664,41 @@ def test_G4_90_a_mismatch_presses_no_key_on_a_box_it_has_not_read(tmp_path, monk
     # /restart and /compact whole count as ours (no mismatch, Enter pressed)
     for cmd in ("/restart", "/compact"):
         assert run("whole" + cmd[1:], cmd, cmd)["got"] == (True, "")
+    # widened (the maintainer's ruling of 2026-12-13, after sitting P121c): the next run names what happened, a typing
+    # mismatch or a stall, and says "text", never "a note", when it was not one; a mark with no why (an older helper)
+    # is read and said in neutral words. Every line that names Ctrl-U says it clears one line at a press.
+    def said(r):
+        return r["next_log"].split("read again")[-1] + " ".join(r["next_told"])
+    for name in ("empty", "half"):
+        r = run(name + "-words", note, "" if name == "empty" else note[:12], draws=note)
+        assert "read again after a typing mismatch" in r["next_log"] and "stall" not in said(r), (name, r)
+    r = run("resta-words", "/restart", "/resta", draws="/restart")
+    assert "after a typing mismatch" in r["next_log"] and "stall" not in said(r) and "note" not in said(r), r
+    assert "our text was still in the box: not sent" in r["next_log"], r
+    r = run("stub-words", "/restart", "/res", draws="/res")
+    assert "stall" not in said(r) and "note" not in said(r) and "Ctrl-U clears it, one line at a press" in said(r), r
+
+    def marked(name, mark, box_now):
+        """A mark written as MARK (a dict, as the file holds it), the box holding BOX_NOW at the next run."""
+        rab = _rab(tmp_path / name, monkeypatch)
+        sent, told = _fake_box(rab, monkeypatch, [box_now], per_ctrl_u=30)
+        os.makedirs(os.path.join(rab.BASE, "state", "stalled"), exist_ok=True)
+        with open(os.path.join(rab.BASE, "state", "stalled", "_1.json"), "w") as f:
+            json.dump(dict(mark, target="%1", at=time.time()), f)
+        rab.read_again({"%1"}, time.time())
+        log = open(rab.LOG).read()
+        return log.split("read again")[-1] + " ".join(told), log
+    for why in ("empty", "enter", "unread"):
+        words, log = marked("stall-" + why, {"text": note, "why": why}, note)
+        assert "read again after a stall: our note was still in the box: not sent" in log, (why, log)
+        words, log = marked("stall-cmd-" + why, {"text": "/restart", "why": why}, "/restart")
+        assert "read again after a stall" in log and "note" not in words and "not sent" in log, (why, words)
+    words, log = marked("old", {"text": note}, note)   # a mark from an older helper: no why in it
+    assert "not sent" in log and "stall" not in words and "mismatch" not in words, (log, words)
+    words, log = marked("old-other", {"text": "/restart"}, "hi")
+    assert "not the helper's" in words and "stall" not in words and "note" not in words, words
+    assert "Ctrl-U clears it, one line at a press" in words, words
+    r = run("after-words", note, note + " hi")
+    assert "Ctrl-U clears it, one line at a press" in r["told"][0], r["told"]
+    src = open(os.path.join(ROOT, "scripts", "restart_at_break.py")).read()
+    assert src.count("Ctrl-U clears it") == src.count("Ctrl-U clears it, one line at a press") >= 5, "Ctrl-U wording"

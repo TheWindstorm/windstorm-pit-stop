@@ -592,26 +592,27 @@ def type_line(target, text):
         # next run reads it again, as after a stall. A person's text, alone or with ours: left, the person told.
         if got is None or got == "" or (not is_ours(got, text) and is_ours(got, text, least=1)):
             log(f"{target}: {why}; no key: nothing of the helper's to tell by yet; the next run reads it again")
-            mark_stalled(target, text, "unread", time.time())
+            mark_stalled(target, text, "mismatch", time.time())
             return False, "mismatch"
         if not is_ours(got, text):
             log(f"{target}: {why}; the box holds text that is not the helper's: left as it is, no key, no Enter")
             notify(f"pit-stop: {target}: after the helper typed, the input box holds text that is not the helper's, "
-                   f"so it pressed no key. Look before pressing Enter; Ctrl-U clears it.")
+                   f"so it pressed no key. Look before pressing Enter; Ctrl-U clears it, one line at a press.")
             return False, "mismatch"
         try:
             cleared = clear_ours(target, text)
         except subprocess.TimeoutExpired:
             return stalled(target, text)
         if cleared and not same_text(got, text):   # only a beginning was there: the rest may be drawn later
-            mark_stalled(target, text, "unread", time.time())
+            mark_stalled(target, text, "mismatch", time.time())
         if cleared:
             log(f"{target}: {why}; cleared it, skipped, no Enter")
         else:
             log(f"{target}: {why}; COULD NOT CLEAR it: text is left in the input box, no Enter; "
                 f"nothing more is typed there until the box is empty")
             notify(f"pit-stop: {target}: the input box may still hold text the helper typed (its check before "
-                   f"Enter failed and clearing did not empty it). Look before pressing Enter; Ctrl-U clears it.")
+                   f"Enter failed and clearing did not empty it). Look before pressing Enter; "
+                   f"Ctrl-U clears it, one line at a press.")
         return False, "mismatch"
     try:
         if is_herdr(target):
@@ -659,8 +660,9 @@ def stalled(target, text):
             mark_stalled(target, text, "unread", time.time())
             seen = "it stopped answering again while our text was cleared; the next run reads it again"
     log(f"{head}; read again: {seen}; left as it is")
-    notify(f"pit-stop: {target}: the terminal stopped answering while the helper typed a note, so it pressed no "
-           f"Enter; {seen}. Look at its input box before pressing Enter; Ctrl-U clears it.")
+    what = "its text" if text.startswith("/") else "a note"   # G4.90 widened: "a note" only for a note
+    notify(f"pit-stop: {target}: the terminal stopped answering while the helper typed {what}, so it pressed no "
+           f"Enter; {seen}. Look at its input box before pressing Enter; Ctrl-U clears it, one line at a press.")
     return False, "stall"
 
 
@@ -670,7 +672,8 @@ def stall_dir():
 
 def mark_stalled(target, text, why, now):
     """G4.69: mark TARGET for a second read at the next run (WHY: "enter", no answer to the Enter; "empty", the box
-    read empty after a stall), with the note typed, so only that note is ever cleared."""
+    read empty after a stall; "unread", a box not read after a stall; "mismatch" (G4.90), a box not read as the
+    helper's after typing), with the text typed, so only that text is ever cleared."""
     if not LIVE:
         return
     os.makedirs(stall_dir(), exist_ok=True)
@@ -678,10 +681,21 @@ def mark_stalled(target, text, why, now):
         json.dump({"target": target, "text": text, "why": why, "at": now}, f)
 
 
+STALL_WHYS = ("enter", "empty", "unread")
+
+
+def said_as(why, text):
+    """G4.90 (widened, the maintainer's ruling of 2026-12-13): the words for a mark at the next run: what happened, as
+    WHY says (a stall or a typing mismatch; nothing named for a mark with no why, from an older helper), and "note" only
+    for a note, "text" for a command such as /restart. Returns (what happened, the noun, the same with its article)."""
+    happened = ("after a stall" if why in STALL_WHYS else "after a typing mismatch" if why == "mismatch" else "")
+    return (happened, "text", "text") if text.startswith("/") else (happened, "note", "a note")
+
+
 def read_again(targets, now):
-    """G4.69 (row P121), at the start of a run: each session marked after a stall has its box read again. A note of
-    ours alone, whole or in part, is cleared and said as not sent; anything else is left as it is; in both the person
-    is told. An empty box is said. A gone pane puts the mark away; a screen still giving no answer, or a dry run,
+    """G4.69 (row P121), at the start of a run: each session marked after a stall (or, G4.90, after a typing mismatch)
+    has its box read again, said as what happened (said_as). Text of ours alone, whole or in part, is cleared and
+    said as not sent; anything else is left as it is; in both the person is told. An empty box is said. A gone pane puts the mark away; a screen still giving no answer, or a dry run,
     keeps it for the next run. TARGETS: the panes alive this run."""
     try:
         names = sorted(os.listdir(stall_dir()))
@@ -695,15 +709,17 @@ def read_again(targets, now):
             if LIVE:
                 os.remove(f)
             continue
-        t, text = m["target"], m["text"]
+        t, text, why = m["target"], m["text"], m.get("why")
+        happened, noun, a_noun = said_as(why, text)
+        after = (" " + happened) if happened else ""
         if not LIVE:
-            log(f"DRY would read {t} again after a stall")
+            log(f"DRY would read {t} again{after}")
             continue
         if t not in targets:
-            log(f"{t}: marked after a stall, its pane is gone; the mark is put away")
+            log(f"{t}: marked{after or ' for a second read'}, its pane is gone; the mark is put away")
             os.remove(f)
             continue
-        head = f"{t}: read again after a stall"
+        head = f"{t}: read again{after}"
         try:
             got = input_box_text(screen(t, escapes=True))
         except subprocess.TimeoutExpired:
@@ -717,26 +733,29 @@ def read_again(targets, now):
             try:
                 cleared = clear_ours(t, text)
             except subprocess.TimeoutExpired:   # P121 (ruled 2026-12-13): marked again; the next run reads it again
-                mark_stalled(t, text, "unread", time.time())
-                log(f"{head}: our note was still in the box; the terminal stopped answering while it was cleared; "
+                mark_stalled(t, text, why, time.time())
+                log(f"{head}: our {noun} was still in the box; the terminal stopped answering while it was cleared; "
                     f"the next run reads it again")
-                notify(f"pit-stop: {t}: a note the helper typed is in the input box and the terminal stopped "
+                notify(f"pit-stop: {t}: {a_noun} the helper typed is in the input box and the terminal stopped "
                        f"answering while it was cleared; it was not sent. Look at its input box before pressing "
-                       f"Enter; Ctrl-U clears it.")
+                       f"Enter; Ctrl-U clears it, one line at a press.")
                 continue
             if cleared:
-                log(f"{head}: our note was still in the box: not sent; cleared it, no Enter")
-                notify(f"pit-stop: {t}: a note the helper typed was still in the input box at its next run, so it "
+                log(f"{head}: our {noun} was still in the box: not sent; cleared it, no Enter")
+                notify(f"pit-stop: {t}: {a_noun} the helper typed was still in the input box at its next run, so it "
                        f"was not sent; the helper cleared it.")
                 continue
-            seen = "our note was still in the box: not sent; clearing did not empty it"
+            seen = f"our {noun} was still in the box: not sent; clearing did not empty it"
         else:
             seen = ("no input box found" if got is None else
                     "the input box holds " + SHORT_OURS if is_ours(got, text, least=1) else   # G4.90
                     "the input box holds text that is not the helper's")
         log(f"{head}: {seen}; left as it is")
-        notify(f"pit-stop: {t}: after the terminal stopped answering while the helper typed, {seen}. Look at its "
-               f"input box before pressing Enter; Ctrl-U clears it.")
+        lead = {"after a stall": "after the terminal stopped answering while the helper typed",
+                "after a typing mismatch": "after the helper typed and the input box did not hold its text"}.get(
+                    happened, "after the helper typed")
+        notify(f"pit-stop: {t}: {lead}, {seen}. Look at its "
+               f"input box before pressing Enter; Ctrl-U clears it, one line at a press.")
 
 
 CLEAR_TRIES = 6   # Ctrl-U presses at most, after a mismatch (each can take one wrapped line of a long note)
