@@ -13540,3 +13540,64 @@ def test_G4_69_a_box_that_could_not_be_read_after_a_stall_is_read_at_the_next_ru
     rab.read_again({"%1"}, time.time())
     assert box[0] == "" and "C-u" in keys and "Enter" not in keys and not os.path.exists(mark), (keys, box)
     assert "our note was still in the box: not sent" in logged(rab) and len(told) == 1, told
+
+
+def test_G4_84_a_persons_short_text_is_not_cleared_after_a_stall(tmp_path, monkeypatch):
+    """Row P207 (read in the code 2026-12-11; built by the maintainer's ruling of 2026-12-13): "ours" was the box's letters found ANYWHERE in our note, so a
+    person's own short draft ("no" is in "note", "not" in "not your user") was cleared and reported as a note the
+    helper typed. With the mark, the box is read after a freeze that may last 40 minutes, when a person may well have
+    typed there. A part of ours is always its beginning (send-keys types in order; Ctrl-U takes lines off the end;
+    the box is read from its prompt row down, so a long wrapped note shows its beginning first). Now ours is the
+    whole note, or a beginning of it at least OURS_MIN letters long; anything else is left and the person told."""
+    import subprocess
+    text = "[AUTOMATED pit-stop restart, not your user] a note that may not have gone in, and it wraps in a narrow pane"
+
+    def run(name, box0, where="next"):
+        rab = _rab(tmp_path / name, monkeypatch)
+        box, keys, told = [box0], [], []
+        monkeypatch.setattr(rab, "LIVE", True)
+        monkeypatch.setattr(rab.time, "sleep", lambda n: None)
+        monkeypatch.setattr(rab, "notify", lambda m: told.append(m))
+
+        def tmux(*a):
+            keys.append(a[-1])
+            if a[-1] == "C-u":
+                box[0] = box[0][:-30].rstrip()
+        monkeypatch.setattr(rab, "tmux", tmux)
+        monkeypatch.setattr(rab, "screen", lambda t, escapes=False: [rab.PROMPT + (" " + box[0] if box[0] else "")])
+        if where == "next":
+            d = os.path.join(rab.BASE, "state", "stalled")
+            os.makedirs(d, exist_ok=True)
+            json.dump({"target": "%1", "text": text, "why": "unread", "at": time.time() - 2400},
+                      open(os.path.join(d, "_1.json"), "w"))
+            rab.read_again({"%1"}, time.time())
+        else:
+            assert rab.stalled("%1", text) == (False, "stall")
+        return keys, box[0], told, open(rab.LOG).read() if os.path.exists(rab.LOG) else ""
+    for where in ("next", "stall"):
+        # a person's short draft whose letters stand in the note: left as it is, no key, the person told
+        for draft in ("no", "not", "a note", "restart"):
+            keys, box, told, log = run(f"draft-{where}-{draft}", draft, where)
+            assert keys == [] and box == draft and len(told) == 1, (where, draft, keys, told)
+            assert "not the helper's" in log and "not sent" not in log, (where, draft, log)
+        # a middle piece of the note, and a beginning too short to tell from a person's typing: left, told
+        for part in (text[12:60], text[:10]):
+            keys, box, told, log = run(f"part-{where}-{len(part)}", part, where)
+            assert keys == [] and box == part and len(told) == 1, (where, part, keys)
+        # the whole note, and its beginning left by Ctrl-U or a cut-off send: cleared, no Enter
+        for part in (text, text[:60], text[:len("[AUTOMATED pit-stop")]):
+            keys, box, told, log = run(f"ours-{where}-{len(part)}", part, where)
+            assert box == "" and "C-u" in keys and "Enter" not in keys, (where, part, keys, box)
+    # clear_ours stops pressing as soon as what is left is not a beginning of ours long enough to tell
+    rab = _rab(tmp_path / "clear", monkeypatch)
+    box, keys = [text], []
+    monkeypatch.setattr(rab.time, "sleep", lambda n: None)
+
+    def tmux(*a):
+        keys.append(a[-1])
+        box[0] = "no" if len(keys) == 1 else box[0][:-30]     # the first Ctrl-U leaves the person's "no" (made up)
+    monkeypatch.setattr(rab, "tmux", tmux)
+    monkeypatch.setattr(rab, "screen", lambda t, escapes=False: [rab.PROMPT + (" " + box[0] if box[0] else "")])
+    assert rab.clear_ours("%1", text) is False and keys == ["C-u"] and box[0] == "no", (keys, box)
+    assert rab.is_ours("[AUTOMATED pit-stop", text) and not rab.is_ours("[AUTOMATED", text)
+    assert rab.is_ours(text.replace(" ", "\n"), text) and not rab.is_ours("", text)

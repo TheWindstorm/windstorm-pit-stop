@@ -485,6 +485,23 @@ def input_box_text(rows):
     return " ".join(out)[len(PROMPT):].strip()
 
 
+OURS_MIN = len("[AUTOMATEDpit-stop")   # letters (spaces aside) a beginning of our note needs to count as ours (G4.84)
+
+
+def is_ours(got, text, least=OURS_MIN):
+    """G4.84 (row P207): the box holds a note of ours alone only when its letters, spaces
+    aside, are the whole of TEXT or a beginning of it at least OURS_MIN letters long. A part of ours is always its
+    beginning: send-keys types in order, Ctrl-U takes lines off the end, and the box is read from its prompt row
+    down, so a long note that wraps shows its beginning first (no prompt row: "no input box found", left alone).
+    Letters found anywhere in the note are not enough: a person's "no" stands in "note". In doubt, not ours: a
+    note left is an annoyance, a person's draft taken is a loss. LEAST is 1 only inside clear_ours, right after the box
+    was read as ours: what Ctrl-U leaves of it is a shorter beginning of the same note."""
+    if got is None:
+        return False
+    g, t = "".join(got.split()), "".join(text.split())
+    return bool(g) and (g == t or (len(g) >= least and t.startswith(g)))
+
+
 def same_text(a, b):
     """Equal once wrapping and spacing are ignored (the pane wraps long lines)."""
     return a is not None and "".join(a.split()) == "".join(b.split())
@@ -613,7 +630,7 @@ def stalled(target, text):
         log(f"{head}; read again: the input box is empty, nothing of ours is left; the next run reads it again")
         mark_stalled(target, text, "empty", time.time())
         return False, "stall"
-    if got is not None and "".join(got.split()) in "".join(text.split()):
+    if is_ours(got, text):
         try:
             if clear_ours(target, text):
                 log(f"{head}; read again: our text was in the input box and is cleared")
@@ -677,7 +694,7 @@ def read_again(targets, now):
         if got == "":
             log(f"{head}: the input box is empty")
             continue
-        if got is not None and "".join(got.split()) in "".join(text.split()):
+        if is_ours(got, text):
             try:
                 cleared = clear_ours(t, text)
             except subprocess.TimeoutExpired:   # P121 (ruled 2026-12-13): marked again; the next run reads it again
@@ -708,7 +725,6 @@ def clear_ours(target, text):
     """After a typing mismatch: press Ctrl-U, and keep pressing it only while what is
     left in the box is part of our own text, never someone else's. True when the box
     ends empty. (0.1.4 pressed Ctrl-U once and never looked: a long note stayed.)"""
-    ours = "".join(text.split())
     for _ in range(CLEAR_TRIES):
         if is_herdr(target):
             herdr("pane", "send-keys", target[len(HERDR):], "ctrl+u")
@@ -718,8 +734,8 @@ def clear_ours(target, text):
         left = input_box_text(screen(target, escapes=True))
         if left == "":
             return True
-        if left is None or "".join(left.split()) not in ours:
-            return False   # no box to read, or text that is not ours: leave it alone
+        if not is_ours(left, text, least=1):
+            return False   # no box to read, or text that is not a beginning of ours (G4.84): leave it alone
     return False
 
 
