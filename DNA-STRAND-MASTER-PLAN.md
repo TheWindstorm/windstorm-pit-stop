@@ -133,6 +133,8 @@ An automatic compaction is held by a PreCompact hook until the session reaches a
 
 **G1.25 No hook lets the install manager install a runtime, and every hook finds py.** Every hook command opens with `export PYTHON_MANAGER_AUTOMATIC_INSTALL=0;`, then tries `python3`, `python`, then `py -3` (python.org's Install Now puts only `py` on PATH); the status's probe passes the same variable and tries the same names in that order. Seen 2026-12-11. Before the tag: a manager-only seat shows nothing installed, and an Install Now desktop shows SessionStart under `py`. Row P217. Proof: `test_G1_25_no_hook_lets_the_install_manager_install_a_runtime`.
 
+**G1.26 On Windows without Git Bash, each hook runs or says what it needs (open).** Where Claude Code finds no Git Bash and gives a hook command to PowerShell, each of the three hooks either runs there or prints one line saying it needs Git Bash (Git for Windows, or `CLAUDE_CODE_GIT_BASH_PATH`) and exits 0; none ends in a PowerShell parse error. The README says which. Row P225. Proof: `test_G1_26_each_hook_runs_or_says_it_needs_git_bash_in_powershell`.
+
 ### G2 Refresh point tuned per folder
 `/pit-stop optimize` and a daily background tune read a folder's own session history and set its idle point, window and hook ceiling, moving one step at a time and checking each move before the next.
 

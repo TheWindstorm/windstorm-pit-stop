@@ -3097,6 +3097,20 @@
    "proven": "",
    "moved_why": "",
    "moved_by_person": ""
+  },
+  {
+   "id": "P225",
+   "codon": "G1.26",
+   "issue": 310,
+   "owner": "maintainer",
+   "first_ship_in": "0.6.6",
+   "ship_in": "0.6.6",
+   "seen": "2026-12-13, seen once by another skill's walk on a lab Windows 11 seat with Windows PowerShell 5.1: each of 0.6.4's three hook commands, given to PowerShell by hand as written, ends in a parse error and exits 1. Read in Claude Code's hooks page (Exec form and shell form), not yet seen: \"The command string is passed to a shell: sh -c on macOS and Linux, Git Bash on Windows, or PowerShell when Git Bash isn't installed.\"",
+   "promise": "On Windows where Claude Code finds no Git Bash and gives a plugin's hook command to PowerShell, each of Pit Stop's three hooks either runs there or prints one line saying it needs Git Bash (Git for Windows, or CLAUDE_CODE_GIT_BASH_PATH when Git Bash is installed where Claude Code does not find it) and exits 0. None ends in a PowerShell parse error. The README says which. A test runs each hook command in Windows PowerShell 5.1 and in PowerShell 7, and reads exit 0 and that line.",
+   "test": "",
+   "proven": "",
+   "moved_why": "",
+   "moved_by_person": ""
   }
  ],
  "declined": []
