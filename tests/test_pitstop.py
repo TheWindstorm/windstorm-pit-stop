@@ -1959,6 +1959,12 @@ def test_G4_53_folder_trust_answers_as_claude_code_was_seen_to(tmp_path, monkeyp
 
 GIT_ON_WINDOWS = ("On Windows, step 1 needs Git: Claude Code fetches the catalog with git. If it says git was not found, "
                   "install Git for Windows from git-scm.com (your own install), then do step 1 again.")
+GIT_PATH_LINE = "`$env:Path += ';C:\\Program Files\\Git\\cmd'`"
+GIT_NOT_ON_PATH = ("If Git is installed and step 1 still says that 'git' was not found, Git is not on the PATH. In a PowerShell "
+                   "window, type " + GIT_PATH_LINE + ", then steps 1 and 2 as their terminal lines in that same window; "
+                   "if your Git is in another folder, type the folder that holds `git.exe`. That lasts for that window only, "
+                   "and a later update of the catalog needs Git too: to keep it, look in Windows' Environment Variables and "
+                   "add that folder to the PATH there.")
 
 
 def test_G2_47_on_windows_the_catalog_add_says_git_is_needed():
@@ -1973,6 +1979,14 @@ def test_G2_47_on_windows_the_catalog_add_says_git_is_needed():
     assert agents.count(GIT_ON_WINDOWS) == 1, "INSTALL-FOR-AGENTS.md: the Git sentence is not there once"
     s1, s2, at = agents.index("\n## 1. "), agents.index("\n## 2. "), agents.index(GIT_ON_WINDOWS)
     assert s1 < at < s2, "INSTALL-FOR-AGENTS.md: the Git sentence is not in section 1"
+    # widened 2026-12-13 (seen that day on a lab Windows 11 Home seat: Git for Windows installed, not on the PATH; the
+    # catalog add ended 1 until the folder was added to the PATH in the same window, and a later window's update ended 1)
+    for name, text, end in (("README.md", readme, readme.index("**Step 2.**")), ("INSTALL-FOR-AGENTS.md", agents, agents.index("\n## 2. "))):
+        assert text.count(GIT_NOT_ON_PATH) == 1, f"{name}: the not-on-the-PATH text is not there once"
+        assert text.index(GIT_ON_WINDOWS) < text.index(GIT_NOT_ON_PATH) < end, f"{name}: the not-on-the-PATH text is not after the Git sentence"
+    # the only cure it names is the step seen to work; the rest says where to look
+    assert re.findall(r"`[^`]+`", GIT_NOT_ON_PATH) == [GIT_PATH_LINE, "`git.exe`"]
+    assert not re.search(r"(?i)setx|\[Environment\]|reinstall|restart", GIT_NOT_ON_PATH)
     # every Windows line that runs python or py -3 runs it with python.org's install manager told not to install a runtime
     # (seen 2026-12-11: with only that manager, a bare python3 -I -c pass installed a runtime and asked nothing)
     run = re.compile(r"`((?:\$env:\w+='\w*'; |\w+=\S+ )*)(python|py -3) [^`]+`")
