@@ -755,7 +755,7 @@ def read_again(targets, now):
     keeps it for the next run. TARGETS: the panes alive this run.
     G4.91 (row P229): a mark after a note's Enter got no answer carries the list of jobs the note named, put away. The
     read decides: our note still in the box is cleared and the list is back, so the note is typed again; an empty box
-    means it went in, and the list stays away; anything else (other text, no box, a screen with no answer, a gone
+    is taken as sent, and the list stays away (also where a person cleared the note themselves); anything else (other text, no box, a screen with no answer, a gone
     pane) keeps the list where it is and tells the person once, with the file's name."""
     try:
         names = sorted(os.listdir(stall_dir()))
@@ -803,7 +803,7 @@ def read_again(targets, now):
             continue
         os.remove(f)
         if got == "":
-            log(f"{head}: the input box is empty" + (f"; the note went in, its list stays put away ({jobs})"
+            log(f"{head}: the input box is empty" + (f"; the note is taken as sent, its list stays put away ({jobs})"
                                                      if jobs else ""))
             continue
         if is_ours(got, text):
