@@ -579,7 +579,7 @@ Pit Stop switches on Claude Code's own updates for the marketplace it came from,
 
 **G7.10 One version, and new code gets a new one .** A test holds that the first release heading in `CHANGELOG.md` equals `version` in `.claude-plugin/plugin.json`; that once the tag `v<version>` exists, Pit Stop's own entry has `ref` `v<version>`; that every catalog entry's `ref` is a tag and its `sha` that tag's commit (`git ls-remote`); and that `scripts/release_check.py` fails when `hooks/`, `scripts/` or `skills/` differ from the newest tag still named in `plugin.json`. Seen 2026-11-22: main moved 28 commits past v0.6.1, still labelled 0.6.1. Needs: G7.7. Proof: `test_G7_10_one_version_in_every_place_and_new_code_gets_a_new_one`.
 
-**G7.11 The cache check works on a shallow marketplace clone (open).** After an update the helper checks the cache folder against the registry commit even when the marketplace clone holds only its newest commit, or says once a day that it cannot and why. Proof: `test_G7_11_the_cache_check_works_on_a_shallow_marketplace_clone`.
+**G7.11 The cache check works on a shallow marketplace clone (open).** Where plugin_updates is set and the marketplace clone lacks the registry's commit, the helper fetches that commit at depth 1 from the catalog's url into a folder of its own (never Claude Code's clone), once per new pin, and checks the cache against it; a refused fetch is told in the needs-you list and its notice once a day, never in a log line alone. Row P62. Proof: `test_G7_11_the_cache_check_works_on_a_shallow_marketplace_clone`.
 
 **G7.12 A released tree's own suite is never red by design.** G7.7's and G7.10's "a tag waits for its pin" is asked of every tree after the tagged commit, never of the tagged commit itself, read from git and the remote, with "could not be read" as a third answer, so neither the tag's own run nor a clone of the tag fails for it. Proof: `test_G7_12_a_released_trees_own_suite_is_never_red_by_design`.
 
@@ -592,6 +592,8 @@ Pit Stop switches on Claude Code's own updates for the marketplace it came from,
 **G7.16 The cache check says what git said (open).** `cache_problems()` in `scripts/restart_at_break.py` reads what `git ls-tree` printed and gives one of three answers: the commit is not in the marketplace clone (git said so), the check could not be done (with git's first line), or the files compared. A non-zero exit alone names no cause. Row P177. Proof: `test_G7_16_the_cache_check_says_what_git_said`.
 
 **G7.17 Pit Stop says whether it is the newest released (open).** Status and the checkup say for Pit Stop itself: the newest released (X, read from the catalog at TIME), newer released (Y, you have X), the catalog not read (not known), installed without a catalog (no release check), or the older-catalog line; never "newest" on a failed read. Row P188. Proof: `test_G7_17_pit_stop_says_whether_it_is_the_newest_released`.
+
+**G7.18 The family's plugins are kept as one (open).** `restart.json` takes `plugin_updates: "family"`: every user-scope plugin from a catalog whose source is a TheWindstorm repository on GitHub, and no other. `setup --fleet` offers it by name, writes it when no `--plugin-updates` is given, and over an existing "pit-stop" gives the one line that switches it, never changing the person's choice. Row P224. Proof: `test_G7_18_the_family_scope_updates_the_familys_plugins_and_no_other`.
 
 ### G8 Needs-you list
 
@@ -635,7 +637,7 @@ Pit Stop keeps a short list, `~/.claude/pit-stop/needs-you.md`, of what only a p
 
 **G8.19 A held helper says who, why and when (open).** Status and the checkup say first that the restart helper's timer or launch agent is stopped and since when; a hold record any guard can write (who, why, since, read-again time) is said with it, and past its read-again time with the helper still stopped, the hold is said overdue. Pit Stop starts nothing on it. Row P169. Proof: `test_G8_19_a_held_helper_says_who_why_and_when`.
 
-**G8.20 What only a person can act on is told (open).** `refresh()` in `scripts/needs_you.py` starts a notice for every list a person must act on, the restart-by-hand, untold-build, did-not-restart, settings-dialog, usage-limit and stopped-helper lists included, and tells a name again daily while it stands; with no notify_command, `hooks/stop_pit_stop.py` gives it as one line for the person in fleet mode too. Row P221. Proof: `test_G8_20_every_list_a_person_must_act_on_is_told_and_told_again`.
+**G8.20 What only a person can act on is told (open).** `refresh()` in `scripts/needs_you.py` starts a notice for every list a person must act on, the six left out included, and tells a name again daily while it stands; with no notify_command, `hooks/stop_pit_stop.py` gives it as one line for the person in fleet mode too, and says when the helper has not run for a day or nothing here moves a day-behind Claude Code. Row P221. Proof: `test_G8_20_every_list_a_person_must_act_on_is_told_and_told_again`.
 
 ### G9 Checkup
 
