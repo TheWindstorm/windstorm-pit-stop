@@ -3184,6 +3184,20 @@
    "proven": "",
    "moved_why": "",
    "moved_by_person": ""
+  },
+  {
+   "id": "P231",
+   "codon": "G4.93",
+   "issue": 316,
+   "owner": "maintainer",
+   "first_ship_in": "0.6.6",
+   "ship_in": "0.6.6",
+   "seen": "2026-12-13, read in the 0.6.5 rows code (`read_again()` in `scripts/restart_at_break.py`, row P229): when the Enter after a note got no answer, the next run reads the input box, and an empty box is taken as sent, so the list of jobs the note named stays put away. That is also so where a person saw the note in their box and cleared it themselves: then the session is never told to start its jobs again, and nobody is told. A note that went in is one line of the session's own transcript (type \"user\", its content the note as a string: 78 such lines in 12 transcripts on one Linux machine, counted by the line's type and the note's first words, not by when they were typed; no other form seen). A note cleared from the box is expected to leave no line; that is not seen yet.",
+   "promise": "Before the Enter after a note, the helper reads the size of the session's transcript and keeps it, with the file's path, in the session's mark. At the next run, when the box is empty, it reads only what was added to that file since, up to a cap. A \"user\" line there whose content is the note says it went in, and the list stays put away (also where the last line has no end yet, or the note stands before something not read). Only a whole read without the note says it was not sent: the list comes back and the note goes again (a second note is harmless only because the note asks the session to compare its jobs before starting any, row P173). Anything else is not known, and the box is taken as sent, as in 0.6.5: another path, a smaller file, no file, a last line without its line end, more than the cap, an added line that cannot be parsed, or the note's text in an added line of another type than \"user\" (a queued form, or a later version's form). Nothing of the transcript but yes, no or not known reaches a log or a message.",
+   "test": "",
+   "proven": "",
+   "moved_why": "",
+   "moved_by_person": ""
   }
  ],
  "declined": []
