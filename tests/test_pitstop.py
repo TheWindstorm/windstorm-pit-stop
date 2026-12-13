@@ -13610,8 +13610,9 @@ def test_G4_84_a_persons_short_text_is_not_cleared_after_a_stall(tmp_path, monke
 def test_G4_90_a_mismatch_presses_no_key_on_a_box_it_has_not_read(tmp_path, monkeypatch):
     """Row P226 (read in the code 2026-12-13; the maintainer's ruling of 2026-12-13, kind LOSES): after typing, a box
     that did not hold exactly the typed text was cleared with a first Ctrl-U pressed before the box was read, so a
-    person who typed in that second lost their last line. Now the helper clears only its own text alone (is_ours);
-    a person's letters with it, or alone, are left with no key and the person told (never what they typed); an
+    person who typed in that second lost their letters (with our note in front, the whole box). Now the helper
+    clears only its own text alone (is_ours); a person's letters with it, or alone, are left with no key and the
+    person told (never what they typed); an
     empty box, a short beginning of ours (a slow machine draws it late) or no input box gets no key and a mark,
     and the next run that finds the text whole clears it, says it was not sent and tells the person."""
     note = "[AUTOMATED pit-stop restart, not your user] a note long enough to wrap in a narrow pane, typed by the helper"
