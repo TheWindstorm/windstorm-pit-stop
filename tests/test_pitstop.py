@@ -2754,13 +2754,14 @@ def test_G4_5_a_mismatch_keeps_clearing_its_own_long_note_and_says_so_when_it_ca
 
 
 def test_G4_6_a_mismatch_never_keeps_clearing_text_that_is_not_its_own(tmp_path, monkeypatch):
-    # someone typed in the second after the helper did: one Ctrl-U as before, then hands off
+    # someone typed in the second after the helper did: no Ctrl-U at all, hands off (G4.90, row P226: until 0.6.5
+    # one blind Ctrl-U was pressed before the box was read, and took the person's last line)
     rab = _rab(tmp_path, monkeypatch)
     box = ["hello from a person who is typing right now"]
     sent, told = _fake_box(rab, monkeypatch, box, per_ctrl_u=5)
     assert rab.type_line("pane-1", "/restart") == (False, "mismatch")
-    assert sum(a[-1] == "C-u" for a in sent) == 1
-    assert box[0] == "hello from a person who is typing righ" and len(told) == 1
+    assert sum(a[-1] == "C-u" for a in sent) == 0
+    assert box[0] == "hello from a person who is typing right now" and len(told) == 1
     assert not any(a[-1] == "Enter" for a in sent)
 
 
@@ -7527,16 +7528,19 @@ def test_G4_37_type_line_through_herdr_keeps_every_typing_rule(tmp_path, monkeyp
     box[0] = ""
     calls.clear()
     assert rab.type_line(t, "x" * (rab.NOTE_MAX + 1)) == (False, "too-long") and calls == []
-    # a mismatch (our text arrived cut) is cleared with ctrl+u, never Enter
+    # a mismatch (our text arrived cut, "/res"): too short to tell from a person's typing, so no key and a mark for
+    # the next run (G4.90, row P226; until 0.6.5 it was cleared with a ctrl+u pressed before the box was read)
     calls, typed = _fake_herdr(rab, monkeypatch, box, echo=lambda s: s[:4])
     assert rab.type_line(t, "/restart") == (False, "mismatch") and typed == []
-    assert ("pane", "send-keys", "w1:p1", "ctrl+u") in calls and box[0] == ""
-    # a person's text after ours: one ctrl+u at most, then hands off; never Enter
+    assert not any(c[-1] in ("ctrl+u", "enter") for c in calls)
+    assert os.path.exists(os.path.join(rab.BASE, "state", "stalled", "herdr___w1_p1.json"))
+    # a person's text after ours: no ctrl+u (G4.90; until 0.6.5 one, pressed before the read), never Enter
+    box[0] = ""   # the "/res" above is left now; this world starts from an empty box, as before
     calls, typed = _fake_herdr(rab, monkeypatch, box, echo=lambda s: "hello from a person")
     monkeypatch.setattr(rab, "herdr", (lambda f: lambda *a: f(*a) if a[-1] != "ctrl+u" else (calls.append(a), _Run(
         rab.PROMPT + " hello from a person\n"))[1])(rab.herdr))
     assert rab.type_line(t, "/restart") == (False, "mismatch") and typed == []
-    assert sum(c[-1] == "ctrl+u" for c in calls) == 1 and not any(c[-1] == "enter" for c in calls)
+    assert sum(c[-1] == "ctrl+u" for c in calls) == 0 and not any(c[-1] == "enter" for c in calls)
 
 
 def test_G4_38_live_compact_then_restart_through_herdr(tmp_path, monkeypatch):
@@ -13601,3 +13605,61 @@ def test_G4_84_a_persons_short_text_is_not_cleared_after_a_stall(tmp_path, monke
     assert rab.clear_ours("%1", text) is False and keys == ["C-u"] and box[0] == "no", (keys, box)
     assert rab.is_ours("[AUTOMATED pit-stop", text) and not rab.is_ours("[AUTOMATED", text)
     assert rab.is_ours(text.replace(" ", "\n"), text) and not rab.is_ours("", text)
+
+
+def test_G4_90_a_mismatch_presses_no_key_on_a_box_it_has_not_read(tmp_path, monkeypatch):
+    """Row P226 (read in the code 2026-12-13; the maintainer's ruling of 2026-12-13, kind LOSES): after typing, a box
+    that did not hold exactly the typed text was cleared with a first Ctrl-U pressed before the box was read, so a
+    person who typed in that second lost their last line. Now the helper clears only its own text alone (is_ours);
+    a person's letters with it, or alone, are left with no key and the person told (never what they typed); an
+    empty box, a short beginning of ours (a slow machine draws it late) or no input box gets no key and a mark,
+    and the next run that finds the text whole clears it, says it was not sent and tells the person."""
+    note = "[AUTOMATED pit-stop restart, not your user] a note long enough to wrap in a narrow pane, typed by the helper"
+
+    def run(name, typed, after, draws=None):
+        """TYPED goes in; the box then reads AFTER. DRAWS: what the box holds by the next run (drawn late)."""
+        rab = _rab(tmp_path / name, monkeypatch)
+        box = [after]
+        sent, told = _fake_box(rab, monkeypatch, box, per_ctrl_u=30)
+        got = rab.type_line("%1", typed)
+        mark = os.path.join(rab.BASE, "state", "stalled", "_1.json")
+        marked = os.path.exists(mark)
+        keys = [a[-1] for a in sent if a[-2:-1] != ("-l",)]
+        out = {"got": got, "keys": keys, "box": box[0], "told": list(told), "marked": marked,
+               "log": open(rab.LOG).read() if os.path.exists(rab.LOG) else ""}
+        if draws is not None:
+            box[0], sent[:], told[:] = draws, [], []
+            rab.read_again({"%1"}, time.time())
+            out.update(next_keys=[a[-1] for a in sent], next_box=box[0], next_told=list(told),
+                       next_log=open(rab.LOG).read(), next_marked=os.path.exists(mark))
+        return out
+    # a person's letters after our note, and a person's letters alone: no key, no Enter, the person told
+    for name, after in (("after", note + " hi"), ("alone", "hi")):
+        r = run(name, note, after)
+        assert r["got"] == (False, "mismatch") and r["keys"] == [] and r["box"] == after, (name, r)
+        assert len(r["told"]) == 1 and "not the helper's" in r["told"][0] and "Ctrl-U" in r["told"][0], r["told"]
+        assert "hi" not in r["told"][0] and " hi" not in r["log"].split("typed")[-1], (r["told"], r["log"])
+    r = run("before", note, "hi " + note)
+    assert r["keys"] == [] and r["box"] == "hi " + note and len(r["told"]) == 1, r
+    # its own text alone: a long beginning of the note is still cleared, no Enter
+    r = run("long-beginning", note, note[:60])
+    assert r["box"] == "" and "C-u" in r["keys"] and "Enter" not in r["keys"] and r["told"] == [], r
+    # an empty box, a short beginning ("/resta", a note half drawn), no input box: no key, a mark for the next run;
+    # the text is drawn late, and the next run clears it, says it was not sent and tells the person
+    for name, typed, after in (("empty", note, ""), ("resta", "/restart", "/resta"), ("half", note, note[:12])):
+        r = run(name, typed, after, draws=typed)
+        assert r["got"] == (False, "mismatch") and r["keys"] == [] and r["box"] == after and r["marked"], (name, r)
+        assert r["next_box"] == "" and "C-u" in r["next_keys"] and "Enter" not in r["next_keys"], (name, r)
+        assert "not sent" in r["next_log"] and len(r["next_told"]) == 1 and not r["next_marked"], (name, r)
+    rab = _rab(tmp_path / "nobox", monkeypatch)
+    sent, told = _fake_box(rab, monkeypatch, [""], per_ctrl_u=30)
+    monkeypatch.setattr(rab, "screen", lambda t, escapes=False: ["some other program's screen"])
+    assert rab.type_line("%1", note) == (False, "mismatch")
+    assert [a for a in sent if a[-1] == "C-u"] == [] and os.path.exists(os.path.join(rab.BASE, "state", "stalled", "_1.json"))
+    # a stub of ours that is never drawn whole: left at the next run too, and said truly (never "not the helper's")
+    r = run("stub", "/restart", "/res", draws="/res")
+    assert r["next_keys"] == [] and r["next_box"] == "/res" and len(r["next_told"]) == 1, r
+    assert "too short to tell from a person's typing" in r["next_log"] and "not the helper's" not in r["next_log"], r
+    # /restart and /compact whole count as ours (no mismatch, Enter pressed)
+    for cmd in ("/restart", "/compact"):
+        assert run("whole" + cmd[1:], cmd, cmd)["got"] == (True, "")

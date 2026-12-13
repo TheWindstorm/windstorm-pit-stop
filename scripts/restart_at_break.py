@@ -502,6 +502,9 @@ def is_ours(got, text, least=OURS_MIN):
     return bool(g) and (g == t or (len(g) >= least and t.startswith(g)))
 
 
+SHORT_OURS = "a beginning of the helper's text, too short to tell from a person's typing"   # G4.90 (row P226)
+
+
 def same_text(a, b):
     """Equal once wrapping and spacing are ignored (the pane wraps long lines)."""
     return a is not None and "".join(a.split()) == "".join(b.split())
@@ -584,10 +587,24 @@ def type_line(target, text):
     if not same_text(got, text):
         read = "no input box found" if got is None else f"read {len(''.join(got.split()))} chars"
         why = f"input box did not match the typed text ({read}, typed {len(''.join(text.split()))})"
+        # G4.90 (row P226): no key on a box not read as ours. Nothing of ours to tell by yet (no box, an empty box, a
+        # beginning of ours too short to tell from a person's typing, drawn late on a slow machine): marked, so the
+        # next run reads it again, as after a stall. A person's text, alone or with ours: left, the person told.
+        if got is None or got == "" or (not is_ours(got, text) and is_ours(got, text, least=1)):
+            log(f"{target}: {why}; no key: nothing of the helper's to tell by yet; the next run reads it again")
+            mark_stalled(target, text, "unread", time.time())
+            return False, "mismatch"
+        if not is_ours(got, text):
+            log(f"{target}: {why}; the box holds text that is not the helper's: left as it is, no key, no Enter")
+            notify(f"pit-stop: {target}: after the helper typed, the input box holds text that is not the helper's, "
+                   f"so it pressed no key. Look before pressing Enter; Ctrl-U clears it.")
+            return False, "mismatch"
         try:
             cleared = clear_ours(target, text)
         except subprocess.TimeoutExpired:
             return stalled(target, text)
+        if cleared and not same_text(got, text):   # only a beginning was there: the rest may be drawn later
+            mark_stalled(target, text, "unread", time.time())
         if cleared:
             log(f"{target}: {why}; cleared it, skipped, no Enter")
         else:
@@ -625,7 +642,9 @@ def stalled(target, text):
         mark_stalled(target, text, "unread", time.time())
         got, seen = None, "its screen gives no answer either; the next run reads it again"
     else:
-        seen = "no input box found" if got is None else "the input box holds text that is not the helper's"
+        seen = ("no input box found" if got is None else
+                "the input box holds " + SHORT_OURS if is_ours(got, text, least=1) else   # G4.90: never "not the helper's"
+                "the input box holds text that is not the helper's")
     if got == "":
         log(f"{head}; read again: the input box is empty, nothing of ours is left; the next run reads it again")
         mark_stalled(target, text, "empty", time.time())
@@ -712,7 +731,9 @@ def read_again(targets, now):
                 continue
             seen = "our note was still in the box: not sent; clearing did not empty it"
         else:
-            seen = "no input box found" if got is None else "the input box holds text that is not the helper's"
+            seen = ("no input box found" if got is None else
+                    "the input box holds " + SHORT_OURS if is_ours(got, text, least=1) else   # G4.90
+                    "the input box holds text that is not the helper's")
         log(f"{head}: {seen}; left as it is")
         notify(f"pit-stop: {t}: after the terminal stopped answering while the helper typed, {seen}. Look at its "
                f"input box before pressing Enter; Ctrl-U clears it.")

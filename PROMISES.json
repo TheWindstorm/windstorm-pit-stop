@@ -3094,7 +3094,7 @@
    "ship_in": "0.6.5",
    "seen": "2026-12-13, read in the 0.6.5 rows code (`type_line()` and `clear_ours()` in `scripts/restart_at_break.py`), not seen on a machine: when the input box, read one second after the helper typed a note or `/restart`, does not hold exactly the typed text, `type_line()` calls `clear_ours()`, which presses Ctrl-U first and reads the box only after it. The box's text was already in hand and is not looked at before that first key. If a person typed in that second, Ctrl-U takes their last line with it; G4.6's test holds that one press on purpose (\"one Ctrl-U as before, then hands off\").",
    "promise": "After a typing mismatch the helper presses no key on a box it has not read: it clears only when the text it read is its own alone, the whole of what it typed or a beginning of it at least as long as \"[AUTOMATED pit-stop\" (as G4.84 reads it; `/restart` and `/compact` count when whole). Its text with a person's letters before or after it, or a person's text alone, is left as it is, with no Enter, and the person is told that the box holds text that is not the helper's and that Ctrl-U clears it. A box that reads empty, a beginning of its own text shorter than that (such as \"/resta\", or a note half drawn on a slow machine), or no input box at all: no key is pressed, and the session is marked for the next run, as after a stall (G4.69), which clears its own text found there whole, says it was not sent and tells the person.",
-   "test": "",
+   "test": "test_G4_90_a_mismatch_presses_no_key_on_a_box_it_has_not_read",
    "proven": "",
    "moved_why": "",
    "moved_by_person": ""
