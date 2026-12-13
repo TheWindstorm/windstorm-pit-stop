@@ -557,6 +557,8 @@ Pit Stop tells which way Claude Code was installed on a machine, which version a
 
 **G6.41 A held update names its hold.** `describe()` in `scripts/install_method.py` gives the hold (sessions here run more than one Claude Code) as the BEHIND line's reason, with how long the machine has been behind, never Claude Code's own updater then; `headline()` in `scripts/needs_you.py` says the same hold and how long beside the command. Row P222. Proof: `test_G6_41_a_held_update_names_its_hold_not_the_updater`.
 
+**G6.42 Which Claude Code the sessions run is said from what was read (open).** `find_install()` says "no session is running to read it from" only from a sessions list read and empty; listed sessions whose program was not read are counted, with why. With the newest unknown, nothing counts sessions on or behind it: status list, checkup line, tiles, since-first line (a kept 0 beside it reads as not known), status file (null). Row P227. Proof: `test_G6_42_which_claude_code_is_said_from_what_was_read`.
+
 ### G7 Pit Stop keeps itself current
 
 Pit Stop switches on Claude Code's own updates for the marketplace it came from, brings plugins up to date with Claude Code's plugin commands before the helper restarts anyone, and tells a session once per version that a newer Claude Code is installed.

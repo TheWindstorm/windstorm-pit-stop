@@ -13297,6 +13297,91 @@ def test_G6_41_a_held_update_names_its_hold_not_the_updater(tmp_path, monkeypatc
         "BEHIND: Claude Code's own updater is on; Pit Stop has known of 2.1.346 for 4 days. To move it: claude update"]
 
 
+class _OsNamed:
+    """os as install_method sees it, with only its name changed (the rest is this machine's own os)."""
+    def __init__(self, name):
+        self.name = name
+
+    def __getattr__(self, k):
+        return getattr(os, k)
+
+
+def test_G6_42_which_claude_code_is_said_from_what_was_read(tmp_path, monkeypatch):
+    """Row P227 (seen 2026-12-13 on a Windows 11 test account, one session running and listed with its version): the
+    status list said "no session is running to read it from" and "0 of 1 sessions are on the newest Claude Code (could
+    not tell ...)". No session is running is said only from a list read and empty; listed sessions whose program was not
+    read are counted, with why; with the newest not known no session is counted on it or off it."""
+    import install_method as im
+    import pitstop_common as pc
+    gone = "no session is running"
+    monkeypatch.setattr(im, "KEPT_FILE", str(tmp_path / "kept-none.json"))
+    (tmp_path / "empty").mkdir()
+    monkeypatch.setenv("PATH", str(tmp_path / "empty"))
+    monkeypatch.setattr(im, "program_of", lambda pid: None)         # a listed session whose program is not read
+    one, none_, notdir = tmp_path / "one", tmp_path / "none", tmp_path / "not-a-folder"
+    one.mkdir()
+    none_.mkdir()
+    notdir.write_text("")
+    (one / f"{os.getpid()}.json").write_text(json.dumps({"pid": os.getpid(), "sessionId": "s-1", "version": "2.1.346",
+                                                            "kind": "interactive"}))
+    for world in ("nt", "posix"):
+        monkeypatch.setattr(im, "os", _OsNamed(world))
+        monkeypatch.setattr(pc, "SESSIONS", str(one))
+        d = im.find_install()
+        assert d["why"] and gone not in d["why"] and re.search(r"(?<![0-9])1(?![0-9])", d["why"]), (world, d["why"])
+        assert world != "nt" or "Windows" in d["why"], d["why"]
+        assert d["blocked"] and gone not in d["blocked"], (world, d["blocked"])     # no update, for the reason read
+        monkeypatch.setattr(pc, "SESSIONS", str(none_))                 # the list read, and empty: the old words
+        d = im.find_install()
+        assert gone + " to read it from" in d["why"] and gone in d["blocked"], (world, d["why"], d["blocked"])
+        monkeypatch.setattr(pc, "SESSIONS", str(notdir))                # the list itself not read
+        d = im.find_install()
+        assert d["why"] and gone not in d["why"] and "could not be read" in d["why"], (world, d["why"])
+        assert d["blocked"] and gone not in d["blocked"], (world, d["blocked"])
+    monkeypatch.setattr(im, "os", os)
+    # the count, both sides (on the newest, behind): with the newest not known, none is said or kept; each has its control
+    (tmp_path / "ny").mkdir()
+    (tmp_path / "ck").mkdir()
+    pc2, rab, ny = _needs(tmp_path / "ny", monkeypatch, {"allow_names": ["A"]}, made=False)
+    now = time.time()
+    a = [_s("A", version="2.1.346", now=now)]
+    page = ny.render(ny.collect(a, None, now), now)
+    line = next((x for x in page.splitlines() if "newest" in x and "session" in x), "")
+    assert "0 of 1" not in page and re.search(r"(?<![0-9])1(?![0-9])", line) and "could not" in line, page
+    page = ny.render(ny.collect(a, "2.1.346", now), now)
+    assert "1 of 1 sessions are on the newest Claude Code (2.1.346)." in page, page
+    monkeypatch.setattr(ny, "STATUS", str(tmp_path / "ny" / "status.json"))
+    for sessions, newest, want in ((a, None, (1, None, None)), (a, "2.1.346", (1, 1, 0)), ([], None, (0, 0, 0))):
+        st = ny.write_status(sessions, newest, now)                  # the per-machine status file: null, as a stopped run
+        assert (st["sessions"], st["on_newest"], st["behind"]) == want, (newest, st)
+    pc3, ck, proj = _checkup(tmp_path / "ck", monkeypatch)
+    rows = [{"name": "A", "cwd": proj, "version": "2.1.346", "status": "idle", "statusUpdatedAt": (now - 60) * 1000}]
+    week = now - 7 * 86400
+    tile = r'tile ok"><b>[^<]*</b>(sessions on the newest|behind on an older)'
+    for newest in (None, "2.1.346"):
+        monkeypatch.setattr(pc3, "newest_local_version", lambda newest=newest: newest)
+        d = ck.collect(days=14, now=now, sessions=rows)
+        text, html = ck.render_text(d, []), ck.render_html(d, [])
+        since = lambda base: next(x for x in ck.compare(base, d) if "behind the newest" in x)   # noqa: E731
+        known = {"at": week, "newest": "2.1.340", "totals": {"behind": 2, "waiting": 0}}
+        if newest:                                                   # controls: as before
+            assert "1 on the newest version installed (2.1.346)" in text, text
+            assert '<div class="tile ok"><b>1/1</b>sessions on the newest Claude Code</div>' in html, html
+            assert '<div class="tile ok"><b>0</b>behind on an older version</div>' in html, html
+            assert since(known).endswith(": 2 then, 0 now"), since(known)
+            assert since(dict(known, totals={"behind": 0, "waiting": 0})).endswith(": 0 then, 0 now")
+            continue
+        assert (d["totals"]["on_newest"], d["totals"]["behind"]) == (None, None), d["totals"]   # kept as the baseline
+        assert re.search(r"(?<![0-9])1(?![0-9])", text.split("\n")[2]) and "could not" in text.split("\n")[2], text
+        assert " on the newest version installed" not in text.split("\n")[2], text
+        assert "<b>1/1</b>" not in html and "<b>0/1</b>" not in html and not re.search(tile, html), html
+        now_end = since(known)
+        assert "0 now" not in now_end and "None" not in now_end and "not known" in now_end, now_end
+        for base in (dict(known, newest=None, totals={"behind": 0, "waiting": 0}),     # the old form, kept before
+                     dict(known, newest=None, totals={"behind": None, "waiting": 0})):
+            line = since(base)
+            assert "0 then" not in line and "None" not in line and "not known then" in line, (base, line)
+
 def _p52_main(tmp_path, monkeypatch, panes_fn, handle_fn=None):
     """G4.43 (row P52): one live helper run with PANES_FN for panes(); returns (log lines, status.json, handled)."""
     pc, rab, ny = _needs(tmp_path, monkeypatch, {"allow_names": ["A one", "B two"]})
