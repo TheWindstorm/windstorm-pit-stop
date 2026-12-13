@@ -13203,3 +13203,77 @@ def test_G4_85_a_helper_whose_tmux_server_holds_no_session_says_so(tmp_path, mon
     rab.CFG["tmux_socket"] = "lanes"
     rab.tmux("list-panes")
     assert seen[-1][0][:4] == ["tmux", "-u", "-L", "lanes"], seen
+
+
+def test_G6_30_the_helper_judges_behind_by_what_a_new_session_starts(tmp_path, monkeypatch):
+    """Row P138, widened 2026-12-13 (seen 2026-12-12 on a Linux machine: Claude Code by mise at 2.1.345, then 2.1.346,
+    an older native install's 2.1.260 and 2.1.322 beside it, one session on mise's 2.1.333). The helper judged behind
+    by the newest native folder, so that session read as current: no line about it in the log, and the needs-you list
+    said 1 of 1 sessions on the newest (2.1.322). Behind is judged by what a new session starts; /restart still needs
+    the native install, and a native session whose /restart starts nothing newer is not typed into."""
+    import pitstop_common as pc
+    import needs_you as ny
+    rab, typed = _live(tmp_path, monkeypatch, ctx=30_000, idle=4000)
+    lines, said = [], []
+    monkeypatch.setattr(rab, "log", lambda m: lines.append(m))
+    monkeypatch.setattr(pc, "newest_installed_version", lambda: "2.1.322")      # the native folder: older
+    monkeypatch.setattr(pc, "newest_local_version", lambda run_ok=True: "2.1.346")          # what a new session starts (mise)
+    monkeypatch.setattr(rab, "pid_tty", lambda pid: "pts/1")
+    monkeypatch.setattr(rab, "panes", lambda: {"pts/1": "%1"})
+    monkeypatch.setattr(rab, "unknown_options", lambda argv=None: [])
+    monkeypatch.setattr(rab, "too_early", lambda: 0)
+    monkeypatch.setattr(rab, "leave_status", lambda sessions, newest, *a, **k: said.append(("status", newest)))
+    monkeypatch.setattr(ny, "refresh", lambda sessions, newest, now, **k: said.append(("needs-you", newest)))
+    for k, v in (("claude_updates", "off"), ("plugin_updates", "off"), ("fleet_tune", False)):
+        monkeypatch.setitem(rab.CFG, k, v)
+    # it runs mise's build: judged behind 2.1.346, so the log has its line (restart by hand), and nothing is typed
+    monkeypatch.setattr(pc, "running_build", lambda pid: ("other", "claude"))
+    monkeypatch.setattr(pc, "live_sessions", lambda *a, **k: ([_sess(version="2.1.333")], "registry"))
+    rab.main()
+    assert any(x.startswith("Lane One: 2.1.333->2.1.346 skip: it runs claude, not Anthropic's native install")
+               for x in lines), lines
+    assert said == [("status", "2.1.346"), ("needs-you", "2.1.346")] and typed == []
+    # a native session on 2.1.322: its /restart starts the native 2.1.322, nothing newer: not typed into, and said why
+    lines.clear(), said.clear()
+    monkeypatch.setattr(pc, "running_build", lambda pid: ("native", "2.1.322"))
+    monkeypatch.setattr(pc, "live_sessions", lambda *a, **k: ([_sess(version="2.1.322")], "registry"))
+    rab.main()
+    assert typed == [], typed
+    assert any(x.startswith("Lane One: 2.1.322->2.1.346 skip: a /restart starts the native install's 2.1.322, "
+                            "nothing newer") for x in lines), lines
+    # the needs-you list reads it the same way: behind, with that reason, never "found no break"
+    d = ny.collect([_sess(version="2.1.322")], "2.1.346", time.time())
+    assert d["on_newest"] == 0 and d["reasons"] == {"a /restart starts nothing newer": 1}, d["reasons"]
+    # where the native folder is the newest, nothing changes: /restart is typed at a break as before
+    monkeypatch.setattr(pc, "newest_installed_version", lambda: "2.1.346")
+    monkeypatch.setattr(pc, "newest_local_version", lambda run_ok=True: "2.1.346")
+    rab.main()
+    assert typed == ["/restart"], typed
+
+
+def test_G6_41_a_held_update_names_its_hold_not_the_updater(tmp_path, monkeypatch):
+    """Row P222 (seen 2026-12-12 on a Linux server whose sessions ran two Claude Code installs: the helper held the
+    update for about four days). The BEHIND line gave Claude Code's own updater as the reason and the notice gave a
+    command alone. The hold is the reason, with how long the machine has been behind, in both."""
+    import install_method as im
+    import needs_you as ny
+    now, four = 1_800_000_000, 4 * 86400
+    run = [(("native", "/h/.local/share/claude/versions"), "/h/.local/share/claude/versions/2.1.340", 3),
+           (("npm", "/usr/lib/node_modules/@anthropic-ai/claude-code"),
+            "/usr/lib/node_modules/@anthropic-ai/claude-code/cli.js", 2)]
+    m = {"method": "native", "path": "/h/.local/bin/claude", "real": "/h/.local/share/claude/versions/2.1.340",
+         "installed": "2.1.340", "channel": "latest", "released": "2.1.346", "released_seen": now - four, "behind": True,
+         "pin": [None, None], "who": "self", "update": "claude update", "updater": "on", "restart_ok": True,
+         "admin": False, "key": ["native", "/h/.local/share/claude/versions"], "source": "sessions", "told": True,
+         "why": None, "running": run, "mixed": [], "others": [],
+         "blocked": "sessions here run more than one Claude Code (...), so nothing is updated"}
+    h = ny.headline({"machine": m, "machine_behind_s": four, "waiting": [], "stuck": []})
+    assert "more than one Claude Code" in h and "4 days" in h and "to move it: /h/.local/bin/claude update" in h, h
+    behind = [x for x in im.describe(m, now, behind_s=four) if x.startswith("BEHIND:")]
+    assert len(behind) == 1 and "more than one Claude Code" in behind[0] and "4 days" in behind[0], behind
+    assert "own updater" not in behind[0] and "To move it: /h/.local/bin/claude update" in behind[0], behind
+    page = ny.render(dict(ny.collect([], "2.1.346", now), machine=m, machine_behind_s=four), now)
+    assert "own updater" not in page and "Pit Stop holds the update" in page, page
+    one = dict(m, running=run[:1], blocked=None)                        # one install running: as before
+    assert [x for x in im.describe(one, now, behind_s=four) if x.startswith("BEHIND:")] == [
+        "BEHIND: Claude Code's own updater is on; Pit Stop has known of 2.1.346 for 4 days. To move it: claude update"]

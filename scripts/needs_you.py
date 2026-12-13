@@ -393,6 +393,7 @@ def collect(sessions, newest, now, panes=None, machine=None, machine_behind_s=No
     waiting, stuck, behind_new, unloaded, nohook, by_hand, untrusted, norestart = [], [], [], [], [], [], [], []
     untold = []      # G2.45 (row P198): its build could not be told; never said to be another install
     reasons, read_at = {}, {}
+    native = pc.newest_installed_version() if newest else None   # G6.30: what a /restart starts
 
     def count(code):
         reasons[code] = reasons.get(code, 0) + 1
@@ -422,6 +423,8 @@ def collect(sessions, newest, now, panes=None, machine=None, machine_behind_s=No
                 stop = ("the restart helper does nothing while restart.json cannot be read (said above)", "restart.json unread")
             elif not rab.allowed(name, s.get("cwd") or "", cfg):
                 stop = NOT_LISTED, "not on the helper's list"
+            elif native is not None and pc.vkey(native) <= pc.vkey(ver):   # G6.30 (row P138)
+                stop = rab.RESTART_NOTHING_NEWER.format(v=native), "a /restart starts nothing newer"
             elif machine and not machine.get("restart_ok"):
                 stop = ((f"Claude Code's /restart works only with Anthropic's native installer on macOS or Linux, and this "
                          f"machine uses {machine.get('method') or 'another install'}: end the session and start it again "
@@ -583,7 +586,7 @@ def render(d, now):
     if d.get("machine"):
         import install_method as im
         out += ["", f"This machine's Claude Code is behind the newest release (for {hours(d['machine_behind_s'])}):"]
-        out += [f"- {x}" for x in im.describe(d["machine"], now)]
+        out += [f"- {x}" for x in im.describe(d["machine"], now, behind_s=d.get("machine_behind_s"))]
     elif d.get("machine_said"):
         out += ["", "This machine's Claude Code:"]
         out += [f"- {x}" for x in d["machine_said"]]
@@ -670,8 +673,13 @@ def headline(d):
     if d.get("machine"):
         m = d["machine"]
         held = m.get("pin") and m["pin"][0] and m["pin"][1] and im_ver(m["pin"][1])
+        two = len(m.get("running") or []) > 1      # G6.41 (row P222): the hold is said, and how long
         parts.append(f"this machine's Claude Code is {m.get('installed')}, newest {m.get('released')}"
-                     + (f" (held by {m['method']})" if held else "") + (f"; to move it: {im_mover(m)}" if m.get("update") else ""))
+                     + (f" (held by {m['method']})" if held and not two else "")
+                     + (f", held by Pit Stop: its sessions run more than one Claude Code, so it updates none of them"
+                        + (f" (behind for {hours(d['machine_behind_s'])})" if d.get("machine_behind_s") else "")
+                        if two else "")
+                     + (f"; to move it: {im_mover(m)}" if m.get("update") else ""))
     if d["waiting"]:
         n, a = max(d["waiting"], key=lambda x: x[1])
         parts.append(f"{len(d['waiting'])} session(s) waiting for you ({n}, {hours(a)})")

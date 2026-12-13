@@ -529,7 +529,7 @@ Pit Stop tells which way Claude Code was installed on a machine, which version a
 
 **G6.29 On Windows setup names the command that moves the install.** On Windows `scripts/setup.py` names the one command that moves a mise install, from the same table the install reading uses, says it does not know the command for any other install there yet, prints no unfilled placeholder and makes no fleet offer. Row P134. Proof: `test_G6_29_on_windows_setup_names_the_command_that_moves_a_mise_install`.
 
-**G6.30 The newest version installed is what a new session starts.** `newest_local_version()` in `scripts/pitstop_common.py` reads it as the one a new session would start, a version manager's active version included, not the newest native folder. With no session and no kept path it reads the PATH's `claude`, for words only; unreadable, it names no version: "could not tell which Claude Code a new session starts". Row P138. Proof: `test_G6_30_newest_installed_is_what_a_new_session_starts`, `test_G6_30_with_no_session_the_claude_on_path_is_what_a_new_session_starts`, `test_G6_30_with_no_session_and_no_claude_on_path_no_folder_is_named`.
+**G6.30 The newest version installed is what a new session starts.** `newest_local_version()` in `scripts/pitstop_common.py` reads it, a version manager's active version included, never an older native folder; the restart helper and the needs-you list judge behind by it, and only /restart needs the native install. Unreadable, it names no version. Row P138. Proof: `test_G6_30_newest_installed_is_what_a_new_session_starts`, `test_G6_30_with_no_session_the_claude_on_path_is_what_a_new_session_starts`, `test_G6_30_with_no_session_and_no_claude_on_path_no_folder_is_named`, `test_G6_30_the_helper_judges_behind_by_what_a_new_session_starts`.
 
 **G6.31 On Windows an npm install is named as npm (open).** The install reading in `scripts/install_method.py` names an npm install of Claude Code reached through npm's claude.cmd launcher on Windows as npm, with its version. Row P142. Proof: `test_G6_31_on_windows_an_npm_install_is_named_as_npm`.
 
@@ -550,6 +550,8 @@ Pit Stop tells which way Claude Code was installed on a machine, which version a
 **G6.39 A native install's newest is its link's target (open).** For a native install, `newest_local_version()` in `scripts/pitstop_common.py` and the restart helper read the version a new session starts from the `claude` link's target first, then the newest folder under the native versions folder; a newer folder the link does not point at is not named as the newest, and no session on the link's version is restarted for it. Row P201. Proof: `test_G6_39_a_native_installs_newest_is_its_links_target`.
 
 **G6.40 The checkup asks no server.** `scripts/checkup.py` reads this machine's Claude Code with `machine(..., allowed=False, write=False)` and `behind_for(..., write=False)`: it never calls `fetch_release()` and writes neither `released.json` nor `machine-behind.json`. With a kept answer it says the version and how long ago Pit Stop read it (`released_read()` in `scripts/install_method.py`); with none it says "Newest release: could not tell". Run as people run it, it writes only its report in `~/.claude/pit-stop/checkup/`: the day's snapshot, first baseline and page. Row P204. Proof: `test_G6_40_the_checkup_asks_no_server_and_writes_no_release_cache`.
+
+**G6.41 A held update names its hold.** `describe()` in `scripts/install_method.py` gives the hold (sessions here run more than one Claude Code) as the BEHIND line's reason, with how long the machine has been behind, never Claude Code's own updater then; `headline()` in `scripts/needs_you.py` says the same hold and how long beside the command. Row P222. Proof: `test_G6_41_a_held_update_names_its_hold_not_the_updater`.
 
 ### G7 Pit Stop keeps itself current
 
@@ -630,6 +632,8 @@ Pit Stop keeps a short list, `~/.claude/pit-stop/needs-you.md`, of what only a p
 **G8.18 Reasons say when they were read (open).** `scripts/needs_you.py` and status: when the restart helper's timer or launch agent is not running, or its last run is older than twice its interval, the first line is `The restart helper has not run since <time>: nothing below is current`, and each listed reason carries the time it was read. Row P168. Proof: `test_G8_18_reasons_say_when_they_were_read`.
 
 **G8.19 A held helper says who, why and when (open).** Status and the checkup say first that the restart helper's timer or launch agent is stopped and since when; a hold record any guard can write (who, why, since, read-again time) is said with it, and past its read-again time with the helper still stopped, the hold is said overdue. Pit Stop starts nothing on it. Row P169. Proof: `test_G8_19_a_held_helper_says_who_why_and_when`.
+
+**G8.20 What only a person can act on is told (open).** `refresh()` in `scripts/needs_you.py` starts a notice for every list a person must act on, the restart-by-hand, untold-build, did-not-restart, settings-dialog, usage-limit and stopped-helper lists included, and tells a name again daily while it stands; with no notify_command, `hooks/stop_pit_stop.py` gives it as one line for the person in fleet mode too. Row P221. Proof: `test_G8_20_every_list_a_person_must_act_on_is_told_and_told_again`.
 
 ### G9 Checkup
 

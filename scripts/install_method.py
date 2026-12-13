@@ -696,7 +696,7 @@ def behind_for(m, now=None, path=None, write=True):
     return max(0, now - since)
 
 
-def describe(m, now=None, paths=True):
+def describe(m, now=None, paths=True, behind_s=None):
     """Plain lines about M (from machine()) for a person; the last line says what to do, when anything.
     PATHS False: no file paths (a page to show others: a project's own pin file names the project)."""
     now = time.time() if now is None else now
@@ -724,7 +724,9 @@ def describe(m, now=None, paths=True):
     if m["behind"]:
         age = (now - m["released_seen"]) if m.get("released_seen") else None
         held = m["pin"][0] and m["pin"][1] and VER.fullmatch(m["pin"][1] or "")
-        why = (f"held at {m['pin'][1]} by " + (m['pin'][0].replace(pc.HOME, '~') if paths else f"a {m['method']} config file")
+        why = (HELD_TWO + (f"; behind for {hours(behind_s)}" if behind_s else "")      # G6.41 (row P222)
+               if len(m.get("running") or []) > 1 else
+               f"held at {m['pin'][1]} by " + (m['pin'][0].replace(pc.HOME, '~') if paths else f"a {m['method']} config file")
                if held else
                "it is installed where only an administrator can change it" if m.get("admin") else
                "Claude Code's own updater is " + m["updater"] if m["who"] == "self" else
@@ -735,6 +737,8 @@ def describe(m, now=None, paths=True):
 
 
 TAKES_AWAY = "Claude Code's own update of an npm copy can remove the native install's claude command"
+HELD_TWO = ("Pit Stop holds the update: this machine's sessions run more than one Claude Code, and it updates none of "
+            "them until they run one")     # G6.41 (row P222): the reason, never Claude Code's own updater then
 
 
 def takes_native_away(m):

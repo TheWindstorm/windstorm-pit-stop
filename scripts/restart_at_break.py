@@ -1432,6 +1432,8 @@ def confirm_restart(s, newest, wait=150, target=None):
 
 
 NO_RESTART_STEP = "end it and start it again yourself"     # G4.64: the one step
+RESTART_NOTHING_NEWER = ("a /restart starts the native install's {v}, nothing newer; a new session starts the newer "
+                         "one: end it and start it again with claude --resume")     # G6.30 (row P138)
 REFUSALS = 4
 TRY_WAIT = 200          # seconds a try can be in flight (6 + confirm_restart's 150, and a margin)
 
@@ -1882,6 +1884,9 @@ def handle(s, newest, target, now, counts):
         if kind != "native":
             log(f"{tag} skip: {pc.build_said(kind, what)}; nothing typed (restart it by hand once onto the native "
                 f"install)")
+            return
+        if RESTART_TO is not None and pc.vkey(RESTART_TO) <= pc.vkey(ver):   # G6.30: it would come back as it is
+            log(f"{tag} skip: {RESTART_NOTHING_NEWER.format(v=RESTART_TO)}; nothing typed")
             return
 
     blocked, untrusted, stopped = None, False, False
@@ -2573,6 +2578,16 @@ def leave_status(sessions, newest, stopped=None, **kw):
         log(f"status file: skip: error {type(e).__name__}: {str(e)[:120]}")
 
 
+RESTART_TO = None   # G6.30: the native install's newest, which a /restart starts; set by each run (None: not checked)
+
+
+def judged_newest(native):
+    """G6.30 (row P138): the version a session is judged behind by: the Claude Code a new session starts (a version
+    manager's active version included), never an older native folder. /restart still starts the native install's
+    newest (NATIVE). NATIVE when what a new session starts cannot be told. A dry run runs no claude (G9.19)."""
+    return (pc.newest_local_version() if LIVE else pc.newest_local_version(run_ok=False)) or native
+
+
 def main():
     bad = unknown_options()
     if bad:
@@ -2594,6 +2609,9 @@ def main():
             else f"--not-before: {int(wait) + 1}s too early; nothing done")
         return
     newest = pc.newest_installed_version()   # restarts type /restart, which needs Anthropic's native install
+    global RESTART_TO
+    RESTART_TO = newest
+    judge = judged_newest(newest)            # G6.30 (row P138): behind is judged by what a new session starts
     for v, answer, why in pc.versions_not_counted():   # G4.70: a name alone is not a version
         log(f"Claude Code {v}: its file is {answer} ({why}); not counted, no session is restarted toward it"
             + (f"; the newest counted is {newest}" if newest else ""))
@@ -2603,7 +2621,7 @@ def main():
     sessions, source = pc.live_sessions(use_cli=LIVE)   # G9.19: a dry run runs no `claude agents`; --live may ask it
     if not sessions and source == "not read":    # G6.35: not "none running"; nothing is decided from it
         log(f"{pc.CLI_NOT_READ}; nothing done")
-        leave_status([], newest, pc.CLI_NOT_READ)
+        leave_status([], judge, pc.CLI_NOT_READ)
         return
     if not sessions:
         log("no running sessions found (registry and `claude agents --json` both empty); exit" if LIVE
@@ -2620,7 +2638,7 @@ def main():
             unread = None
         except OSError:              # a list that cannot be read is never "no sessions"
             unread = "the list of sessions could not be read"
-        leave_status([], newest, unread)
+        leave_status([], judge, unread)
         return
     if LIVE:
         for d in ("state", "ok"):
@@ -2632,7 +2650,7 @@ def main():
         # say so in one line instead of a traceback every run. Nothing can be typed without it.
         log(f"tmux cannot be run ({type(e).__name__}: {str(e)[:80]}); nothing done. Fleet mode needs tmux on PATH: "
             f"/pit-stop setup --fleet writes a timer with a PATH that has it")
-        leave_status([], newest, "tmux could not be run")
+        leave_status([], judge, "tmux could not be run")
         return
     hmap = herdr_targets(CFG)   # {} unless "herdr" is switched on (G4.36)
     hold = pc.read_hold(now)
@@ -2640,11 +2658,11 @@ def main():
         log(f"{pc.hold_said(hold)} (the file {pc.HOLD.replace(pc.HOME, '~', 1)}, "
             f"{'age not known' if hold['age'] is None else str(int(hold['age'] // 60)) + ' min old'}): "
             f"nothing restarted or typed this run")
-        leave_status(sessions, newest or pc.newest_local_version(), panes=tty_map, herdr=hmap)
+        leave_status(sessions, judge, panes=tty_map, herdr=hmap)
         if LIVE and ONLY is None and CFG.get("needs_you", True):
             try:
                 import needs_you
-                needs_you.refresh(sessions, newest or pc.newest_local_version(), time.time(), panes=tty_map,
+                needs_you.refresh(sessions, judge, time.time(), panes=tty_map,
                                   **({"herdr": hmap} if hmap else {}))
             except Exception as e:
                 log(f"needs-you list: skip: error {type(e).__name__}: {str(e)[:120]}")
@@ -2658,11 +2676,12 @@ def main():
         try:   # first: a new Claude Code on disk now is one the restarts below can move sessions onto
             if update_claude_code(now):
                 newest = pc.newest_installed_version() or newest
+                RESTART_TO, judge = newest, judged_newest(newest)
         except Exception as e:
             log(f"Claude Code update: skip: error {type(e).__name__}: {str(e)[:120]}")
     if ONLY is None and CFG.get("plugin_updates") in ("pit-stop", "all"):
         try:   # before any restart: the restart that brings a session the newest Claude Code brings the newest plugins
-            behind = sum(1 for s in sessions if newest and s.get("version") and pc.vkey(s["version"]) < pc.vkey(newest)
+            behind = sum(1 for s in sessions if judge and s.get("version") and pc.vkey(s["version"]) < pc.vkey(judge)
                          and allowed(s.get("name") or "", s.get("cwd") or "", CFG))
             update_plugins(now, behind)
         except Exception as e:
@@ -2685,7 +2704,7 @@ def main():
         log(f"{LIMIT_HOLD}: no session is restarted this run")
     order = walk_order(sessions, now)
     AHEAD.clear()
-    AHEAD.update(ahead_of(order, newest))
+    AHEAD.update(ahead_of(order, judge))
     try:
         say_server_empty(sessions, tty_map, hmap, now)
     except Exception as e:
@@ -2697,16 +2716,16 @@ def main():
                 continue
             if not allowed(s["name"], s.get("cwd") or "", CFG):
                 continue
-            # no native install: judged as current, so its idle compaction and re-arm notes still run, never a /restart
-            handle(s, newest or s["version"], target, now, counts)
+            # nothing to judge by: judged as current, so its idle compaction and re-arm notes still run, never a /restart
+            handle(s, judge or s["version"], target, now, counts)
             maybe_reload(s, target, now, counts, info)
         except Exception as e:  # one odd session (an unreadable transcript, a vanished pane) never stops the run
             log(f"{s.get('name') or '?'}: skip: error {type(e).__name__}: {str(e)[:120]}")
-    leave_status(sessions, newest or pc.newest_local_version(), panes=tty_map, herdr=hmap)
+    leave_status(sessions, judge, panes=tty_map, herdr=hmap)
     if LIVE and ONLY is None and CFG.get("needs_you", True):
         try:   # about once an hour: the short list of what needs a person (~/.claude/pit-stop/needs-you.md)
             import needs_you
-            needs_you.refresh(sessions, newest or pc.newest_local_version(), time.time(), panes=tty_map,
+            needs_you.refresh(sessions, judge, time.time(), panes=tty_map,
                               **({"herdr": hmap} if hmap else {}))
         except Exception as e:
             log(f"needs-you list: skip: error {type(e).__name__}: {str(e)[:120]}")

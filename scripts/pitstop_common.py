@@ -486,7 +486,7 @@ def versions_not_counted():
 COULD_NOT_TELL = "could not tell which Claude Code a new session starts"   # G6.30: the third answer
 
 
-def newest_local_version():
+def newest_local_version(run_ok=True):
     """The newest Claude Code a new session on this machine can start, whatever
     installed it: the native installer's newest, else the version of the
     claude sessions run (npm, Homebrew, WinGet, mise, ...: see install_method.py).
@@ -495,7 +495,8 @@ def newest_local_version():
     W3: when the claude a new session starts is NOT the native install (mise, npm, ...), its version is the answer,
     never the number of a native versions folder left from before (seen: an old 2.1.268 folder beside mise's 2.1.335).
     G6.30 (row P138): with no session running, nothing setup kept and no claude on the caller's PATH, which Claude
-    Code a new session starts cannot be told: None (said as COULD_NOT_TELL), never a native folder's number."""
+    Code a new session starts cannot be told: None (said as COULD_NOT_TELL), never a native folder's number.
+    RUN_OK False (the helper's dry run, G9.19): no claude is run to read a version; a version read from no path is None."""
     try:
         import install_method as im
         link, real = im.find_claude()
@@ -507,10 +508,10 @@ def newest_local_version():
             return None
         kind = im.classify(real, link)
         if kind != "native":
-            return im.version_from_path(real, kind) or im.version_by_running(link)
+            return im.version_from_path(real, kind) or (im.version_by_running(link) if run_ok else None)
     except Exception:   # noqa: BLE001 (not read: not told)
         return None
-    return newest_installed_version() or im.version_from_path(real, "native") or im.version_by_running(link)
+    return newest_installed_version() or im.version_from_path(real, "native") or (im.version_by_running(link) if run_ok else None)
 
 
 def fmt_k(n):
