@@ -268,9 +268,15 @@ def sha(path):
         return None
 
 
+TIMED_OUT = []   # G4.43 (row P52): commands run() gave up on at their time limit (cleared by whoever reads it)
+
+
 def run(cmd, timeout=30, env=None):
     try:
         return subprocess.run(cmd, capture_output=True, text=True, timeout=timeout, env=env)
+    except subprocess.TimeoutExpired:
+        TIMED_OUT.append((cmd, timeout))
+        return None
     except Exception:
         return None
 
@@ -326,10 +332,13 @@ def tmux_servers():
     # so the default server is asked with $TMUX taken away, as the timer (outside tmux) will reach it
     outside = {k: v for k, v in os.environ.items() if k not in ("TMUX", "TMUX_PANE")}
     for n in names:
+        del TIMED_OUT[:]
         r = run(["tmux"] + (["-L", n] if n else []) + ["list-panes", "-a", "-F", "#{pane_tty}"], 15,
                 env=None if n else outside)
         if r and r.returncode == 0:
             out[n] = set(r.stdout.split())
+        elif r is None and TIMED_OUT:   # G4.43 (row P52): said by what happened
+            TMUX_UNASKED.append((n, f"did not answer in {TIMED_OUT[-1][1]} s"))
         elif tmux_unasked_said(r):
             TMUX_UNASKED.append((n, tmux_unasked_said(r)))
     return out

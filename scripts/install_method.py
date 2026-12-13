@@ -262,8 +262,7 @@ def session_programs(program=None):
     A session in an editor or a desktop app runs that app's own copy, which is not this machine's install: not
     counted. A list that cannot be read is never "no sessions"."""
     program = program or program_of
-    if os.name == "nt":
-        return [], 0, None                    # no timer runs there: the person's own PATH answers
+    win = os.name == "nt"                     # G6.42: the list is read there too; a session's program is not, yet
     try:
         names = sorted(os.listdir(pc.SESSIONS))
     except FileNotFoundError:
@@ -286,11 +285,17 @@ def session_programs(program=None):
         if not pc.pid_alive(pid) or _pid_reused(row) or row.get("kind") not in (None, "interactive") \
                 or row.get("entrypoint") not in (None, "cli"):
             continue
+        if win:
+            unread += 1
+            continue
         p = program(pid)
         if p:
             progs.append(p)
         elif pc.pid_alive(pid):
             unread += 1
+    if win and unread:
+        return progs, unread, (f"{unread} running session(s) are listed, and on Windows this Pit Stop does not read the "
+                               "program a session runs yet")
     return progs, unread, (f"the program {unread} running session(s) execute could not be read" if unread else None)
 
 
@@ -341,6 +346,8 @@ def find_install(path_env=None, programs=None):
         groups.setdefault(install_key(p), []).append(p)
     state, kept, kept_why = kept_claude()
     own = shutil.which("claude", path=path_env) if path_env is not None or os.name == "nt" else None
+    if os.name == "nt" and not progs and (own or kept):
+        why = None      # G6.42: there the list's reason counts only where neither own nor kept told which claude it is
     places = ([own] if own else []) + ([kept] if kept else []) + _places(path_env)
     # a group's path and version are its NEWEST session's: "mixed" names the groups whose sessions run several versions
     mixed = sorted(k for k, v in groups.items() if len({version_from_path(r, k[0]) for r in v}) > 1)

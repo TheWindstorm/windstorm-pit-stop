@@ -490,7 +490,8 @@ def collect(sessions, newest, now, panes=None, machine=None, machine_behind_s=No
                 unloaded.append(name)
                 if gen is None:
                     nohook.append(name)
-    on_newest = sum(1 for s in sessions if newest and s.get("version") and pc.vkey(s["version"]) >= pc.vkey(newest))
+    on_newest = (sum(1 for s in sessions if s.get("version") and pc.vkey(s["version"]) >= pc.vkey(newest))
+                 if newest or not sessions else None)   # G6.42: with the newest not known, no session counted on or off it
     return {"newest": newest, "total": len(sessions), "on_newest": on_newest, "waiting": waiting, "stuck": stuck,
             "behind_new": behind_new, "by_hand": by_hand, "untold": untold, "untrusted": untrusted, "norestart": norestart, "unloaded": unloaded, "nohook": nohook, "off_reasons": off_reasons(cfg), "reload_on": bool(cfg.get("reload_plugins")),
             "machine": machine if machine_behind_s is not None and machine_behind_s >= STUCK_AFTER else None,
@@ -546,6 +547,8 @@ def render(d, now):
     out += down + ([""] if down else [])
     if d.get("not_read"):   # G6.35: never "0 of 0", and never "Nothing needs you" from it
         out.append(f"{d['not_read']}.")
+    elif d["on_newest"] is None:
+        out.append(pc.count_not_told(d["total"]) + pc.unread_said(d.get("unread", 0)))
     else:
         out.append(f"{d['on_newest']} of {d['total']} sessions are on the newest Claude Code ({d['newest'] or pc.COULD_NOT_TELL})."
                    + pc.unread_said(d.get("unread", 0)))
@@ -745,8 +748,8 @@ def write_status(sessions, newest, now, panes=None, herdr=None, stopped=None):
     runs = ([x for x in runs if isinstance(x, int) and not isinstance(x, bool)] + [int(now)])[-RUNS_KEPT:]
     out = {"pit_stop": plugin_version(), "at": int(now), "runs": runs, "at_utc": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(now)),
            "newest_claude_code": newest, "stopped": stopped, "sessions": d["total"] if d else 0 if not stopped else None,
-           "on_newest": d["on_newest"] if d else 0 if not stopped else None,
-           "behind": sum(d["reasons"].values()) if d else 0 if not stopped else None,
+           "on_newest": d["on_newest"] if d else 0 if not stopped else None,     # G6.42: null when the newest is not known
+           "behind": (sum(d["reasons"].values()) if d["on_newest"] is not None else None) if d else 0 if not stopped else None,
            "behind_by_reason": dict(sorted(d["reasons"].items())) if d else {}}
     pc.write_json_atomic(status_path(), out, 0o600)
     return out

@@ -231,6 +231,7 @@ def registry_lines(claude_dir=None):
 NOT_READ_SAID = ("The session list from claude was not read: no running session's record is here, and the checkup runs no "
                  "other program to ask, so whether any session runs, and which are waiting, could not be told. "
                  "/pit-stop status asks Claude Code itself")   # G9.18 with G6.35: never "none running"
+NOT_KNOWN = "not known"
 NO_STATUS_SAID = ("Could not tell which sessions are waiting: no running session's record here gives its status, and the "
                   "checkup runs no other program to ask. /pit-stop status asks Claude Code itself.")
 
@@ -261,8 +262,9 @@ def collect(days=14, now=None, sessions=None):
     return {"at": now, "days": days, "newest": newest, "unread": unread, "not_read": None if rows else not_read, "sessions": rows, "folders": stats,
             "no_status": no_status,
             "hookless": hookless(sessions, now),
-            "totals": {"sessions": len(rows), "on_newest": sum(1 for r in rows if r["behind_s"] is None and r["version"]),
-                       "behind": sum(1 for r in rows if r["behind_s"] is not None),
+            "totals": {"sessions": len(rows),          # G6.42: null, never a number, when the newest is not known
+                       "on_newest": sum(1 for r in rows if r["behind_s"] is None and r["version"]) if newest or not rows else None,
+                       "behind": sum(1 for r in rows if r["behind_s"] is not None) if newest or not rows else None,
                        "waiting": sum(1 for r in rows if r["waiting_s"] is not None),
                        "compactions": sum(s["compactions"] for s in stats), "kinds": k,
                        "mid_task_share": round(k["mid_task"] / judged, 2) if judged else None,
@@ -324,9 +326,13 @@ def compare(base, cur):
         return []
     b, c = base.get("totals") or {}, cur["totals"]
     days = int((cur["at"] - base["at"]) // 86400)
+    then = b.get("behind", "-")
+    if then is None or (then == 0 and not base.get("newest") and b.get("sessions") != 0):   # G6.42: kept before as 0
+        then = NOT_KNOWN
+    now_ = NOT_KNOWN if c["behind"] is None else c["behind"]
     return [f"Since your first checkup {days} days ago:",
             f"- refreshes in the middle of a task: {pct(b.get('mid_task_share'))} then, {pct(c.get('mid_task_share'))} now",
-            f"- sessions behind the newest Claude Code: {b.get('behind', '-')} then, {c['behind']} now",
+            f"- sessions behind the newest Claude Code: {then} then, {now_} now",
             f"- sessions waiting on you for 2 hours or more: {b.get('waiting', '-')} then, {c['waiting']} now"]
 
 
@@ -335,7 +341,8 @@ def render_text(d, cmp_lines):
     out = [f"PIT STOP CHECKUP ({time.strftime('%a %Y-%m-%d %H:%M', time.localtime(d['at']))}, last {d['days']} days, your sessions on this computer only)",
            "",
            (f"{d['not_read']}." if d.get("not_read") else
-            f"{t['sessions']} Claude Code sessions running; {t['on_newest']} on the newest version installed ({d['newest'] or pc.COULD_NOT_TELL})."
+            (pc.count_not_told(t["sessions"]) if t["on_newest"] is None else
+             f"{t['sessions']} Claude Code sessions running; {t['on_newest']} on the newest version installed ({d['newest'] or pc.COULD_NOT_TELL}).")
             + pc.unread_said(d.get("unread", 0)))]
     if d.get("no_status"):
         out += [NO_STATUS_SAID]
@@ -417,6 +424,12 @@ svg text{fill:var(--fg);font:12px -apple-system,"Segoe UI",Helvetica,Arial,sans-
 
 def render_html(d, cmp_lines, share=False):
     t, e = d["totals"], html.escape
+    if t["on_newest"] is None:            # G6.42: no fraction and no green tile for a count not known
+        tiles_newest = (f'<div class="tile"><b>{t["sessions"]}</b>sessions running; how many are on the newest '
+                        f'could not be told</div>\n<div class="tile"><b>-</b>behind on an older version: not known</div>')
+    else:
+        tiles_newest = (f'<div class="tile ok"><b>{t["on_newest"]}/{t["sessions"]}</b>sessions on the newest Claude Code</div>\n'
+                        f'<div class="tile {"bad" if t["behind"] else "ok"}"><b>{t["behind"]}</b>behind on an older version</div>')
     names = {}
 
     def nm(x, kind):
@@ -468,8 +481,7 @@ def render_html(d, cmp_lines, share=False):
 <div><h1>Pit Stop checkup</h1><p class="mut">{time.strftime('%A %Y-%m-%d %H:%M', time.localtime(d['at']))} · last {d['days']} days ·
 your sessions on this computer only · counts and times, never what was said · {sent}</p></div>
 <div class="tiles">
-<div class="tile ok"><b>{t['on_newest']}/{t['sessions']}</b>sessions on the newest Claude Code</div>
-<div class="tile {'bad' if t['behind'] else 'ok'}"><b>{t['behind']}</b>behind on an older version</div>
+{tiles_newest}
 <div class="tile {'bad' if t['waiting'] else 'ok'}"><b>{t['waiting']}</b>waiting on you 2 hours or more</div>
 <div class="tile {'bad' if (t['mid_task_share'] or 0) >= 0.2 else 'ok'}"><b>{pct(t['mid_task_share'])}</b>of refreshes landed mid-task</div>
 </div>

@@ -644,7 +644,7 @@ def test_G4_65_a_box_with_only_claude_codes_suggestion_is_empty(tmp_path, monkey
         def tmux(*a, after=after):
             sends.append(a)
             shows[0] = after
-        monkeypatch.setattr(rab, "tmux", tmux)
+        monkeypatch.setattr(rab, "tmux", _keyed(tmux))
         assert rab.type_line("pane", "/restart")[0] is sent
         assert (("send-keys", "-t", "pane", "Enter") in sends) is sent and sends[0][-1] == "/restart"
 
@@ -665,8 +665,20 @@ def test_G4_66_nothing_is_typed_into_a_search_of_earlier_prompts(tmp_path, monke
     monkeypatch.setattr(rab, "LIVE", True)
     monkeypatch.setattr(rab, "screen", lambda t, escapes=False: seen["history-search"])
     monkeypatch.setattr(rab, "pane_in_mode", lambda t: False)
-    monkeypatch.setattr(rab, "tmux", lambda *a: sends.append(a))
+    monkeypatch.setattr(rab, "tmux", _keyed(lambda *a: sends.append(a)))
     assert rab.type_line("pane", "/restart") == (False, "busy") and not sends
+
+
+def _keyed(fake):
+    """G4.91 (row P229): the helper presses a key inside tmux if-shell with a deadline (tmux_key). A stand-in tmux
+    of a test that is not about that deadline sees the key as the plain send-keys it stands in for."""
+    import shlex
+
+    def w(*a, **k):
+        if a and a[0] == "if-shell":
+            a = tuple(shlex.split(a[2]))
+        return fake(*a, **k)
+    return w
 
 
 def _rab(tmp_path, monkeypatch, installed=True):
@@ -1611,7 +1623,7 @@ def test_G4_88_the_account_screen_is_a_dialog_by_its_own_signs(tmp_path, monkeyp
     monkeypatch.setattr(rab, "LIVE", True)
     monkeypatch.setattr(rab, "screen", lambda t, escapes=False: base[:3] + ACCOUNT_SCREEN)
     monkeypatch.setattr(rab, "pane_in_mode", lambda t: False)
-    monkeypatch.setattr(rab, "tmux", lambda *a: (sent.append(a), subprocess.CompletedProcess(a, 0, "", ""))[1])
+    monkeypatch.setattr(rab, "tmux", _keyed(lambda *a: (sent.append(a), subprocess.CompletedProcess(a, 0, "", ""))[1]))
     assert rab.type_line("pane", "/restart") == (False, "busy")
     assert not [a for a in sent if "send-keys" in a]
 
@@ -2625,7 +2637,7 @@ def test_G4_4_type_line_never_types_a_note_over_the_limit(tmp_path, monkeypatch)
     monkeypatch.setattr(rab, "LIVE", True)
     monkeypatch.setattr(rab, "input_empty", lambda t: True)
     monkeypatch.setattr(rab, "screen_busy", lambda t: False)
-    monkeypatch.setattr(rab, "tmux", lambda *a: sent.append(a))
+    monkeypatch.setattr(rab, "tmux", _keyed(lambda *a: sent.append(a)))
     monkeypatch.setattr(rab.time, "sleep", lambda n: None)
     rab.TYPED.clear()
     assert rab.type_line("pane-1", "n" * (rab.NOTE_MAX + 1)) == (False, "too-long")
@@ -2645,7 +2657,7 @@ def _fake_box(rab, monkeypatch, box, per_ctrl_u):
         if a[-1] == "C-u":
             box[0] = box[0][:-per_ctrl_u] if per_ctrl_u else box[0]
     monkeypatch.setattr(rab, "LIVE", True)
-    monkeypatch.setattr(rab, "tmux", tmux)
+    monkeypatch.setattr(rab, "tmux", _keyed(tmux))
     monkeypatch.setattr(rab, "input_empty", lambda t: True)
     monkeypatch.setattr(rab, "screen_busy", lambda t: False)
     monkeypatch.setattr(rab, "screen", lambda t, escapes=False: [rab.PROMPT + (" " + box[0] if box[0] else "")])
@@ -2698,6 +2710,9 @@ def test_G4_39_a_pane_is_addressed_by_its_id_and_tmux_is_read_whole(tmp_path, mo
         args = [a for a in cmd[1:] if a != "-u"]
         if args[:1] == ["-L"]:
             args = args[2:]
+        if args[:1] == ["if-shell"]:   # G4.91: a key goes in inside if-shell; the stand-in presses it
+            import shlex
+            args = shlex.split(args[2])
         out = ""
         if args[0] == "list-panes":
             fmt = args[args.index("-F") + 1]
@@ -2754,13 +2769,14 @@ def test_G4_5_a_mismatch_keeps_clearing_its_own_long_note_and_says_so_when_it_ca
 
 
 def test_G4_6_a_mismatch_never_keeps_clearing_text_that_is_not_its_own(tmp_path, monkeypatch):
-    # someone typed in the second after the helper did: one Ctrl-U as before, then hands off
+    # someone typed in the second after the helper did: no Ctrl-U at all, hands off (G4.90, row P226: until 0.6.5
+    # one blind Ctrl-U was pressed before the box was read, and took the person's last line)
     rab = _rab(tmp_path, monkeypatch)
     box = ["hello from a person who is typing right now"]
     sent, told = _fake_box(rab, monkeypatch, box, per_ctrl_u=5)
     assert rab.type_line("pane-1", "/restart") == (False, "mismatch")
-    assert sum(a[-1] == "C-u" for a in sent) == 1
-    assert box[0] == "hello from a person who is typing righ" and len(told) == 1
+    assert sum(a[-1] == "C-u" for a in sent) == 0
+    assert box[0] == "hello from a person who is typing right now" and len(told) == 1
     assert not any(a[-1] == "Enter" for a in sent)
 
 
@@ -3781,7 +3797,7 @@ def test_G4_3_type_line_itself_marks_the_pane_also_in_a_dry_run(tmp_path, monkey
     sent = []
     monkeypatch.setattr(rab, "input_empty", lambda t: True)
     monkeypatch.setattr(rab, "screen_busy", lambda t: False)
-    monkeypatch.setattr(rab, "tmux", lambda *a: sent.append(a))
+    monkeypatch.setattr(rab, "tmux", _keyed(lambda *a: sent.append(a)))
     monkeypatch.setattr(rab, "screen", lambda t, escapes=False: [rab.PROMPT + " /restart"])
     monkeypatch.setattr(rab.time, "sleep", lambda n: None)
     rab.TYPED.clear()
@@ -7494,7 +7510,7 @@ def _fake_herdr(rab, monkeypatch, box, echo=None):
             box[0] = ""
         return _Run("some reply above\n" + rab.PROMPT + (" " + box[0] if box[0] else "") + "\n" + "─" * 20 + "\n")
     monkeypatch.setattr(rab, "herdr", herdr)
-    monkeypatch.setattr(rab, "tmux", lambda *a: (_ for _ in ()).throw(AssertionError(f"tmux ran: {a}")))
+    monkeypatch.setattr(rab, "tmux", _keyed(lambda *a: (_ for _ in ()).throw(AssertionError(f"tmux ran: {a}"))))
     monkeypatch.setattr(rab, "notify", lambda m: None)
     monkeypatch.setattr(rab.time, "sleep", lambda n: None)
     return calls, typed
@@ -7527,16 +7543,19 @@ def test_G4_37_type_line_through_herdr_keeps_every_typing_rule(tmp_path, monkeyp
     box[0] = ""
     calls.clear()
     assert rab.type_line(t, "x" * (rab.NOTE_MAX + 1)) == (False, "too-long") and calls == []
-    # a mismatch (our text arrived cut) is cleared with ctrl+u, never Enter
+    # a mismatch (our text arrived cut, "/res"): too short to tell from a person's typing, so no key and a mark for
+    # the next run (G4.90, row P226; until 0.6.5 it was cleared with a ctrl+u pressed before the box was read)
     calls, typed = _fake_herdr(rab, monkeypatch, box, echo=lambda s: s[:4])
     assert rab.type_line(t, "/restart") == (False, "mismatch") and typed == []
-    assert ("pane", "send-keys", "w1:p1", "ctrl+u") in calls and box[0] == ""
-    # a person's text after ours: one ctrl+u at most, then hands off; never Enter
+    assert not any(c[-1] in ("ctrl+u", "enter") for c in calls)
+    assert os.path.exists(os.path.join(rab.BASE, "state", "stalled", "herdr___w1_p1.json"))
+    # a person's text after ours: no ctrl+u (G4.90; until 0.6.5 one, pressed before the read), never Enter
+    box[0] = ""   # the "/res" above is left now; this world starts from an empty box, as before
     calls, typed = _fake_herdr(rab, monkeypatch, box, echo=lambda s: "hello from a person")
     monkeypatch.setattr(rab, "herdr", (lambda f: lambda *a: f(*a) if a[-1] != "ctrl+u" else (calls.append(a), _Run(
         rab.PROMPT + " hello from a person\n"))[1])(rab.herdr))
     assert rab.type_line(t, "/restart") == (False, "mismatch") and typed == []
-    assert sum(c[-1] == "ctrl+u" for c in calls) == 1 and not any(c[-1] == "enter" for c in calls)
+    assert sum(c[-1] == "ctrl+u" for c in calls) == 0 and not any(c[-1] == "enter" for c in calls)
 
 
 def test_G4_38_live_compact_then_restart_through_herdr(tmp_path, monkeypatch):
@@ -10206,7 +10225,7 @@ def test_G4_51_a_folder_trust_question_is_said_never_answered(tmp_path, monkeypa
     assert not rab.trust_question(quoted) and not rab.rows_busy(quoted)   # a reply that quotes it is not the question
     # (2) no key is ever sent: the real typing path, its keys caught where they would leave
     keys = []
-    monkeypatch.setattr(rab, "tmux", lambda *a: (keys.append(a), subprocess.CompletedProcess(a, 0, "", ""))[1])
+    monkeypatch.setattr(rab, "tmux", _keyed(lambda *a: (keys.append(a), subprocess.CompletedProcess(a, 0, "", ""))[1]))
     monkeypatch.setattr(rab, "screen", lambda t, escapes=False: list(TRUST_SCREEN))
     monkeypatch.setattr(rab, "input_empty", lambda t: rab.input_box_text(rab.screen(t, escapes=True)) == "")
     monkeypatch.setattr(rab, "screen_busy", lambda t: rab.rows_busy(rab.screen(t)))
@@ -11539,7 +11558,7 @@ def _dry(tmp_path, monkeypatch, ctx=300_000, idle=600):
     monkeypatch.setattr(rab, "input_empty", lambda t: True)
     monkeypatch.setattr(rab, "screen_busy", lambda t: False)
     monkeypatch.setattr(rab, "screen", lambda t, escapes=False: [])
-    monkeypatch.setattr(rab, "tmux", lambda *a, **k: (keys.append(a) if a and a[0] in ("send-keys", "paste-buffer", "load-buffer") else None, "")[1])
+    monkeypatch.setattr(rab, "tmux", _keyed(lambda *a, **k: (keys.append(a) if a and a[0] in ("send-keys", "paste-buffer", "load-buffer") else None, "")[1]))
     monkeypatch.setattr(rab, "ctx_and_idle", lambda s: (ctx, idle))
     monkeypatch.setattr(rab, "last_compact_age", lambda p, now=None: None)
     monkeypatch.setattr(rab, "confirm_restart", lambda s, newest, wait=150, target=None: True)
@@ -11731,7 +11750,7 @@ def test_G4_69_a_stall_while_typing_is_read_again(tmp_path, monkeypatch):
                     reads[0] == 1 and "reread" in stall and "text" in stall):
                 boom("capture-pane")
             return [rab.PROMPT + (" " + box[0] if box[0] else "")]
-        monkeypatch.setattr(rab, "tmux", tmux)
+        monkeypatch.setattr(rab, "tmux", _keyed(tmux))
         monkeypatch.setattr(rab, "herdr", herdr_)
         monkeypatch.setattr(rab, "screen", screen)
         rab.TYPED.clear()
@@ -11801,7 +11820,7 @@ def test_G4_69_the_next_run_reads_a_stalled_box_again(tmp_path, monkeypatch):
             if stall:
                 raise subprocess.TimeoutExpired("capture-pane", 15)
             return [rab.PROMPT + (" " + box[0] if box[0] else "")]
-        monkeypatch.setattr(rab, "tmux", tmux)
+        monkeypatch.setattr(rab, "tmux", _keyed(tmux))
         monkeypatch.setattr(rab, "screen", screen)
         d = os.path.join(rab.BASE, "state", "stalled")
         os.makedirs(d, exist_ok=True)
@@ -13291,3 +13310,960 @@ def test_G6_41_a_held_update_names_its_hold_not_the_updater(tmp_path, monkeypatc
     one = dict(m, running=run[:1], blocked=None)                        # one install running: as before
     assert [x for x in im.describe(one, now, behind_s=four) if x.startswith("BEHIND:")] == [
         "BEHIND: Claude Code's own updater is on; Pit Stop has known of 2.1.346 for 4 days. To move it: claude update"]
+
+
+class _OsNamed:
+    """os as install_method sees it, with only its name changed (the rest is this machine's own os)."""
+    def __init__(self, name):
+        self.name = name
+
+    def __getattr__(self, k):
+        return getattr(os, k)
+
+
+def test_G6_42_which_claude_code_is_said_from_what_was_read(tmp_path, monkeypatch):
+    """Row P227 (seen 2026-12-13 on a Windows 11 test account, one session running and listed with its version): the
+    status list said "no session is running to read it from" and "0 of 1 sessions are on the newest Claude Code (could
+    not tell ...)". No session is running is said only from a list read and empty; listed sessions whose program was not
+    read are counted, with why; with the newest not known no session is counted on it or off it."""
+    import install_method as im
+    import pitstop_common as pc
+    gone = "no session is running"
+    monkeypatch.setattr(im, "KEPT_FILE", str(tmp_path / "kept-none.json"))
+    (tmp_path / "empty").mkdir()
+    monkeypatch.setenv("PATH", str(tmp_path / "empty"))
+    monkeypatch.setattr(im, "program_of", lambda pid: None)         # a listed session whose program is not read
+    one, none_, notdir = tmp_path / "one", tmp_path / "none", tmp_path / "not-a-folder"
+    one.mkdir()
+    none_.mkdir()
+    notdir.write_text("")
+    (one / f"{os.getpid()}.json").write_text(json.dumps({"pid": os.getpid(), "sessionId": "s-1", "version": "2.1.346",
+                                                            "kind": "interactive"}))
+    for world in ("nt", "posix"):
+        monkeypatch.setattr(im, "os", _OsNamed(world))
+        monkeypatch.setattr(pc, "SESSIONS", str(one))
+        d = im.find_install()
+        assert d["why"] and gone not in d["why"] and re.search(r"(?<![0-9])1(?![0-9])", d["why"]), (world, d["why"])
+        assert world != "nt" or "Windows" in d["why"], d["why"]
+        assert d["blocked"] and gone not in d["blocked"], (world, d["blocked"])     # no update, for the reason read
+        monkeypatch.setattr(pc, "SESSIONS", str(none_))                 # the list read, and empty: the old words
+        d = im.find_install()
+        assert gone + " to read it from" in d["why"] and gone in d["blocked"], (world, d["why"], d["blocked"])
+        monkeypatch.setattr(pc, "SESSIONS", str(notdir))                # the list itself not read
+        d = im.find_install()
+        assert d["why"] and gone not in d["why"] and "could not be read" in d["why"], (world, d["why"])
+        assert d["blocked"] and gone not in d["blocked"], (world, d["blocked"])
+    monkeypatch.setattr(im, "os", os)
+    # the count, both sides (on the newest, behind): with the newest not known, none is said or kept; each has its control
+    (tmp_path / "ny").mkdir()
+    (tmp_path / "ck").mkdir()
+    pc2, rab, ny = _needs(tmp_path / "ny", monkeypatch, {"allow_names": ["A"]}, made=False)
+    now = time.time()
+    a = [_s("A", version="2.1.346", now=now)]
+    page = ny.render(ny.collect(a, None, now), now)
+    line = next((x for x in page.splitlines() if "newest" in x and "session" in x), "")
+    assert "0 of 1" not in page and re.search(r"(?<![0-9])1(?![0-9])", line) and "could not" in line, page
+    page = ny.render(ny.collect(a, "2.1.346", now), now)
+    assert "1 of 1 sessions are on the newest Claude Code (2.1.346)." in page, page
+    monkeypatch.setattr(ny, "STATUS", str(tmp_path / "ny" / "status.json"))
+    for sessions, newest, want in ((a, None, (1, None, None)), (a, "2.1.346", (1, 1, 0)), ([], None, (0, 0, 0))):
+        st = ny.write_status(sessions, newest, now)                  # the per-machine status file: null, as a stopped run
+        assert (st["sessions"], st["on_newest"], st["behind"]) == want, (newest, st)
+    pc3, ck, proj = _checkup(tmp_path / "ck", monkeypatch)
+    rows = [{"name": "A", "cwd": proj, "version": "2.1.346", "status": "idle", "statusUpdatedAt": (now - 60) * 1000}]
+    week = now - 7 * 86400
+    tile = r'tile ok"><b>[^<]*</b>(sessions on the newest|behind on an older)'
+    for newest in (None, "2.1.346"):
+        monkeypatch.setattr(pc3, "newest_local_version", lambda newest=newest: newest)
+        d = ck.collect(days=14, now=now, sessions=rows)
+        text, html = ck.render_text(d, []), ck.render_html(d, [])
+        since = lambda base: next(x for x in ck.compare(base, d) if "behind the newest" in x)   # noqa: E731
+        known = {"at": week, "newest": "2.1.340", "totals": {"behind": 2, "waiting": 0}}
+        if newest:                                                   # controls: as before
+            assert "1 on the newest version installed (2.1.346)" in text, text
+            assert '<div class="tile ok"><b>1/1</b>sessions on the newest Claude Code</div>' in html, html
+            assert '<div class="tile ok"><b>0</b>behind on an older version</div>' in html, html
+            assert since(known).endswith(": 2 then, 0 now"), since(known)
+            assert since(dict(known, totals={"behind": 0, "waiting": 0})).endswith(": 0 then, 0 now")
+            continue
+        assert (d["totals"]["on_newest"], d["totals"]["behind"]) == (None, None), d["totals"]   # kept as the baseline
+        assert re.search(r"(?<![0-9])1(?![0-9])", text.split("\n")[2]) and "could not" in text.split("\n")[2], text
+        assert " on the newest version installed" not in text.split("\n")[2], text
+        assert "<b>1/1</b>" not in html and "<b>0/1</b>" not in html and not re.search(tile, html), html
+        now_end = since(known)
+        assert "0 now" not in now_end and "None" not in now_end and "not known" in now_end, now_end
+        for base in (dict(known, newest=None, totals={"behind": 0, "waiting": 0}),     # the old form, kept before
+                     dict(known, newest=None, totals={"behind": None, "waiting": 0})):
+            line = since(base)
+            assert "0 then" not in line and "None" not in line and "not known then" in line, (base, line)
+
+    # on Windows a claude found (on the PATH, by setup's path_env, or kept) tells which it is: a listed session whose
+    # program is not read changes no line of describe() and not update_plan()'s answer (seen at the first cure, 12-13)
+    im_, path, work = _oc3(tmp_path / "w", monkeypatch)
+    claude, kept = os.path.join(path, "claude"), tmp_path / "w" / "kept.json"
+    kept.write_text(json.dumps({"path": claude}))
+    monkeypatch.setattr(im, "os", _OsNamed("nt"))
+    monkeypatch.setattr(pc, "SESSIONS", str(one))
+    assert im.session_programs()[1] == 1                                # the listed world holds one unread session
+    rel = dict(now=1000, fetch=lambda ch: "2.1.325", allowed=True, write=False)
+    for how in ("own", "path_env", "kept"):
+        monkeypatch.setenv("PATH", path if how == "own" else str(tmp_path / "empty"))
+        monkeypatch.setattr(im, "KEPT_FILE", str(kept) if how == "kept" else str(tmp_path / "kept-none.json"))
+        said = {}
+        for world, folder in (("listed", one), ("empty", none_)):
+            monkeypatch.setattr(pc, "SESSIONS", str(folder))
+            m = im.machine(work, path_env=path if how == "path_env" else None, **rel)
+            said[world] = (im.describe(m, 1000), im.update_plan(m, cfg={}, which=lambda n: None, env={}, settings={}))
+        assert "installed with mise" in "\n".join(said["empty"][0]), (how, said["empty"])
+        assert said["listed"] == said["empty"], (how, said)
+    monkeypatch.setattr(im, "os", os)
+
+def _p52_main(tmp_path, monkeypatch, panes_fn, handle_fn=None):
+    """G4.43 (row P52): one live helper run with PANES_FN for panes(); returns (log lines, status.json, handled)."""
+    pc, rab, ny = _needs(tmp_path, monkeypatch, {"allow_names": ["A one", "B two"]})
+    status = os.path.join(pc.STATE_DIR, "status.json")
+    monkeypatch.setattr(ny, "STATUS", status)
+    os.makedirs(os.path.join(rab.BASE, "state"), exist_ok=True)
+    now = time.time()
+    monkeypatch.setattr(rab, "pid_tty", lambda pid: f"t{pid}")
+    rows = [dict(_s("A one", version="2.1.319", now=now), pid=1), dict(_s("B two", version="2.1.319", now=now), pid=2)]
+    _judged(rab, rows)
+    said, handled = [], []
+    monkeypatch.setattr(rab, "log", lambda m: said.append(m))
+    monkeypatch.setattr(rab, "gone_line", lambda: None)
+    monkeypatch.setattr(rab.pc, "live_sessions", lambda *a, **k: (rows, "registry"))
+    monkeypatch.setattr(rab.pc, "newest_installed_version", lambda: "2.1.322")
+    monkeypatch.setattr(rab, "herdr_targets", lambda cfg: {})
+    monkeypatch.setattr(rab, "maybe_reload", lambda *a, **k: None)
+    monkeypatch.setattr(rab, "trust_sweep", lambda *a, **k: None)
+    monkeypatch.setitem(rab.CFG, "needs_you", False)
+    monkeypatch.setattr(rab, "LIVE", True)
+    monkeypatch.setattr(rab, "ONLY", None)
+    monkeypatch.setattr(sys, "argv", ["restart_at_break.py"])
+    monkeypatch.setattr(rab, "panes", panes_fn)
+    monkeypatch.setattr(rab, "handle", lambda s, *a, **k: (handled.append(s["name"]), (handle_fn or (lambda s: None))(s)))
+    if os.path.exists(status):
+        os.remove(status)
+    rab.main()
+    return rab, said, (json.load(open(status)) if os.path.exists(status) else None), handled
+
+
+def _p52_no_next_tmux_step(line):
+    """G4.43 (the maintainer's ruling of 2026-12-13): a line said when tmux did not answer names no tmux command as the next step
+    (a server that does not answer one command does not answer `tmux ls` either), and never calls tmux missing."""
+    low = line.lower()
+    return not re.search(r"\btmux (ls|list-|kill-|attach|new|has-|start|-l |-s )", low) and "missing" not in low \
+        and "on path" not in low and "not found" not in low
+
+
+def test_G4_43_tmux_that_cannot_be_asked_is_said(tmp_path, monkeypatch):
+    """Seen 2026-12-09 on a Linux machine with about a hundred sessions in one tmux server, Pit Stop 0.6.3: the server
+    stopped answering and the helper logged "tmux cannot be run (TimeoutExpired ...) ... Fleet mode needs tmux on
+    PATH", which was false: tmux was on PATH and did not answer. And a list-panes that exited with an error was read
+    as no panes, so nothing said tmux failed. Now each is said by what happened, nothing is typed, the status says
+    it, and setup names a server that timed out as not answering in its limit."""
+    import subprocess
+    rab = _rab(tmp_path / "unit", monkeypatch)
+    monkeypatch.setitem(rab.CFG, "tmux_socket", "lanes")
+    calls = []
+
+    def fake(answer):
+        def run(cmd, **kw):
+            calls.append(cmd)
+            if answer == "timeout":
+                raise subprocess.TimeoutExpired(cmd, kw.get("timeout"))
+            if answer == "absent":
+                raise FileNotFoundError(2, "No such file or directory", "tmux")
+            rc, err = answer
+            return subprocess.CompletedProcess(cmd, rc, "/dev/pts/1\t%1\n" if rc == 0 else "", err)
+        return run
+    # a server that does not answer: said with its limit, kept for the run, never "missing" and no tmux next step
+    monkeypatch.setattr(rab.subprocess, "run", fake("timeout"))
+    del rab.TMUX_SILENT[:]
+    with pytest.raises(subprocess.TimeoutExpired) as e:
+        rab.panes()
+    assert calls[-1][:2] == ["tmux", "-u"] and "lanes" in calls[-1] and rab.TMUX_SILENT == ["list-panes"]
+    said = rab.tmux_said(e.value)
+    assert said == f"tmux did not answer in {rab.TMUX_LIMIT} s (its server: lanes)" and _p52_no_next_tmux_step(said)
+    # a server that answers an error: what it answered, never read as no panes (each case a run of its own: G4.92)
+    del rab.TMUX_SILENT[:]
+    monkeypatch.setattr(rab.subprocess, "run", fake((1, "server exited unexpectedly\nmore\n")))
+    with pytest.raises(rab.TmuxUnasked) as e:
+        rab.panes()
+    said = rab.tmux_said(e.value)
+    assert said == 'tmux could not be asked: it answered exit 1: "server exited unexpectedly" (its server: lanes)'
+    assert _p52_no_next_tmux_step(said)
+    # a server that is not running holds no panes (said once a day by say_server_empty, G4.85), as before
+    for err in ("no server running on /tmp/tmux-1000/lanes\n", "error connecting to /tmp/x (Connection refused)\n",
+                "error connecting to /tmp/x (No such file or directory)\n"):
+        monkeypatch.setattr(rab.subprocess, "run", fake((1, err)))
+        assert rab.panes() == {}
+    monkeypatch.setattr(rab.subprocess, "run", fake((0, "")))
+    assert rab.panes() == {"/dev/pts/1": "%1"}
+    # tmux not found: only then the PATH line
+    monkeypatch.setattr(rab.subprocess, "run", fake("absent"))
+    with pytest.raises(FileNotFoundError) as e:
+        rab.panes()
+    assert rab.tmux_said(e.value) is None
+    monkeypatch.undo()
+
+    # a whole live run: the log and the status say it, and no session is handled
+    def silent():
+        raise subprocess.TimeoutExpired(["tmux", "list-panes"], 15)
+    rab, said, d, handled = _p52_main(tmp_path / "run1", monkeypatch, silent)
+    line = [x for x in said if "tmux" in x]
+    assert line == [f"tmux did not answer in {rab.TMUX_LIMIT} s (its server: the default server); nothing restarted "
+                    f"or typed this run"], said
+    assert _p52_no_next_tmux_step(line[0]) and handled == []
+    assert d["stopped"] == f"tmux did not answer in {rab.TMUX_LIMIT} s (its server: the default server)"
+    monkeypatch.undo()
+
+    def errs():
+        raise rab.TmuxUnasked('answered exit 1: "server exited unexpectedly"')
+    rab, said, d, handled = _p52_main(tmp_path / "run2", monkeypatch, lambda: errs())
+    assert any('tmux could not be asked: it answered exit 1: "server exited unexpectedly"' in x for x in said), said
+    assert handled == [] and not any("PATH" in x for x in said)
+    monkeypatch.undo()
+
+    def absent():
+        raise FileNotFoundError(2, "No such file or directory", "tmux")
+    rab, said, d, handled = _p52_main(tmp_path / "run3", monkeypatch, absent)
+    assert any(x.startswith("tmux was not found (FileNotFoundError") and "needs tmux on PATH" in x for x in said), said
+    assert d["stopped"] == "tmux could not be run" and handled == []
+    monkeypatch.undo()
+
+    # setup: a server that times out is named as not answering in its limit, and left out of the count
+    import setup as su
+    tdir = tmp_path / "tmuxdir" / f"tmux-{os.getuid()}"
+    tdir.mkdir(parents=True)
+    (tdir / "lanes").touch()
+    monkeypatch.setenv("TMUX_TMPDIR", str(tmp_path / "tmuxdir"))
+    monkeypatch.delenv("TMUX", raising=False)
+
+    def srun(cmd, **kw):
+        if "lanes" in cmd:
+            raise subprocess.TimeoutExpired(cmd, kw.get("timeout"))
+        return subprocess.CompletedProcess(cmd, 0, "/dev/pts/3\n", "")
+    monkeypatch.setattr(su.subprocess, "run", srun)
+    assert su.tmux_servers() == {None: {"/dev/pts/3"}} and su.TMUX_UNASKED == [("lanes", "did not answer in 15 s")]
+    assert all(_p52_no_next_tmux_step(s) for _, s in su.TMUX_UNASKED)
+
+
+def test_G4_43_after_a_tmux_call_with_no_answer_no_other_session_is_touched(tmp_path, monkeypatch):
+    """The maintainer's ruling of 2026-12-13 (P52, with the 09:27-10:08Z stall on a Linux machine as its world): after a read that
+    got no answer, the helper sends no key or paste to any session in that run; one line says so. Within one pane
+    G4.69's road holds (test_G4_69_a_stall_while_typing_is_read_again): a key follows only a read that answered."""
+    import subprocess
+    keys = []
+
+    def first_stalls(s):
+        import restart_at_break as r
+        if s["name"] == "A one":
+            r.TMUX_SILENT.append("capture-pane")
+            raise subprocess.TimeoutExpired(["tmux", "capture-pane"], 15)
+        keys.append(s["name"])
+    rab, said, d, handled = _p52_main(tmp_path, monkeypatch, lambda: {"t1": "%1", "t2": "%2"}, first_stalls)
+    assert len(handled) == 1 and keys == [], (handled, said)
+    assert any(x == f"tmux did not answer in {rab.TMUX_LIMIT} s (capture-pane): no other session is read or typed "
+               f"into this run" for x in said), said
+    assert all(_p52_no_next_tmux_step(x) for x in said if "did not answer" in x)
+
+
+def test_G4_43_a_stopped_tmux_server_is_said_and_nothing_is_typed(tmp_path, monkeypatch):
+    """The stall world (the maintainer's ruling of 2026-12-13, from the 09:27-10:08Z stall on a Linux machine): a tmux that is there
+    and alive but held still (it stops itself with SIGSTOP) for longer than the helper's limit. The helper says "did
+    not answer", calls nothing missing, sends no key, and once tmux goes on it answers again. The family's rule 17: the test brings
+    its own tmux; the same world with a real tmux server is the stock-VM sitting's."""
+    import subprocess
+    if sys.platform == "win32":
+        pytest.skip("needs a POSIX sh")
+    own, calls, held = tmp_path / "bin", tmp_path / "calls", tmp_path / "held"
+    own.mkdir()
+    (own / "tmux").write_text('#!/bin/sh\necho "$*" >> "$P52_CALLS"\n'
+                              '[ -e "$P52_HELD" ] && kill -STOP $$\n'
+                              'case "$*" in *list-panes*) printf \'/dev/pts/9\\t%%0\\n\' ;; esac\nexit 0\n')
+    os.chmod(own / "tmux", 0o755)
+    monkeypatch.setenv("PATH", str(own) + os.pathsep + os.environ["PATH"])
+    monkeypatch.setenv("P52_CALLS", str(calls))
+    monkeypatch.setenv("P52_HELD", str(held))
+    rab = _rab(tmp_path / "h", monkeypatch)
+    monkeypatch.setitem(rab.CFG, "tmux_socket", "p52")
+    monkeypatch.setattr(rab, "TMUX_LIMIT", 2)
+    monkeypatch.setattr(rab, "LIVE", True)
+    assert rab.panes() == {"/dev/pts/9": "%0"}
+    held.touch()
+    del rab.TMUX_SILENT[:]
+    t0 = time.time()
+    with pytest.raises(subprocess.TimeoutExpired) as e:
+        rab.panes()
+    assert 1.5 < time.time() - t0 < 10 and rab.TMUX_SILENT == ["list-panes"]
+    said = rab.tmux_said(e.value)
+    assert said == "tmux did not answer in 2 s (its server: p52)" and _p52_no_next_tmux_step(said)
+    with pytest.raises(subprocess.TimeoutExpired):          # after a call with no answer nothing is asked (G4.92)
+        rab.type_line("%0", "[AUTOMATED pit-stop restart, not your user] a note")
+    asked = calls.read_text().splitlines()
+    assert len(asked) == 2 and all("list-panes" in c for c in asked), asked   # the answered list and the held one
+    held.unlink()
+    del rab.TMUX_SILENT[:]                                   # the next run asks tmux afresh (main() does this)
+    assert rab.panes() == {"/dev/pts/9": "%0"}              # it answers again once it goes on
+
+
+def test_G4_69_a_box_that_could_not_be_read_after_a_stall_is_read_at_the_next_run(tmp_path, monkeypatch):
+    """The maintainer's ruling of 2026-12-13 (P121, read in stalled() at the P52 push): when the terminal stops answering
+    while the helper types and is still silent at the read 5 s later, or stops again while our text is cleared, the
+    helper told the person but left no mark, so the next run never looked. A frozen server that wakes later may still
+    deliver the text, which then sits in the box taken for the person's, and the session is skipped until someone
+    clears it. Now each of those leaves a mark, as does a clear that stops answering at the next run, and the next
+    run that can read the box clears a note of ours alone and says it was not sent."""
+    import subprocess
+    text = "[AUTOMATED pit-stop restart, not your user] a note"
+
+    def world(name):
+        rab = _rab(tmp_path / name, monkeypatch)
+        told = []
+        monkeypatch.setattr(rab, "LIVE", True)
+        monkeypatch.setattr(rab.time, "sleep", lambda n: None)
+        monkeypatch.setattr(rab, "notify", lambda m: told.append(m))
+        mark = os.path.join(rab.BASE, "state", "stalled", "_1.json")
+        return rab, told, mark
+
+    def boom(*a, **k):
+        raise subprocess.TimeoutExpired("tmux", 15)
+
+    def logged(rab):
+        return open(rab.LOG).read() if os.path.exists(rab.LOG) else ""
+    # 1. the read 5 s after the stall gets no answer either: marked "unread", the person told, the next run reads it
+    rab, told, mark = world("silent-reread")
+    monkeypatch.setattr(rab, "screen", boom)
+    assert rab.stalled("%1", text) == (False, "stall")
+    m = json.load(open(mark)) if os.path.exists(mark) else None
+    assert m and (m["target"], m["text"], m["why"]) == ("%1", text, "unread"), m
+    assert len(told) == 1 and "the next run reads it again" in logged(rab), logged(rab)
+    # 2. our text is in the box and the clear gets no answer: marked "unread", the person told
+    rab, told, mark = world("silent-clear")
+    box, keys, frozen = [text], [], [True]
+
+    def tmux(*a):
+        if frozen[0]:
+            raise subprocess.TimeoutExpired("tmux", 15)
+        keys.append(a[-1])
+        if a[-1] == "C-u":
+            box[0] = box[0][:-30]
+    monkeypatch.setattr(rab, "tmux", _keyed(tmux))
+    monkeypatch.setattr(rab, "screen", lambda t, escapes=False: [rab.PROMPT + (" " + box[0] if box[0] else "")])
+    assert rab.stalled("%1", text) == (False, "stall")
+    m = json.load(open(mark)) if os.path.exists(mark) else None
+    assert m and (m["text"], m["why"]) == (text, "unread") and len(told) == 1, (m, told)
+    # 3. the next run finds our note (a woken server delivered it) and the clear stops answering again: marked again
+    told.clear()
+    rab.read_again({"%1"}, time.time())
+    m = json.load(open(mark)) if os.path.exists(mark) else None
+    assert m and (m["text"], m["why"]) == (text, "unread") and box[0] == text, (m, box)
+    assert "the next run reads it again" in logged(rab).split("read again after a stall")[-1], logged(rab)
+    # 4. the run after, the terminal answers: our note alone is cleared, said as not sent, the person told, mark gone
+    frozen[0] = False
+    told.clear()
+    rab.read_again({"%1"}, time.time())
+    assert box[0] == "" and "C-u" in keys and "Enter" not in keys and not os.path.exists(mark), (keys, box)
+    assert "our note was still in the box: not sent" in logged(rab) and len(told) == 1, told
+
+
+def test_G4_84_a_persons_short_text_is_not_cleared_after_a_stall(tmp_path, monkeypatch):
+    """Row P207 (read in the code 2026-12-11; built by the maintainer's ruling of 2026-12-13): "ours" was the box's letters found ANYWHERE in our note, so a
+    person's own short draft ("no" is in "note", "not" in "not your user") was cleared and reported as a note the
+    helper typed. With the mark, the box is read after a freeze that may last 40 minutes, when a person may well have
+    typed there. A part of ours is always its beginning (send-keys types in order; Ctrl-U takes lines off the end;
+    the box is read from its prompt row down, so a long wrapped note shows its beginning first). Now ours is the
+    whole note, or a beginning of it at least OURS_MIN letters long; anything else is left and the person told."""
+    import subprocess
+    text = "[AUTOMATED pit-stop restart, not your user] a note that may not have gone in, and it wraps in a narrow pane"
+
+    def run(name, box0, where="next"):
+        rab = _rab(tmp_path / name, monkeypatch)
+        box, keys, told = [box0], [], []
+        monkeypatch.setattr(rab, "LIVE", True)
+        monkeypatch.setattr(rab.time, "sleep", lambda n: None)
+        monkeypatch.setattr(rab, "notify", lambda m: told.append(m))
+
+        def tmux(*a):
+            keys.append(a[-1])
+            if a[-1] == "C-u":
+                box[0] = box[0][:-30].rstrip()
+        monkeypatch.setattr(rab, "tmux", _keyed(tmux))
+        monkeypatch.setattr(rab, "screen", lambda t, escapes=False: [rab.PROMPT + (" " + box[0] if box[0] else "")])
+        if where == "next":
+            d = os.path.join(rab.BASE, "state", "stalled")
+            os.makedirs(d, exist_ok=True)
+            json.dump({"target": "%1", "text": text, "why": "unread", "at": time.time() - 2400},
+                      open(os.path.join(d, "_1.json"), "w"))
+            rab.read_again({"%1"}, time.time())
+        else:
+            assert rab.stalled("%1", text) == (False, "stall")
+        return keys, box[0], told, open(rab.LOG).read() if os.path.exists(rab.LOG) else ""
+    for where in ("next", "stall"):
+        # a person's short draft whose letters stand in the note: left as it is, no key, the person told
+        for draft in ("no", "not", "a note", "restart"):
+            keys, box, told, log = run(f"draft-{where}-{draft}", draft, where)
+            assert keys == [] and box == draft and len(told) == 1, (where, draft, keys, told)
+            assert "not the helper's" in log and "not sent" not in log, (where, draft, log)
+        # a middle piece of the note, and a beginning too short to tell from a person's typing: left, told
+        for part in (text[12:60], text[:10]):
+            keys, box, told, log = run(f"part-{where}-{len(part)}", part, where)
+            assert keys == [] and box == part and len(told) == 1, (where, part, keys)
+        # the whole note, and its beginning left by Ctrl-U or a cut-off send: cleared, no Enter
+        for part in (text, text[:60], text[:len("[AUTOMATED pit-stop")]):
+            keys, box, told, log = run(f"ours-{where}-{len(part)}", part, where)
+            assert box == "" and "C-u" in keys and "Enter" not in keys, (where, part, keys, box)
+    # clear_ours stops pressing as soon as what is left is not a beginning of ours long enough to tell
+    rab = _rab(tmp_path / "clear", monkeypatch)
+    box, keys = [text], []
+    monkeypatch.setattr(rab.time, "sleep", lambda n: None)
+
+    def tmux(*a):
+        keys.append(a[-1])
+        box[0] = "no" if len(keys) == 1 else box[0][:-30]     # the first Ctrl-U leaves the person's "no" (made up)
+    monkeypatch.setattr(rab, "tmux", _keyed(tmux))
+    monkeypatch.setattr(rab, "screen", lambda t, escapes=False: [rab.PROMPT + (" " + box[0] if box[0] else "")])
+    assert rab.clear_ours("%1", text, time.time()) is False and keys == ["C-u"] and box[0] == "no", (keys, box)
+    assert rab.is_ours("[AUTOMATED pit-stop", text) and not rab.is_ours("[AUTOMATED", text)
+    assert rab.is_ours(text.replace(" ", "\n"), text) and not rab.is_ours("", text)
+
+
+def test_G4_90_a_mismatch_presses_no_key_on_a_box_it_has_not_read(tmp_path, monkeypatch):
+    """Row P226 (read in the code 2026-12-13; the maintainer's ruling of 2026-12-13, kind LOSES): after typing, a box
+    that did not hold exactly the typed text was cleared with a first Ctrl-U pressed before the box was read, so a
+    person who typed in that second lost their letters (with our note in front, the whole box). Now the helper
+    clears only its own text alone (is_ours); a person's letters with it, or alone, are left with no key and the
+    person told (never what they typed); an
+    empty box, a short beginning of ours (a slow machine draws it late) or no input box gets no key and a mark,
+    and the next run that finds the text whole clears it, says it was not sent and tells the person."""
+    note = "[AUTOMATED pit-stop restart, not your user] a note long enough to wrap in a narrow pane, typed by the helper"
+
+    def run(name, typed, after, draws=None):
+        """TYPED goes in; the box then reads AFTER. DRAWS: what the box holds by the next run (drawn late)."""
+        rab = _rab(tmp_path / name, monkeypatch)
+        box = [after]
+        sent, told = _fake_box(rab, monkeypatch, box, per_ctrl_u=30)
+        got = rab.type_line("%1", typed)
+        mark = os.path.join(rab.BASE, "state", "stalled", "_1.json")
+        marked = os.path.exists(mark)
+        keys = [a[-1] for a in sent if a[-2:-1] != ("-l",)]
+        out = {"got": got, "keys": keys, "box": box[0], "told": list(told), "marked": marked,
+               "log": open(rab.LOG).read() if os.path.exists(rab.LOG) else ""}
+        if draws is not None:
+            box[0], sent[:], told[:] = draws, [], []
+            rab.read_again({"%1"}, time.time())
+            out.update(next_keys=[a[-1] for a in sent], next_box=box[0], next_told=list(told),
+                       next_log=open(rab.LOG).read(), next_marked=os.path.exists(mark))
+        return out
+    # a person's letters after our note, and a person's letters alone: no key, no Enter, the person told
+    for name, after in (("after", note + " hi"), ("alone", "hi")):
+        r = run(name, note, after)
+        assert r["got"] == (False, "mismatch") and r["keys"] == [] and r["box"] == after, (name, r)
+        assert len(r["told"]) == 1 and "not the helper's" in r["told"][0] and "Ctrl-U" in r["told"][0], r["told"]
+        assert "hi" not in r["told"][0] and " hi" not in r["log"].split("typed")[-1], (r["told"], r["log"])
+    r = run("before", note, "hi " + note)
+    assert r["keys"] == [] and r["box"] == "hi " + note and len(r["told"]) == 1, r
+    # its own text alone: a long beginning of the note is still cleared, no Enter
+    r = run("long-beginning", note, note[:60])
+    assert r["box"] == "" and "C-u" in r["keys"] and "Enter" not in r["keys"] and r["told"] == [], r
+    # an empty box, a short beginning ("/resta", a note half drawn), no input box: no key, a mark for the next run;
+    # the text is drawn late, and the next run clears it, says it was not sent and tells the person
+    for name, typed, after in (("empty", note, ""), ("resta", "/restart", "/resta"), ("half", note, note[:12])):
+        r = run(name, typed, after, draws=typed)
+        assert r["got"] == (False, "mismatch") and r["keys"] == [] and r["box"] == after and r["marked"], (name, r)
+        assert r["next_box"] == "" and "C-u" in r["next_keys"] and "Enter" not in r["next_keys"], (name, r)
+        assert "not sent" in r["next_log"] and len(r["next_told"]) == 1 and not r["next_marked"], (name, r)
+    rab = _rab(tmp_path / "nobox", monkeypatch)
+    sent, told = _fake_box(rab, monkeypatch, [""], per_ctrl_u=30)
+    monkeypatch.setattr(rab, "screen", lambda t, escapes=False: ["some other program's screen"])
+    assert rab.type_line("%1", note) == (False, "mismatch")
+    assert [a for a in sent if a[-1] == "C-u"] == [] and os.path.exists(os.path.join(rab.BASE, "state", "stalled", "_1.json"))
+    # a stub of ours that is never drawn whole: left at the next run too, and said truly (never "not the helper's")
+    r = run("stub", "/restart", "/res", draws="/res")
+    assert r["next_keys"] == [] and r["next_box"] == "/res" and len(r["next_told"]) == 1, r
+    assert "too short to tell from a person's typing" in r["next_log"] and "not the helper's" not in r["next_log"], r
+    # /restart and /compact whole count as ours (no mismatch, Enter pressed)
+    for cmd in ("/restart", "/compact"):
+        assert run("whole" + cmd[1:], cmd, cmd)["got"] == (True, "")
+    # widened (the maintainer's ruling of 2026-12-13, after sitting P121c): the next run names what happened, a typing
+    # mismatch or a stall, and says "text", never "a note", when it was not one; a mark with no why (an older helper)
+    # is read and said in neutral words. Every line that names Ctrl-U says it clears one line at a press.
+    def said(r):
+        return r["next_log"].split("read again")[-1] + " ".join(r["next_told"])
+    for name in ("empty", "half"):
+        r = run(name + "-words", note, "" if name == "empty" else note[:12], draws=note)
+        assert "read again after a typing mismatch" in r["next_log"] and "stall" not in said(r), (name, r)
+    r = run("resta-words", "/restart", "/resta", draws="/restart")
+    assert "after a typing mismatch" in r["next_log"] and "stall" not in said(r) and "note" not in said(r), r
+    assert "our text was still in the box: not sent" in r["next_log"], r
+    r = run("stub-words", "/restart", "/res", draws="/res")
+    assert "stall" not in said(r) and "note" not in said(r) and "Ctrl-U clears it, one line at a press" in said(r), r
+
+    def marked(name, mark, box_now):
+        """A mark written as MARK (a dict, as the file holds it), the box holding BOX_NOW at the next run."""
+        rab = _rab(tmp_path / name, monkeypatch)
+        sent, told = _fake_box(rab, monkeypatch, [box_now], per_ctrl_u=30)
+        os.makedirs(os.path.join(rab.BASE, "state", "stalled"), exist_ok=True)
+        with open(os.path.join(rab.BASE, "state", "stalled", "_1.json"), "w") as f:
+            json.dump(dict(mark, target="%1", at=time.time()), f)
+        rab.read_again({"%1"}, time.time())
+        log = open(rab.LOG).read()
+        return log.split("read again")[-1] + " ".join(told), log
+    for why in ("empty", "enter", "unread"):
+        words, log = marked("stall-" + why, {"text": note, "why": why}, note)
+        assert "read again after a stall: our note was still in the box: not sent" in log, (why, log)
+        words, log = marked("stall-cmd-" + why, {"text": "/restart", "why": why}, "/restart")
+        assert "read again after a stall" in log and "note" not in words and "not sent" in log, (why, words)
+    words, log = marked("old", {"text": note}, note)   # a mark from an older helper: no why in it
+    assert "not sent" in log and "stall" not in words and "mismatch" not in words, (log, words)
+    words, log = marked("old-other", {"text": "/restart"}, "hi")
+    assert "not the helper's" in words and "stall" not in words and "note" not in words, words
+    assert "Ctrl-U clears it, one line at a press" in words, words
+    r = run("after-words", note, note + " hi")
+    assert "Ctrl-U clears it, one line at a press" in r["told"][0], r["told"]
+    src = open(os.path.join(ROOT, "scripts", "restart_at_break.py")).read()
+    assert src.count("Ctrl-U clears it") == src.count("Ctrl-U clears it, one line at a press") >= 5, "Ctrl-U wording"
+
+
+_FROZEN_TMUX = r'''
+import json, os, shlex, signal, subprocess, sys
+D = os.environ["FROZEN_DIR"]
+def path(n):
+    return os.path.join(D, n)
+def read(n, default=""):
+    try:
+        with open(path(n), encoding="utf-8") as f:
+            return f.read()
+    except OSError:
+        return default
+def write(n, s):
+    with open(path(n), "w", encoding="utf-8") as f:
+        f.write(s)
+def apply(a):
+    while a and a[0] in ("-u", "-L"):
+        a = a[2:] if a[0] == "-L" else a[1:]
+    if not a:
+        return
+    if a[0] == "capture-pane":
+        print("❯" + (" " + read("box") if read("box") else ""))
+    elif a[0] == "list-panes":
+        print("/dev/pts/9\t%0")
+    elif a[0] == "display-message" and "-p" in a:
+        print(a[-1])
+    elif a[0] == "send-keys":
+        rest = a[1:]
+        if "-t" in rest:
+            i = rest.index("-t")
+            rest = rest[:i] + rest[i + 2:]
+        if rest[:1] == ["-l"]:
+            write("box", read("box") + rest[1])
+            return
+        for k in rest:
+            if k == "C-u":
+                write("box", "")
+            elif k == "Enter":
+                write("sent", read("sent") + read("box") + "\n")
+                write("box", "")
+    elif a[0] == "if-shell":
+        rest = [x for x in a[1:] if x not in ("-b", "-F")]
+        if subprocess.run(["sh", "-c", rest[0]]).returncode == 0:
+            apply(shlex.split(rest[1]))
+        elif len(rest) > 2:
+            apply(shlex.split(rest[2]))
+with open(path("calls"), "a") as f:
+    f.write(json.dumps(sys.argv[1:]) + "\n")
+hold_on = read("hold_on")
+if sys.argv[1:2] == ["--apply"]:   # a held call whose client is gone: the woken server runs it all the same
+    with open(sys.argv[2]) as f:
+        apply(json.load(f))
+    os.remove(sys.argv[2])
+    sys.exit(0)
+if os.path.exists(path("held")) or (hold_on and hold_on in " ".join(sys.argv[1:])):
+    open(path("held"), "w").close()
+    os.makedirs(path("queue"), exist_ok=True)
+    entry = os.path.join(path("queue"), "%06d-%d.json" % (len(os.listdir(path("queue"))), os.getpid()))
+    with open(entry, "w") as f:
+        json.dump(sys.argv[1:], f)
+    os.kill(os.getpid(), signal.SIGSTOP)   # held: no answer; what it handed over waits in the queue
+    apply(sys.argv[1:])                    # woken while still waited for: it runs now and answers
+    os.remove(entry)
+    sys.exit(0)
+apply(sys.argv[1:])
+'''
+
+
+def _frozen_tmux(tmp_path, monkeypatch, name):
+    """A tmux of the test's own (rule 17) that keeps one input box, and can be held: a call handed over while it is
+    held gets no answer (it stops itself), and its command waits; at wake the commands run in order, after the keys
+    the person typed meanwhile (as a woken tmux 3.4 server did in the lab of 2026-12-13: an attached client's input
+    was read before the new connection's command). if-shell runs its test when the command runs."""
+    d, own = tmp_path / (name + "-world"), tmp_path / (name + "-bin")
+    d.mkdir()
+    own.mkdir()
+    (own / "tmux").write_text("#!" + sys.executable + "\n" + _FROZEN_TMUX)
+    os.chmod(own / "tmux", 0o755)
+    monkeypatch.setenv("PATH", str(own) + os.pathsep + os.environ["PATH"])
+    monkeypatch.setenv("FROZEN_DIR", str(d))
+    rab = _rab(tmp_path / name, monkeypatch)
+    monkeypatch.setattr(rab, "TMUX_LIMIT", 2)
+    monkeypatch.setattr(rab, "LIVE", True)
+    del rab.TMUX_SILENT[:]
+
+    class World:
+        def box(self, s=None):
+            if s is not None:
+                (d / "box").write_text(s)
+            return (d / "box").read_text() if (d / "box").exists() else ""
+
+        def hold_on(self, s):
+            (d / "hold_on").write_text(s)
+
+        def hold(self):
+            (d / "held").touch()
+
+        def wake(self):
+            subprocess.run([str(own / "tmux"), "--wake"], check=True)
+
+        def handed(self):
+            q = d / "queue"
+            return [json.loads(p.read_text()) for p in sorted(q.iterdir())] if q.exists() else []
+
+        def sent(self):
+            return [l for l in ((d / "sent").read_text() if (d / "sent").exists() else "").splitlines()]
+
+        def calls(self):
+            return [json.loads(l) for l in ((d / "calls").read_text() if (d / "calls").exists() else "").splitlines()]
+    import subprocess
+    return rab, World()
+
+
+def _held_tmux(tmp_path, monkeypatch, name, limit):
+    """The stall world of row P229, with the test's own tmux (rule 17; the same world on a real tmux server is the
+    lab's and the stock-VM sitting's): one pane and its input box, and a person who can type in it. freeze(F) holds
+    the server: every call then waits; the person types " my words" 0.2 s in; F seconds after the call the server
+    goes on and does what it was handed, in order, AFTER the person's keys (as a woken tmux 3.4 server did in the
+    lab of 2026-12-13): a call still waited for gets its answer, one whose client gave up is done all the same.
+    if-shell runs its test, with the real clock, when the command runs."""
+    import signal
+    import threading
+    if sys.platform == "win32":
+        pytest.skip("needs a POSIX sh")
+    rab, fw = _frozen_tmux(tmp_path, monkeypatch, name)
+    monkeypatch.setattr(rab, "TMUX_LIMIT", limit)
+    told = []
+    monkeypatch.setattr(rab, "notify", lambda m: told.append(m))
+    monkeypatch.setattr(rab, "input_empty", lambda t: True)
+    monkeypatch.setattr(rab, "screen_busy", lambda t: False)
+    d = tmp_path / (name + "-world")
+    fake = str(tmp_path / (name + "-bin") / "tmux")
+
+    class World:
+        pass
+    w = World()
+    w.rab, w.pane, w.told, w.threads = rab, "%0", told, []
+
+    def wake():
+        os.remove(d / "held")
+        q = d / "queue"
+        for n in sorted(os.listdir(q)) if q.exists() else []:
+            e, pid = q / n, int(n.split("-")[1].split(".")[0])
+            try:
+                os.kill(pid, 0)
+                alive = True
+            except OSError:
+                alive = False
+            if alive:
+                os.kill(pid, signal.SIGCONT)
+                for _ in range(200):
+                    if not e.exists():
+                        break
+                    time.sleep(0.02)
+            else:
+                subprocess.run([fake, "--apply", str(e)], check=True)
+
+    def freeze(f, words=" my words"):
+        (d / "held").touch()
+
+        def later():
+            time.sleep(0.2)
+            fw.box(fw.box() + words)
+            time.sleep(max(f - 0.2, 0))
+            wake()
+        t = threading.Thread(target=later)
+        t.start()
+        w.threads.append(t)
+
+    def box():
+        for t in w.threads:
+            t.join()
+        return fw.box().strip()
+
+    def end():
+        for t in w.threads:
+            t.join()
+    w.freeze, w.box, w.sent, w.type_in, w.end = freeze, box, fw.sent, lambda text: fw.box(text), end
+    import subprocess
+    return w
+
+
+def test_G4_91_a_key_handed_to_a_terminal_that_did_not_answer_is_not_pressed_later(tmp_path, monkeypatch):
+    """Row P229 (the maintainer's question of 2026-12-13, after a Linux machine's tmux server answered nothing for 79
+    minutes and then did all it had been handed; seen in a lab the same day on tmux 3.4, a server of the lab's own
+    stopped with SIGSTOP and a person typing in an attached client): a key the helper hands over gets no answer, or a
+    late one, and the woken server presses it after the keys the person typed meanwhile. A Ctrl-U wiped the person's
+    words (LOSES); an Enter sent our note with their half-typed words (RUNS). Now a key is pressed only within about
+    2 seconds of the read of the box that decided it; later it is dropped and said as dropped, never as cleared or
+    sent, and the box is read again at the next run. Freezes shorter than that,
+    between it and the call's limit, and longer than the limit; Ctrl-U and Enter each, `/restart` once, our text
+    (-l) once, and the awake control (the world: _held_tmux)."""
+    import subprocess
+    note = "[AUTOMATED pit-stop restart, not your user] a note"
+
+    def stall_mark(w):
+        d = os.path.join(w.rab.BASE, "state", "stalled")
+        ms = [json.load(open(os.path.join(d, n))) for n in sorted(os.listdir(d))] if os.path.isdir(d) else []
+        return [m["why"] for m in ms]
+
+    # Ctrl-U, awake: pressed
+    w = _held_tmux(tmp_path, monkeypatch, "cu-awake", 6)
+    try:
+        w.type_in(note)
+        assert w.rab.clear_ours(w.pane, note, time.time()) is True and w.box() == ""
+    finally:
+        w.end()
+    # Ctrl-U, a freeze shorter than about 2 s: pressed when the server goes on (the window the promise leaves)
+    w = _held_tmux(tmp_path, monkeypatch, "cu-short", 6)
+    try:
+        w.type_in(note)
+        read_at = time.time()
+        w.freeze(0.5)
+        assert w.rab.clear_ours(w.pane, note, read_at) is True
+    finally:
+        w.end()
+    # Ctrl-U, a freeze longer than the deadline and shorter than the call's limit: dropped as late, said, words kept
+    w = _held_tmux(tmp_path, monkeypatch, "cu-late", 6)
+    try:
+        w.type_in(note)
+        read_at = time.time()
+        w.freeze(3.5)
+        with pytest.raises(w.rab.KeyLate):
+            w.rab.clear_ours(w.pane, note, read_at)
+        assert w.box() == note + " my words", w.box()
+    finally:
+        w.end()
+    # Ctrl-U, a freeze longer than the call's limit: no answer, and the woken server does not press it
+    w = _held_tmux(tmp_path, monkeypatch, "cu-long", 3)
+    try:
+        w.type_in(note)
+        read_at = time.time()
+        w.freeze(5)
+        with pytest.raises(subprocess.TimeoutExpired):
+            w.rab.clear_ours(w.pane, note, read_at)
+        assert w.box() == note + " my words", w.box()
+    finally:
+        w.end()
+
+    def typed(w, text, f):
+        """type_line, with the server stopped F s right after the read of the box that decides the Enter."""
+        real, n = w.rab.screen, [0]
+
+        def screen(t, escapes=False):
+            rows = real(t, escapes)
+            n[0] += 1
+            if n[0] == 1 and f:
+                w.freeze(f)
+            return rows
+        w.rab.screen = screen
+        try:
+            return w.rab.type_line(w.pane, text)
+        finally:
+            w.rab.screen = real
+    # Enter, awake: pressed, sent
+    w = _held_tmux(tmp_path, monkeypatch, "enter-awake", 6)
+    try:
+        assert typed(w, note, 0) == (True, "") and len(w.sent()) == 1
+    finally:
+        w.end()
+    # Enter, a short freeze: pressed when the server goes on
+    w = _held_tmux(tmp_path, monkeypatch, "enter-short", 6)
+    try:
+        assert typed(w, note, 0.5) == (True, "")
+    finally:
+        w.end()
+    # Enter, past the deadline within the limit: dropped as late; nothing sent, the box kept, marked for the next run
+    w = _held_tmux(tmp_path, monkeypatch, "enter-late", 6)
+    try:
+        assert typed(w, note, 3.5) == (False, "late")
+        assert w.sent() == [] and w.box() == note + " my words" and stall_mark(w) == ["late"], (w.sent(), w.box())
+    finally:
+        w.end()
+    # Enter, past the call's limit: not known whether it went in (G4.69), and the woken server does not press it
+    w = _held_tmux(tmp_path, monkeypatch, "enter-long", 3)
+    try:
+        assert typed(w, note, 5) == (True, "unknown")
+        assert w.sent() == [] and w.box() == note + " my words" and stall_mark(w) == ["enter"], (w.sent(), w.box())
+    finally:
+        w.end()
+    # /restart goes the same road
+    w = _held_tmux(tmp_path, monkeypatch, "restart-late", 6)
+    try:
+        assert typed(w, "/restart", 3.5) == (False, "late") and w.sent() == [], w.sent()
+        assert w.box() == "/restart my words", w.box()
+    finally:
+        w.end()
+    # our text (-l) handed to a stopped server lands after the person's words; the next run leaves it and tells them
+    w = _held_tmux(tmp_path, monkeypatch, "text-long", 3)
+    try:
+        w.freeze(5)
+        assert w.rab.type_line(w.pane, note) == (False, "stall") and stall_mark(w) == ["unread"]
+        assert w.box() == "my words" + note, w.box()
+        del w.rab.TMUX_SILENT[:]      # the next run
+        w.told.clear()
+        w.rab.read_again({w.pane}, time.time())
+        assert w.box() == "my words" + note and len(w.told) == 1, (w.box(), w.told)
+        assert any("my words" not in m for m in w.told)   # the person is told, never what they typed
+    finally:
+        w.end()
+
+
+
+def test_G4_91_a_note_whose_enter_got_no_answer_keeps_its_list_until_the_next_read(tmp_path, monkeypatch):
+    """Row P229 (the maintainer's read of its first cure, 2026-12-13): with a key no longer pressed late, a "start your
+    jobs again" note whose Enter got no answer was still taken as sent: its list was put away as done, and the next
+    run cleared the note as not sent, so the session was never told to start its jobs. Now the next run's read
+    decides: our note in the box is cleared and the list is back, and the note goes again; an empty box means it went
+    in and the list stays away; other text, a screen with no answer, or a gone pane keeps the list and tells the
+    person once, with the file's name."""
+    import subprocess
+    jobs = ["the hourly heartbeat cron", "the event watcher"]
+
+    def sent_without_answer(name, words):
+        """A list, and the note's Enter handed to a server that answers nothing past the call's limit."""
+        w = _held_tmux(tmp_path, monkeypatch, name, 3)
+        rab = w.rab
+        okf = os.path.join(rab.BASE, "ok", "lane-key")
+        os.makedirs(os.path.dirname(okf), exist_ok=True)
+        os.makedirs(os.path.join(rab.BASE, "state"), exist_ok=True)
+        with open(okf, "w") as f:
+            f.write("\n".join(jobs) + "\n")
+        mmf = os.path.join(rab.BASE, "state", "lane-key.mismatch")
+        real, n = rab.screen, [0]
+
+        def screen(t, escapes=False):
+            rows = real(t, escapes)
+            n[0] += 1
+            if n[0] == 1:
+                w.freeze(5, words)
+            return rows
+        rab.screen = screen
+        try:
+            got = rab.tell_rearm(w.pane, okf, mmf, "[AUTOMATED pit-stop restart, not your user] start them",
+                                 ". No reply needed.", time.time())
+        finally:
+            rab.screen = real
+        w.end()
+        assert got == (True, "unknown") and w.sent() == [], (got, w.sent())
+        del rab.TMUX_SILENT[:]   # the next run
+        w.told.clear()
+        return w, rab, okf, mmf
+
+    def put_away(rab):
+        d = os.path.dirname(rab.BASE + "/ok/x")
+        return sorted(os.path.join(d, n) for n in os.listdir(d) if n.startswith("lane-key.done-"))
+
+    # the box holds our note: cleared, the list is back, and the note is typed again by the usual road
+    w, rab, okf, mmf = sent_without_answer("ours", "")
+    rab.read_again({w.pane}, time.time())
+    assert w.box() == "" and os.path.isfile(okf) and put_away(rab) == [], (w.box(), put_away(rab))
+    with open(okf) as f:
+        assert f.read().split("\n")[:2] == jobs
+    assert len(w.told) == 1 and "types it again" in w.told[0], w.told
+    assert rab.tell_rearm(w.pane, okf, mmf, "[AUTOMATED pit-stop restart, not your user] start them",
+                          ". No reply needed.", time.time()) == (True, "")
+    assert len(w.sent()) == 1 and jobs[0] in w.sent()[0], w.sent()
+    # the box is empty: it went in; the list stays away
+    w, rab, okf, mmf = sent_without_answer("went-in", "")
+    w.type_in("")
+    rab.read_again({w.pane}, time.time())
+    assert not os.path.exists(okf) and len(put_away(rab)) == 1 and w.told == [], w.told
+    # other text in the box: left; the list is kept and the person told once, with the file's name
+    w, rab, okf, mmf = sent_without_answer("other", " my words")
+    rab.read_again({w.pane}, time.time())
+    rab.read_again({w.pane}, time.time())
+    kept = put_away(rab)
+    assert w.box().endswith("my words") and len(kept) == 1 and not os.path.exists(okf)
+    assert len(w.told) == 1 and kept[0] in w.told[0], w.told
+    # a screen with no answer: the mark stays for a later read; the person is told once, with the file's name
+    w, rab, okf, mmf = sent_without_answer("unread", "")
+
+    def silent(t, escapes=False):
+        raise subprocess.TimeoutExpired(["tmux"], 3)
+    real = rab.screen
+    rab.screen = silent
+    rab.read_again({w.pane}, time.time())
+    rab.read_again({w.pane}, time.time())
+    rab.screen = real
+    kept = put_away(rab)
+    assert len(w.told) == 1 and kept[0] in w.told[0] and len(os.listdir(rab.stall_dir())) == 1, w.told
+    rab.read_again({w.pane}, time.time())   # it answers again: our note is still there, so the list is back
+    assert os.path.isfile(okf) and w.box() == "" and len(w.told) == 2, w.told
+    # the pane is gone: the list is kept and the person told once, with the file's name
+    w, rab, okf, mmf = sent_without_answer("gone", "")
+    rab.read_again(set(), time.time())
+    kept = put_away(rab)
+    assert len(w.told) == 1 and kept[0] in w.told[0] and os.listdir(rab.stall_dir()) == [], w.told
+
+
+def test_G4_91_a_key_dropped_as_late_backs_off_like_a_mismatch(tmp_path, monkeypatch):
+    """Row P229 (the maintainer's read, 2026-12-13): on a machine whose tmux always answers late, each run typed,
+    dropped its Enter, cleared and told the person again. A key dropped as late now counts with typing mismatches,
+    so the session is left alone for the mismatch backoff, and the skip line's words fit both causes."""
+    rab = _rab(tmp_path, monkeypatch)
+    monkeypatch.setattr(rab, "LIVE", True)
+    mmf = str(tmp_path / "k.mismatch")
+    now = time.time()
+    rab.note_typing(mmf, False, "late", now)
+    rab.note_typing(mmf, False, "late", now)
+    assert json.load(open(mmf))["n"] == 2
+    rab.note_typing(mmf, True, "", now)
+    assert not os.path.exists(mmf)
+    src = open(rab.__file__, encoding="utf-8").read()
+    assert "typed text did not match" not in src and src.count("or a key was dropped as late)") == 2
+
+def test_G4_92_no_read_or_key_after_a_call_with_no_answer_before_the_session_loop(tmp_path, monkeypatch):
+    """Row P230 (read in 0.6.5's rows code 2026-12-13, the maintainer's question after a 79-minute tmux stall): the
+    session loop stops at the first tmux call with no answer (G4.43), but the second read after a stall (read_again)
+    went on to the next marked box, and the folder-trust records (trust_sweep) were read one by one, each a call into
+    a server that had just not answered; a server that woke between them had a box cleared after a call with no
+    answer. Now neither asks tmux again in that run."""
+    import subprocess
+    if sys.platform == "win32":
+        pytest.skip("needs a POSIX sh")
+    note = "[AUTOMATED pit-stop restart, not your user] a note"
+    rab, w = _frozen_tmux(tmp_path, monkeypatch, "marks")
+    d = os.path.join(rab.BASE, "state", "stalled")
+    os.makedirs(d, exist_ok=True)
+    for t in ("%0", "%1", "%2"):
+        rab.mark_stalled(t, note, "enter", time.time())
+    w.hold()
+    rab.read_again({"%0", "%1", "%2"}, time.time())
+    assert len(w.calls()) == 1 and rab.TMUX_SILENT, w.calls()   # one call got no answer; none after it
+    assert len(os.listdir(d)) == 3                                 # every mark kept for the next run
+    rab, w = _frozen_tmux(tmp_path, monkeypatch, "trust")
+    sd = os.path.join(rab.BASE, "state")
+    os.makedirs(sd, exist_ok=True)
+    for t in ("%0", "%1"):
+        with open(os.path.join(sd, t[1:] + ".trust"), "w") as f:
+            json.dump({"target": t, "name": "lane" + t[1:], "since": time.time()}, f)
+    w.hold()
+    with pytest.raises(subprocess.TimeoutExpired):
+        rab.panes()
+    rab.trust_sweep(time.time(), {"%0", "%1"})
+    assert len(w.calls()) == 1, w.calls()                          # nothing after the list-panes with no answer
+    assert sorted(n for n in os.listdir(sd) if n.endswith(".trust")) == ["0.trust", "1.trust"]   # records kept
+    # every step after it, by construction: any tmux call of the run is refused without being asked (handle(),
+    # maybe_reload() and the rest go through tmux())
+    with pytest.raises(rab.TmuxSilent):
+        rab.screen("%0")
+    assert len(w.calls()) == 1, w.calls()

@@ -265,6 +265,34 @@ TYPED = set()   # panes typed into during this run: never two commands into one 
 PLANNED = set()  # panes the restart path wants this run (a restart, a compaction, a note), typed or waiting its turn
 
 
+TMUX_LIMIT = 15     # seconds one tmux call may take before it is said as not answering (G4.43)
+TMUX_SILENT = []    # G4.43 (row P52): the tmux command that got no answer this run; then no other session is read
+NO_SERVER = ("no server running on", "Connection refused", "No such file or directory")   # tmux's words: not running
+
+
+class TmuxUnasked(subprocess.SubprocessError):
+    """G4.43 (row P52): tmux was found and asked, and answered with an error; the text is what it answered."""
+
+
+def tmux_said(e):
+    """G4.43 (row P52): what happened when the helper asked tmux, by what happened. None only when tmux was not found
+    (the PATH line is then true). Never "tmux is missing" for a tmux that was found, and never a tmux command as the
+    next step: a server that does not answer one command does not answer the next."""
+    server = CFG.get("tmux_socket") or "the default server"
+    if isinstance(e, subprocess.TimeoutExpired):
+        return f"tmux did not answer in {TMUX_LIMIT} s (its server: {server})"
+    if isinstance(e, TmuxUnasked):
+        return f"tmux could not be asked: it {e} (its server: {server})"
+    if isinstance(e, FileNotFoundError):
+        return None
+    return f"tmux could not be started ({type(e).__name__}: {str(e)[:80]})"
+
+
+class TmuxSilent(subprocess.TimeoutExpired):
+    """G4.92 (row P230): a tmux call not made at all, because an earlier call of this run got no answer. Handled as no
+    answer (whatever was marked stays marked, nothing is said as sent or cleared); never logged as an answer."""
+
+
 def tmux(*args):
     """Every call carries -u (rule 30, A NAME IS READ WHOLE): a tmux client with no UTF-8 language setting prints
     "_" for each non-ASCII letter of a NAME and for a TAB (tmux 3.4, seen), as the helper's own tmux child does
@@ -275,7 +303,38 @@ def tmux(*args):
     # G4.85 (row P211): inside a tmux session plain tmux reaches the server named in $TMUX; the default server is
     # asked without it, as the timer (outside tmux) asks it
     env = None if CFG["tmux_socket"] else {k: v for k, v in os.environ.items() if k not in ("TMUX", "TMUX_PANE")}
-    return subprocess.run(base + list(args), capture_output=True, text=True, timeout=15, env=env)
+    if TMUX_SILENT:   # G4.92 (row P230): after a call with no answer, no further read or key in that run, in any step
+        raise TmuxSilent(base + list(args), 0)
+    try:
+        return subprocess.run(base + list(args), capture_output=True, text=True, timeout=TMUX_LIMIT, env=env)
+    except subprocess.TimeoutExpired:   # G4.43: kept for the run, so no other session is read or typed into
+        TMUX_SILENT.append(args[0] if args else "tmux")
+        raise
+
+
+KEY_LATE = 2   # seconds after the read of the box that decided it, past which a key is dropped, not pressed (G4.91)
+LATE_WORD = "pit-stop-key-dropped-as-late"
+
+
+class KeyLate(Exception):
+    """G4.91 (row P229): tmux answered, but too late after the box was read: the key was dropped, not pressed."""
+
+
+def tmux_key(target, key, read_at):
+    """G4.91 (row P229): press KEY (a key name, such as C-u or Enter) in TARGET only if tmux does it within about
+    KEY_LATE seconds of READ_AT, the time of the read of the box that decided it. A tmux server that answers nothing
+    for a while (stopped, or busy) keeps what it was handed and does it when it goes on, after the keys a person typed
+    meanwhile: a Ctrl-U then wipes their words, an Enter sends their half-typed words with our note (seen on tmux
+    3.4, 2026-12-13). So the key goes in inside if-shell, whose test the server runs when it runs the command; past
+    the deadline it presses nothing and prints LATE_WORD, read here as KeyLate. date counts whole seconds, so the
+    deadline is about KEY_LATE seconds, up to one more. The call's own TMUX_LIMIT stays as it is. Three answers:
+    pressed (returns), dropped as late (KeyLate), no answer (subprocess.TimeoutExpired)."""
+    deadline = int(read_at) + KEY_LATE
+    r = tmux("if-shell", f'[ "$(date +%s)" -le {deadline} ]', f"send-keys -t {target} {key}",
+             f"display-message -p {LATE_WORD}")
+    if LATE_WORD in (getattr(r, "stdout", "") or ""):
+        raise KeyLate(f"{key} dropped: tmux ran it more than about {KEY_LATE} s after the box was read")
+    return r
 
 
 def server_empty_said(n):
@@ -311,6 +370,11 @@ def panes():
     """{terminal: pane id}. A pane is addressed by its id ("%N": the same text in every environment, one pane only),
     never by a session's name, which can come out changed and also matches by prefix (rule 30)."""
     r = tmux("list-panes", "-a", "-F", "#{pane_tty}\t#{pane_id}")
+    if getattr(r, "returncode", 0):   # G4.43 (row P52): an error is never read as no panes; a server not running is
+        err = (getattr(r, "stderr", "") or "").strip()
+        if not any(w in err for w in NO_SERVER):
+            first = (err.splitlines() or [""])[0][:160]
+            raise TmuxUnasked(f"answered exit {r.returncode}" + (f": \"{first}\"" if first else ""))
     return dict(l.split("\t") for l in r.stdout.splitlines() if "\t" in l)
 
 
@@ -453,6 +517,26 @@ def input_box_text(rows):
     return " ".join(out)[len(PROMPT):].strip()
 
 
+OURS_MIN = len("[AUTOMATEDpit-stop")   # letters (spaces aside) a beginning of our note needs to count as ours (G4.84)
+
+
+def is_ours(got, text, least=OURS_MIN):
+    """G4.84 (row P207): the box holds a note of ours alone only when its letters, spaces
+    aside, are the whole of TEXT or a beginning of it at least OURS_MIN letters long. A part of ours is always its
+    beginning: send-keys types in order, Ctrl-U takes lines off the end, and the box is read from its prompt row
+    down, so a long note that wraps shows its beginning first (no prompt row: "no input box found", left alone).
+    Letters found anywhere in the note are not enough: a person's "no" stands in "note". In doubt, not ours: a
+    note left is an annoyance, a person's draft taken is a loss. LEAST is 1 only inside clear_ours, right after the box
+    was read as ours: what Ctrl-U leaves of it is a shorter beginning of the same note."""
+    if got is None:
+        return False
+    g, t = "".join(got.split()), "".join(text.split())
+    return bool(g) and (g == t or (len(g) >= least and t.startswith(g)))
+
+
+SHORT_OURS = "a beginning of the helper's text, too short to tell from a person's typing"   # G4.90 (row P226)
+
+
 def same_text(a, b):
     """Equal once wrapping and spacing are ignored (the pane wraps long lines)."""
     return a is not None and "".join(a.split()) == "".join(b.split())
@@ -529,33 +613,60 @@ def type_line(target, text):
         time.sleep(1)
         # Someone may have typed in that second: press Enter only if the box holds
         # EXACTLY our text; otherwise clear the line and skip.
+        read_at = time.time()   # G4.91: a key decided by this read is dropped if done more than about 2 s later
         got = input_box_text(screen(target, escapes=True))
     except subprocess.TimeoutExpired:
         return stalled(target, text)
     if not same_text(got, text):
         read = "no input box found" if got is None else f"read {len(''.join(got.split()))} chars"
         why = f"input box did not match the typed text ({read}, typed {len(''.join(text.split()))})"
+        # G4.90 (row P226): no key on a box not read as ours. Nothing of ours to tell by yet (no box, an empty box, a
+        # beginning of ours too short to tell from a person's typing, drawn late on a slow machine): marked, so the
+        # next run reads it again, as after a stall. A person's text, alone or with ours: left, the person told.
+        if got is None or got == "" or (not is_ours(got, text) and is_ours(got, text, least=1)):
+            log(f"{target}: {why}; no key: nothing of the helper's to tell by yet; the next run reads it again")
+            mark_stalled(target, text, "mismatch", time.time())
+            return False, "mismatch"
+        if not is_ours(got, text):
+            log(f"{target}: {why}; the box holds text that is not the helper's: left as it is, no key, no Enter")
+            notify(f"pit-stop: {target}: after the helper typed, the input box holds text that is not the helper's, "
+                   f"so it pressed no key. Look before pressing Enter; Ctrl-U clears it, one line at a press.")
+            return False, "mismatch"
         try:
-            cleared = clear_ours(target, text)
+            cleared = clear_ours(target, text, read_at)
         except subprocess.TimeoutExpired:
             return stalled(target, text)
+        except KeyLate:   # G4.91: nothing said as cleared; the box is read again at the next run
+            log(f"{target}: {why}; the terminal answered late, so its Ctrl-U was dropped, not pressed; no Enter; "
+                f"the next run reads the box again")
+            mark_stalled(target, text, "late", time.time())
+            return False, "late"
+        if cleared and not same_text(got, text):   # only a beginning was there: the rest may be drawn later
+            mark_stalled(target, text, "mismatch", time.time())
         if cleared:
             log(f"{target}: {why}; cleared it, skipped, no Enter")
         else:
             log(f"{target}: {why}; COULD NOT CLEAR it: text is left in the input box, no Enter; "
                 f"nothing more is typed there until the box is empty")
             notify(f"pit-stop: {target}: the input box may still hold text the helper typed (its check before "
-                   f"Enter failed and clearing did not empty it). Look before pressing Enter; Ctrl-U clears it.")
+                   f"Enter failed and clearing did not empty it). Look before pressing Enter; "
+                   f"Ctrl-U clears it, one line at a press.")
         return False, "mismatch"
     try:
         if is_herdr(target):
             herdr("pane", "send-keys", target[len(HERDR):], "enter")
         else:
-            tmux("send-keys", "-t", target, "Enter")
+            tmux_key(target, "Enter", read_at)   # G4.91: dropped, not pressed, if tmux does it late
     except subprocess.TimeoutExpired:   # G4.69: it may or may not have gone in; never said sent, never typed twice
         log(f"{target}: no answer to the Enter; not known whether it went in")
         mark_stalled(target, text, "enter", time.time())
-        return True, "unknown"   # True: the list is put away as after a send, so the note is not typed a second time
+        return True, "unknown"   # True: never typed twice in this run; G4.91: tmux presses no Enter late, so the next
+        # run's read of the box decides (read_again); tell_rearm keeps the put-away list's name in the mark
+    except KeyLate:   # G4.91: tmux answered too late after the read: the Enter was dropped, so nothing was sent
+        log(f"{target}: the terminal answered late, so the Enter was dropped, not pressed; our text is left in the "
+            f"input box; the next run reads it again")
+        mark_stalled(target, text, "late", time.time())
+        return False, "late"
     return True, ""
 
 
@@ -569,28 +680,43 @@ def stalled(target, text):
     A box read empty here is marked (mark_stalled), as is a session whose Enter got no answer: the next run reads
     its box again (read_again), so text of ours that lands later is cleared then and the person is told."""
     head = f"{target}: the terminal stopped answering while the helper typed; no Enter"
-    time.sleep(STALL_WAIT)
-    try:
-        got = input_box_text(screen(target, escapes=True))
-    except subprocess.TimeoutExpired:
-        got, seen = None, "its screen gives no answer either"
+    got, read = None, "read again: "
+    if not is_herdr(target) and TMUX_SILENT:   # G4.92 (row P230): no read after a tmux call with no answer
+        mark_stalled(target, text, "unread", time.time())
+        read, seen = "", "its screen is not read again this run, after a tmux call with no answer; the next run reads it"
     else:
-        seen = "no input box found" if got is None else "the input box holds text that is not the helper's"
+        time.sleep(STALL_WAIT)
+        read_at = time.time()   # G4.91: a Ctrl-U decided by this read is dropped if done more than about 2 s later
+        try:
+            got = input_box_text(screen(target, escapes=True))
+        except subprocess.TimeoutExpired:   # P121 (ruled 2026-12-13): marked, so the next run that can read it looks
+            mark_stalled(target, text, "unread", time.time())
+            seen = "its screen gives no answer either; the next run reads it again"
+        else:
+            seen = ("no input box found" if got is None else
+                    "the input box holds " + SHORT_OURS if is_ours(got, text, least=1) else   # G4.90: never "not the helper's"
+                    "the input box holds text that is not the helper's")
     if got == "":
         log(f"{head}; read again: the input box is empty, nothing of ours is left; the next run reads it again")
         mark_stalled(target, text, "empty", time.time())
         return False, "stall"
-    if got is not None and "".join(got.split()) in "".join(text.split()):
+    if is_ours(got, text):
         try:
-            if clear_ours(target, text):
+            if clear_ours(target, text, read_at):
                 log(f"{head}; read again: our text was in the input box and is cleared")
                 return False, "stall"
             seen = "our text is in the input box and clearing did not empty it"
-        except subprocess.TimeoutExpired:
-            seen = "it stopped answering again while our text was cleared"
-    log(f"{head}; read again: {seen}; left as it is")
-    notify(f"pit-stop: {target}: the terminal stopped answering while the helper typed a note, so it pressed no "
-           f"Enter; {seen}. Look at its input box before pressing Enter; Ctrl-U clears it.")
+        except subprocess.TimeoutExpired:   # P121 (ruled 2026-12-13): marked, so the next run reads it again
+            mark_stalled(target, text, "unread", time.time())
+            seen = "it stopped answering again while our text was cleared; the next run reads it again"
+        except KeyLate:   # G4.91: the Ctrl-U was dropped as late, nothing cleared; the next run reads it again
+            mark_stalled(target, text, "late", time.time())
+            seen = ("our text is in the input box; the terminal answered late, so its Ctrl-U was dropped, not "
+                    "pressed; the next run reads it again")
+    log(f"{head}; {read}{seen}; left as it is")
+    what = "its text" if text.startswith("/") else "a note"   # G4.90 widened: "a note" only for a note
+    notify(f"pit-stop: {target}: the terminal stopped answering while the helper typed {what}, so it pressed no "
+           f"Enter; {seen}. Look at its input box before pressing Enter; Ctrl-U clears it, one line at a press.")
     return False, "stall"
 
 
@@ -598,21 +724,39 @@ def stall_dir():
     return os.path.join(BASE, "state", "stalled")
 
 
-def mark_stalled(target, text, why, now):
+def mark_stalled(target, text, why, now, **extra):
     """G4.69: mark TARGET for a second read at the next run (WHY: "enter", no answer to the Enter; "empty", the box
-    read empty after a stall), with the note typed, so only that note is ever cleared."""
+    read empty after a stall; "unread", a box not read after a stall; "mismatch" (G4.90), a box not read as the
+    helper's after typing; "late" (G4.91), a key dropped as late), with the text typed, so only that text is ever
+    cleared. EXTRA (G4.91): "list" and "okf", the put-away list of jobs a note with no answer to its Enter named, and
+    the file it came from; "told", the person was told once."""
     if not LIVE:
         return
     os.makedirs(stall_dir(), exist_ok=True)
     with open(os.path.join(stall_dir(), re.sub(r"[^A-Za-z0-9_.-]", "_", target) + ".json"), "w") as f:
-        json.dump({"target": target, "text": text, "why": why, "at": now}, f)
+        json.dump({"target": target, "text": text, "why": why, "at": now, **extra}, f)
+
+
+STALL_WHYS = ("enter", "empty", "unread", "late")   # "late" (G4.91): a key dropped as late
+
+
+def said_as(why, text):
+    """G4.90 (widened, the maintainer's ruling of 2026-12-13): the words for a mark at the next run: what happened, as
+    WHY says (a stall or a typing mismatch; nothing named for a mark with no why, from an older helper), and "note" only
+    for a note, "text" for a command such as /restart. Returns (what happened, the noun, the same with its article)."""
+    happened = ("after a stall" if why in STALL_WHYS else "after a typing mismatch" if why == "mismatch" else "")
+    return (happened, "text", "text") if text.startswith("/") else (happened, "note", "a note")
 
 
 def read_again(targets, now):
-    """G4.69 (row P121), at the start of a run: each session marked after a stall has its box read again. A note of
-    ours alone, whole or in part, is cleared and said as not sent; anything else is left as it is; in both the person
-    is told. An empty box is said. A gone pane puts the mark away; a screen still giving no answer, or a dry run,
-    keeps it for the next run. TARGETS: the panes alive this run."""
+    """G4.69 (row P121), at the start of a run: each session marked after a stall (or, G4.90, after a typing mismatch)
+    has its box read again, said as what happened (said_as). Text of ours alone, whole or in part, is cleared and
+    said as not sent; anything else is left as it is; in both the person is told. An empty box is said. A gone pane puts the mark away; a screen still giving no answer, or a dry run,
+    keeps it for the next run. TARGETS: the panes alive this run.
+    G4.91 (row P229): a mark after a note's Enter got no answer carries the list of jobs the note named, put away. The
+    read decides: our note still in the box is cleared and the list is back, so the note is typed again; an empty box
+    means it went in, and the list stays away; anything else (other text, no box, a screen with no answer, a gone
+    pane) keeps the list where it is and tells the person once, with the file's name."""
     try:
         names = sorted(os.listdir(stall_dir()))
     except OSError:
@@ -625,61 +769,96 @@ def read_again(targets, now):
             if LIVE:
                 os.remove(f)
             continue
-        t, text = m["target"], m["text"]
+        t, text, why = m["target"], m["text"], m.get("why")
+        happened, noun, a_noun = said_as(why, text)
+        after = (" " + happened) if happened else ""
+        jobs = m.get("list") if isinstance(m.get("list"), str) else None   # G4.91: a put-away list rides on the mark
+        kept = (f" The list of jobs it named is kept in {jobs}; the session was not told to start them again."
+                if jobs and os.path.isfile(jobs) else "")
         if not LIVE:
-            log(f"DRY would read {t} again after a stall")
+            log(f"DRY would read {t} again{after}")
             continue
         if t not in targets:
-            log(f"{t}: marked after a stall, its pane is gone; the mark is put away")
+            log(f"{t}: marked{after or ' for a second read'}, its pane is gone; the mark is put away"
+                + (f"; its list of jobs is kept in {jobs}" if kept else ""))
             os.remove(f)
+            if kept:
+                notify(f"pit-stop: {t}: its pane is gone before the helper could tell whether its note went in.{kept}")
             continue
-        head = f"{t}: read again after a stall"
+        if TMUX_SILENT:   # G4.92 (row P230): no read or key after a tmux call that got no answer; marks kept
+            log(f"tmux did not answer in {TMUX_LIMIT} s ({TMUX_SILENT[0]}): no other box is read again this run; "
+                f"its mark is kept for the next run")
+            return
+        head = f"{t}: read again{after}"
+        read_at = time.time()
         try:
             got = input_box_text(screen(t, escapes=True))
         except subprocess.TimeoutExpired:
             log(f"{head}: the terminal gives no answer; the next run reads it again")
+            if kept and not m.get("told"):   # G4.91: told once; the mark stays, so a later read still decides
+                mark_stalled(t, text, why, m.get("at", time.time()), **{k: m[k] for k in ("list", "okf") if k in m},
+                             told=True)
+                notify(f"pit-stop: {t}: the terminal gives no answer, so the helper cannot tell whether its note "
+                       f"went in.{kept}")
             continue
         os.remove(f)
         if got == "":
-            log(f"{head}: the input box is empty")
+            log(f"{head}: the input box is empty" + (f"; the note went in, its list stays put away ({jobs})"
+                                                     if jobs else ""))
             continue
-        if got is not None and "".join(got.split()) in "".join(text.split()):
+        if is_ours(got, text):
             try:
-                cleared = clear_ours(t, text)
-            except subprocess.TimeoutExpired:
-                cleared = False
-            if cleared:
-                log(f"{head}: our note was still in the box: not sent; cleared it, no Enter")
-                notify(f"pit-stop: {t}: a note the helper typed was still in the input box at its next run, so it "
-                       f"was not sent; the helper cleared it.")
+                cleared = clear_ours(t, text, read_at)
+            except (subprocess.TimeoutExpired, KeyLate) as e:   # P121 (ruled 2026-12-13), G4.91: marked again
+                mark_stalled(t, text, why, time.time(), **{k: m[k] for k in ("list", "okf", "told") if k in m})
+                happened_now = ("the terminal answered late, so its Ctrl-U was dropped, not pressed"
+                                if isinstance(e, KeyLate) else "the terminal stopped answering while it was cleared")
+                log(f"{head}: our {noun} was still in the box; {happened_now}; the next run reads it again")
+                notify(f"pit-stop: {t}: {a_noun} the helper typed is in the input box and {happened_now}; it was "
+                       f"not sent. Look at its input box before pressing Enter; Ctrl-U clears it, one line at a press.")
                 continue
-            seen = "our note was still in the box: not sent; clearing did not empty it"
+            if cleared:
+                back = ""
+                if kept and isinstance(m.get("okf"), str) and not os.path.exists(m["okf"]):
+                    os.replace(jobs, m["okf"])   # G4.91: not sent, so its list is back and the note goes again
+                    back, kept = "; its list of jobs is back, so the note is typed again", ""
+                log(f"{head}: our {noun} was still in the box: not sent; cleared it, no Enter{back}")
+                notify(f"pit-stop: {t}: {a_noun} the helper typed was still in the input box at its next run, so it "
+                       f"was not sent; the helper cleared it" + (" and types it again." if back else ".") + kept)
+                continue
+            seen = f"our {noun} was still in the box: not sent; clearing did not empty it"
         else:
-            seen = "no input box found" if got is None else "the input box holds text that is not the helper's"
-        log(f"{head}: {seen}; left as it is")
-        notify(f"pit-stop: {t}: after the terminal stopped answering while the helper typed, {seen}. Look at its "
-               f"input box before pressing Enter; Ctrl-U clears it.")
-
+            seen = ("no input box found" if got is None else
+                    "the input box holds " + SHORT_OURS if is_ours(got, text, least=1) else   # G4.90
+                    "the input box holds text that is not the helper's")
+        log(f"{head}: {seen}; left as it is" + (f"; its list of jobs is kept in {jobs}" if kept else ""))
+        lead = {"after a stall": "after the terminal stopped answering while the helper typed",
+                "after a typing mismatch": "after the helper typed and the input box did not hold its text"}.get(
+                    happened, "after the helper typed")
+        notify(f"pit-stop: {t}: {lead}, {seen}. Look at its "
+               f"input box before pressing Enter; Ctrl-U clears it, one line at a press.{kept}")
 
 CLEAR_TRIES = 6   # Ctrl-U presses at most, after a mismatch (each can take one wrapped line of a long note)
 
 
-def clear_ours(target, text):
+def clear_ours(target, text, read_at):
     """After a typing mismatch: press Ctrl-U, and keep pressing it only while what is
     left in the box is part of our own text, never someone else's. True when the box
-    ends empty. (0.1.4 pressed Ctrl-U once and never looked: a long note stayed.)"""
-    ours = "".join(text.split())
+    ends empty. (0.1.4 pressed Ctrl-U once and never looked: a long note stayed.)
+    READ_AT: the time of the read that found our text (G4.91); each later press goes by the read before it. A press
+    tmux does too late raises KeyLate (nothing said as cleared)."""
     for _ in range(CLEAR_TRIES):
         if is_herdr(target):
             herdr("pane", "send-keys", target[len(HERDR):], "ctrl+u")
         else:
-            tmux("send-keys", "-t", target, "C-u")
+            tmux_key(target, "C-u", read_at)   # G4.91: dropped, not pressed, if tmux does it late
         time.sleep(0.5)
+        read_at = time.time()
         left = input_box_text(screen(target, escapes=True))
         if left == "":
             return True
-        if left is None or "".join(left.split()) not in ours:
-            return False   # no box to read, or text that is not ours: leave it alone
+        if not is_ours(left, text, least=1):
+            return False   # no box to read, or text that is not a beginning of ours (G4.84): leave it alone
     return False
 
 
@@ -689,7 +868,8 @@ def mismatch_wait(n, cfg):
 
 
 TYPED_WHY = {"mismatch": "the input box read back other text; Enter not pressed", "busy": "the session was busy",
-             "too-long": "too long for the input box", "stall": "the terminal stopped answering while it was typed"}
+             "too-long": "too long for the input box", "stall": "the terminal stopped answering while it was typed",
+             "late": "the terminal answered late, so its key was dropped, not pressed"}
 
 
 def typed_said(note, sent, how):
@@ -702,13 +882,14 @@ def typed_said(note, sent, how):
 
 
 def note_typing(mmf, sent, why, now):
-    """Keep the mismatch count for one session: +1 on a mismatch, cleared on a send."""
+    """Keep the mismatch count for one session: +1 on a mismatch or (G4.91) a key dropped as late, cleared on a send.
+    A machine whose tmux always answers late then backs off as after mismatches, never typing every run."""
     if not LIVE:
         return
     if sent:
         if os.path.exists(mmf):
             os.remove(mmf)
-    elif why == "mismatch":
+    elif why in ("mismatch", "late"):
         n = (pc.read_json(mmf, {}) or {}).get("n", 0) + 1
         with open(mmf, "w") as f:
             json.dump({"n": n, "at": now}, f)
@@ -1576,6 +1757,10 @@ def trust_sweep(now, tmux_panes=()):
         if tmux_panes and not is_herdr(target) and target not in tmux_panes:
             log(f"{who}: the pane it waited in at Claude Code's folder-trust question is closed; its record is put away")
         else:
+            if TMUX_SILENT:   # G4.92 (row P230): no read after a tmux call that got no answer; records kept
+                log(f"tmux did not answer in {TMUX_LIMIT} s ({TMUX_SILENT[0]}): no folder-trust record is read "
+                    f"this run; each is kept")
+                return
             try:
                 rows = screen(target)
             except Exception:
@@ -1642,6 +1827,9 @@ def tell_rearm(target, okf, mmf, head, tail, now):
     note_typing(mmf, sent, how, now)
     if sent:
         archive(okf, "done", now)
+    if how == "unknown":   # G4.91 (row P229): no answer to the Enter, and tmux presses none late: the next run's read
+        # decides. The mark carries the put-away list, so it comes back if our note is still in the box
+        mark_stalled(target, text, "enter", time.time(), list=f"{okf}.done-{int(now)}", okf=okf)
     return sent, how
 
 
@@ -1765,7 +1953,7 @@ def maybe_reload(s, target, now, counts, info):
         return
     mm = pc.read_json(mmf, {}) or {}
     if mm.get("n") and mismatch_wait(mm["n"], CFG) - (now - float(mm.get("at", 0))) > 0:
-        log(f"{name}: skip: reload due, but typed text did not match {mm['n']} time(s) in a row; backing off")
+        log(f"{name}: skip: reload due, but typing did not go through {mm['n']} time(s) in a row (the box read back other text, or a key was dropped as late); backing off")
         return
     if counts["reload"] >= CFG["max_per_run"]:
         if not LIVE:   # a live run stays quiet here: many sessions can be due at once, one line each per run adds up
@@ -1817,7 +2005,7 @@ def handle(s, newest, target, now, counts):
     if mm.get("n"):
         left = mismatch_wait(mm["n"], CFG) - (now - float(mm.get("at", 0)))
         if left > 0:
-            typing_blocked = (f"typed text did not match {mm['n']} time(s) in a row; backing off, "
+            typing_blocked = (f"typing did not go through {mm['n']} time(s) in a row (the box read back other text, or a key was dropped as late); backing off, "
                               f"next try in {int(left)}s")
     consented, consent_age, stale = consent_state(okf, ask_time(sid, typedf, now), now)
 
@@ -2589,6 +2777,7 @@ def judged_newest(native):
 
 
 def main():
+    del TMUX_SILENT[:]   # G4.43: each run asks tmux afresh
     bad = unknown_options()
     if bad:
         log(f"unknown option(s) {' '.join(bad)}; nothing done (known: {' '.join(KNOWN_OPTIONS)})")
@@ -2646,11 +2835,16 @@ def main():
     try:
         tty_map, now = panes(), time.time()
     except (OSError, subprocess.SubprocessError) as e:
-        # tmux missing from PATH (a timer or a bare ssh shell without Homebrew's folder), or not answering:
-        # say so in one line instead of a traceback every run. Nothing can be typed without it.
-        log(f"tmux cannot be run ({type(e).__name__}: {str(e)[:80]}); nothing done. Fleet mode needs tmux on PATH: "
-            f"/pit-stop setup --fleet writes a timer with a PATH that has it")
-        leave_status([], judge, "tmux could not be run")
+        # G4.43 (row P52): said by what happened, in one line instead of a traceback every run. Only a tmux that was
+        # not found gets the PATH line; a server that did not answer, or answered an error, is said as that.
+        said = tmux_said(e)
+        if said is None:
+            log(f"tmux was not found ({type(e).__name__}: {str(e)[:80]}); nothing done. Fleet mode needs tmux on "
+                f"PATH: /pit-stop setup --fleet writes a timer with a PATH that has it")
+            leave_status([], judge, "tmux could not be run")
+        else:
+            log(f"{said}; nothing restarted or typed this run")
+            leave_status([], judge, said if not isinstance(e, OSError) else "tmux could not be run")
         return
     hmap = herdr_targets(CFG)   # {} unless "herdr" is switched on (G4.36)
     hold = pc.read_hold(now)
@@ -2710,6 +2904,10 @@ def main():
     except Exception as e:
         log(f"tmux server check: skip: error {type(e).__name__}: {str(e)[:120]}")
     for s in order:
+        if TMUX_SILENT:   # G4.43 (row P52): no key or read after a tmux call that got no answer, in any pane
+            log(f"tmux did not answer in {TMUX_LIMIT} s ({TMUX_SILENT[0]}): no other session is read or typed "
+                f"into this run")
+            break
         try:
             target = tty_map.get(pid_tty(s.get("pid")) or "") or hmap.get(s.get("sessionId") or "")
             if not target or not s["name"] or not s.get("version") or not s.get("sessionId"):
@@ -2719,6 +2917,8 @@ def main():
             # nothing to judge by: judged as current, so its idle compaction and re-arm notes still run, never a /restart
             handle(s, judge or s["version"], target, now, counts)
             maybe_reload(s, target, now, counts, info)
+        except TmuxSilent:   # G4.92: a call not made after one with no answer; the line above the loop's next turn says it
+            continue
         except Exception as e:  # one odd session (an unreadable transcript, a vanished pane) never stops the run
             log(f"{s.get('name') or '?'}: skip: error {type(e).__name__}: {str(e)[:120]}")
     leave_status(sessions, judge, panes=tty_map, herdr=hmap)
