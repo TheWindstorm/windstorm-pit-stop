@@ -3112,6 +3112,20 @@
    "proven": "",
    "moved_why": "",
    "moved_by_person": ""
+  },
+  {
+   "id": "P228",
+   "codon": "G7.19",
+   "issue": 313,
+   "owner": "maintainer",
+   "first_ship_in": "0.6.6",
+   "ship_in": "0.6.6",
+   "seen": "2026-12-13, on a Linux desktop with the 0.6.4 restart helper running from its timer: all five Claude Code sessions ran the newest Claude Code (2.1.346), and all five had started before another plugin of the same family was updated on that machine (03:51 UTC that day), so by their start times each still ran that plugin's older copy (no session was looked inside; one that typed /reload-plugins since would be counted wrongly by that read). The helper's log had no line about it, and no page said it. In the code, `reload_due()` in `scripts/restart_at_break.py` and the needs-you list's \"run the hooks of an older release\" line in `scripts/needs_you.py` compare only Pit Stop's own hooks with what a session loaded, and a session already on the newest Claude Code is never restarted; so with `\"plugin_updates\": \"all\"` every other plugin can be updated on disk and stay old in a running session for as long as it runs.",
+   "promise": "Status and the checkup say how many sessions started before a plugin of the user's was last updated, which plugins, and the one step (/reload-plugins in that session, or its next restart). A time that could not be read is \"could not be read\", never \"current\". This says and does not type: /reload-plugins can make a session with a warm cache write its whole context to the cache again, so what the restart helper types stays as it is (\"Merely older is left alone\"); widening the helper to other plugins is a row of its own.",
+   "test": "",
+   "proven": "",
+   "moved_why": "",
+   "moved_by_person": ""
   }
  ],
  "declined": []

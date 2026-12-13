@@ -597,6 +597,8 @@ Pit Stop switches on Claude Code's own updates for the marketplace it came from,
 
 **G7.18 The family's plugins are kept as one (open).** `restart.json` takes `plugin_updates: "family"`: every user-scope plugin from a catalog whose source is a TheWindstorm repository on GitHub, and no other. `setup --fleet` offers it by name, writes it when no `--plugin-updates` is given, and over an existing "pit-stop" gives the one line that switches it, never changing the person's choice. Row P224. Proof: `test_G7_18_the_family_scope_updates_the_familys_plugins_and_no_other`.
 
+**G7.19 A session started before a plugin update is told (open).** Status and the checkup compare each running session's start time with the update time of each user-scope plugin in `plugins/installed_plugins.json` and say how many sessions started before an update, which plugins, and the one step (/reload-plugins in that session, or its next restart); a time that could not be read is said so, never current. Nothing is typed. Row P228. Proof: `test_G7_19_a_session_started_before_a_plugin_update_is_named`.
+
 ### G8 Needs-you list
 
 Pit Stop keeps a short list, `~/.claude/pit-stop/needs-you.md`, of what only a person can fix (sessions waiting on a prompt, sessions it cannot update and why, sessions without its hooks, this machine's Claude Code held behind), and tells the person when a new name appears.
