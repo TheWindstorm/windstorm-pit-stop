@@ -604,8 +604,9 @@ def stalled(target, text):
     time.sleep(STALL_WAIT)
     try:
         got = input_box_text(screen(target, escapes=True))
-    except subprocess.TimeoutExpired:
-        got, seen = None, "its screen gives no answer either"
+    except subprocess.TimeoutExpired:   # P121 (ruled 2026-12-13): marked, so the next run that can read it looks
+        mark_stalled(target, text, "unread", time.time())
+        got, seen = None, "its screen gives no answer either; the next run reads it again"
     else:
         seen = "no input box found" if got is None else "the input box holds text that is not the helper's"
     if got == "":
@@ -618,8 +619,9 @@ def stalled(target, text):
                 log(f"{head}; read again: our text was in the input box and is cleared")
                 return False, "stall"
             seen = "our text is in the input box and clearing did not empty it"
-        except subprocess.TimeoutExpired:
-            seen = "it stopped answering again while our text was cleared"
+        except subprocess.TimeoutExpired:   # P121 (ruled 2026-12-13): marked, so the next run reads it again
+            mark_stalled(target, text, "unread", time.time())
+            seen = "it stopped answering again while our text was cleared; the next run reads it again"
     log(f"{head}; read again: {seen}; left as it is")
     notify(f"pit-stop: {target}: the terminal stopped answering while the helper typed a note, so it pressed no "
            f"Enter; {seen}. Look at its input box before pressing Enter; Ctrl-U clears it.")
@@ -678,8 +680,14 @@ def read_again(targets, now):
         if got is not None and "".join(got.split()) in "".join(text.split()):
             try:
                 cleared = clear_ours(t, text)
-            except subprocess.TimeoutExpired:
-                cleared = False
+            except subprocess.TimeoutExpired:   # P121 (ruled 2026-12-13): marked again; the next run reads it again
+                mark_stalled(t, text, "unread", time.time())
+                log(f"{head}: our note was still in the box; the terminal stopped answering while it was cleared; "
+                    f"the next run reads it again")
+                notify(f"pit-stop: {t}: a note the helper typed is in the input box and the terminal stopped "
+                       f"answering while it was cleared; it was not sent. Look at its input box before pressing "
+                       f"Enter; Ctrl-U clears it.")
+                continue
             if cleared:
                 log(f"{head}: our note was still in the box: not sent; cleared it, no Enter")
                 notify(f"pit-stop: {t}: a note the helper typed was still in the input box at its next run, so it "

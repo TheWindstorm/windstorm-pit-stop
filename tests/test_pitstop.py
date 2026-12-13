@@ -13480,3 +13480,63 @@ def test_G4_43_a_stopped_tmux_server_is_said_and_nothing_is_typed(tmp_path, monk
     assert not any("send-keys" in c or "paste-buffer" in c for c in asked), asked
     held.unlink()
     assert rab.panes() == {"/dev/pts/9": "%0"}              # it answers again once it goes on
+
+
+def test_G4_69_a_box_that_could_not_be_read_after_a_stall_is_read_at_the_next_run(tmp_path, monkeypatch):
+    """The maintainer's ruling of 2026-12-13 (P121, read in stalled() at the P52 push): when the terminal stops answering
+    while the helper types and is still silent at the read 5 s later, or stops again while our text is cleared, the
+    helper told the person but left no mark, so the next run never looked. A frozen server that wakes later may still
+    deliver the text, which then sits in the box taken for the person's, and the session is skipped until someone
+    clears it. Now each of those leaves a mark, as does a clear that stops answering at the next run, and the next
+    run that can read the box clears a note of ours alone and says it was not sent."""
+    import subprocess
+    text = "[AUTOMATED pit-stop restart, not your user] a note"
+
+    def world(name):
+        rab = _rab(tmp_path / name, monkeypatch)
+        told = []
+        monkeypatch.setattr(rab, "LIVE", True)
+        monkeypatch.setattr(rab.time, "sleep", lambda n: None)
+        monkeypatch.setattr(rab, "notify", lambda m: told.append(m))
+        mark = os.path.join(rab.BASE, "state", "stalled", "_1.json")
+        return rab, told, mark
+
+    def boom(*a, **k):
+        raise subprocess.TimeoutExpired("tmux", 15)
+
+    def logged(rab):
+        return open(rab.LOG).read() if os.path.exists(rab.LOG) else ""
+    # 1. the read 5 s after the stall gets no answer either: marked "unread", the person told, the next run reads it
+    rab, told, mark = world("silent-reread")
+    monkeypatch.setattr(rab, "screen", boom)
+    assert rab.stalled("%1", text) == (False, "stall")
+    m = json.load(open(mark)) if os.path.exists(mark) else None
+    assert m and (m["target"], m["text"], m["why"]) == ("%1", text, "unread"), m
+    assert len(told) == 1 and "the next run reads it again" in logged(rab), logged(rab)
+    # 2. our text is in the box and the clear gets no answer: marked "unread", the person told
+    rab, told, mark = world("silent-clear")
+    box, keys, frozen = [text], [], [True]
+
+    def tmux(*a):
+        if frozen[0]:
+            raise subprocess.TimeoutExpired("tmux", 15)
+        keys.append(a[-1])
+        if a[-1] == "C-u":
+            box[0] = box[0][:-30]
+    monkeypatch.setattr(rab, "tmux", tmux)
+    monkeypatch.setattr(rab, "screen", lambda t, escapes=False: [rab.PROMPT + (" " + box[0] if box[0] else "")])
+    assert rab.stalled("%1", text) == (False, "stall")
+    m = json.load(open(mark)) if os.path.exists(mark) else None
+    assert m and (m["text"], m["why"]) == (text, "unread") and len(told) == 1, (m, told)
+    # 3. the next run finds our note (a woken server delivered it) and the clear stops answering again: marked again
+    told.clear()
+    rab.read_again({"%1"}, time.time())
+    m = json.load(open(mark)) if os.path.exists(mark) else None
+    assert m and (m["text"], m["why"]) == (text, "unread") and box[0] == text, (m, box)
+    assert "the next run reads it again" in logged(rab).split("read again after a stall")[-1], logged(rab)
+    # 4. the run after, the terminal answers: our note alone is cleared, said as not sent, the person told, mark gone
+    frozen[0] = False
+    told.clear()
+    rab.read_again({"%1"}, time.time())
+    assert box[0] == "" and "C-u" in keys and "Enter" not in keys and not os.path.exists(mark), (keys, box)
+    assert "our note was still in the box: not sent" in logged(rab) and len(told) == 1, told
