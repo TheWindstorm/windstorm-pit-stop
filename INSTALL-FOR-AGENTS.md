@@ -56,6 +56,8 @@ here**: do not go on to step 2, and show the person what it printed, word for wo
 
 On Windows, step 1 needs Git: Claude Code fetches the catalog with git. If it says git was not found, install Git for Windows from git-scm.com (your own install), then do step 1 again.
 
+If Git is installed and step 1 still says that 'git' was not found, Git is not on the PATH. In a PowerShell window, type `$env:Path += ';C:\Program Files\Git\cmd'`, then steps 1 and 2 as their terminal lines in that same window; if your Git is in another folder, type the folder that holds `git.exe`. That lasts for that window only, and a later update of the catalog needs Git too: to keep it, look in Windows' Environment Variables and add that folder to the PATH there.
+
 ## 2. Install it
 
 ```bash
