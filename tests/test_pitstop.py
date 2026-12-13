@@ -13382,6 +13382,27 @@ def test_G6_42_which_claude_code_is_said_from_what_was_read(tmp_path, monkeypatc
             line = since(base)
             assert "0 then" not in line and "None" not in line and "not known then" in line, (base, line)
 
+    # on Windows a claude found (on the PATH, by setup's path_env, or kept) tells which it is: a listed session whose
+    # program is not read changes no line of describe() and not update_plan()'s answer (seen at the first cure, 12-13)
+    im_, path, work = _oc3(tmp_path / "w", monkeypatch)
+    claude, kept = os.path.join(path, "claude"), tmp_path / "w" / "kept.json"
+    kept.write_text(json.dumps({"path": claude}))
+    monkeypatch.setattr(im, "os", _OsNamed("nt"))
+    monkeypatch.setattr(pc, "SESSIONS", str(one))
+    assert im.session_programs()[1] == 1                                # the listed world holds one unread session
+    rel = dict(now=1000, fetch=lambda ch: "2.1.325", allowed=True, write=False)
+    for how in ("own", "path_env", "kept"):
+        monkeypatch.setenv("PATH", path if how == "own" else str(tmp_path / "empty"))
+        monkeypatch.setattr(im, "KEPT_FILE", str(kept) if how == "kept" else str(tmp_path / "kept-none.json"))
+        said = {}
+        for world, folder in (("listed", one), ("empty", none_)):
+            monkeypatch.setattr(pc, "SESSIONS", str(folder))
+            m = im.machine(work, path_env=path if how == "path_env" else None, **rel)
+            said[world] = (im.describe(m, 1000), im.update_plan(m, cfg={}, which=lambda n: None, env={}, settings={}))
+        assert "installed with mise" in "\n".join(said["empty"][0]), (how, said["empty"])
+        assert said["listed"] == said["empty"], (how, said)
+    monkeypatch.setattr(im, "os", os)
+
 def _p52_main(tmp_path, monkeypatch, panes_fn, handle_fn=None):
     """G4.43 (row P52): one live helper run with PANES_FN for panes(); returns (log lines, status.json, handled)."""
     pc, rab, ny = _needs(tmp_path, monkeypatch, {"allow_names": ["A one", "B two"]})

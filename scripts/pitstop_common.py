@@ -486,6 +486,12 @@ def versions_not_counted():
 COULD_NOT_TELL = "could not tell which Claude Code a new session starts"   # G6.30: the third answer
 
 
+def count_not_told(n):
+    """G6.42: how many sessions run, and that how many are on the newest could not be told, with the reason."""
+    return (f"{n} Claude Code session{'' if n == 1 else 's'} running; how many are on the newest could not be told "
+            f"({COULD_NOT_TELL}).")
+
+
 def newest_local_version(run_ok=True):
     """The newest Claude Code a new session on this machine can start, whatever
     installed it: the native installer's newest, else the version of the
