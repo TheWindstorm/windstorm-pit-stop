@@ -3142,6 +3142,20 @@
    "proven": "",
    "moved_why": "",
    "moved_by_person": ""
+  },
+  {
+   "id": "P232",
+   "codon": "G6.43",
+   "issue": 318,
+   "owner": "maintainer",
+   "first_ship_in": "0.6.5",
+   "ship_in": "0.6.5",
+   "seen": "2026-12-13, read in the code of v0.6.4 and of the 0.6.5 rows head (`hooks/stop_pit_stop.py`), not seen on a screen: when a newer Claude Code is in the native versions folder than a session runs, the Stop hook's update line says \"Type /restart at a break to move onto it (same conversation).\" on every system and for every install. Pit Stop's own checkup, status and setup already say that Claude Code's /restart works only with Anthropic's native installer on macOS or Linux (not WSL); the hook asks neither question. So on Windows (Claude Code offers no /restart there, last read in its code at 2.1.337), in WSL, and for a session started from another install while a native one is also there, the line tells a person to type a command that is not there. The README's table row for the update line says the same with no system named.",
+   "promise": "The update line names /restart only where Claude Code has it: a session whose own program is Anthropic's native install, on macOS or Linux, not WSL. Everywhere else it says to end the session at a break and start it again with `claude --resume` (same conversation). Where the session's program cannot be read, it says the `claude --resume` words, which are true everywhere. The hook runs no new program at a Stop: it reads the kind from the path of the session's program that it already reads for the session's version (on Linux the link `/proc/<pid>/exe`, on macOS the answer of the `ps` it already runs), and the system and WSL from Python and `/proc/version`. The README's table row for the update line says the same, in the same commit.",
+   "test": "",
+   "proven": "",
+   "moved_why": "",
+   "moved_by_person": ""
   }
  ],
  "declined": []

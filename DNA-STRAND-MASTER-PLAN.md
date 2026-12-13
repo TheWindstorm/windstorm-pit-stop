@@ -561,6 +561,8 @@ Pit Stop tells which way Claude Code was installed on a machine, which version a
 
 **G6.42 Which Claude Code the sessions run is said from what was read.** `find_install()` says "no session is running to read it from" only from a sessions list read and empty; listed sessions whose program was not read are counted, with why. With the newest unknown, nothing counts sessions on or behind it: status list, checkup line, tiles, since-first line (a kept 0 beside it reads as not known), status file (null). Row P227. Proof: `test_G6_42_which_claude_code_is_said_from_what_was_read`.
 
+**G6.43 The update line names /restart only where Claude Code has it (open).** `hooks/stop_pit_stop.py` names /restart only for a session whose program is the native install on macOS or Linux, not WSL; elsewhere, or where the program cannot be read, it says end at a break and `claude --resume`. No new program runs at a Stop: the kind comes from the program path read for the version. README's table row matches. Row P232. Proof: `test_G6_43_the_update_line_names_restart_only_where_claude_code_has_it`.
+
 ### G7 Pit Stop keeps itself current
 
 Pit Stop switches on Claude Code's own updates for the marketplace it came from, brings plugins up to date with Claude Code's plugin commands before the helper restarts anyone, and tells a session once per version that a newer Claude Code is installed.
