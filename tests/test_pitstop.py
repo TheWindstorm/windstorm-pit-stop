@@ -14132,8 +14132,8 @@ def test_G4_91_a_note_whose_enter_got_no_answer_keeps_its_list_until_the_next_re
     """Row P229 (the maintainer's read of its first cure, 2026-12-13): with a key no longer pressed late, a "start your
     jobs again" note whose Enter got no answer was still taken as sent: its list was put away as done, and the next
     run cleared the note as not sent, so the session was never told to start its jobs. Now the next run's read
-    decides: our note in the box is cleared and the list is back, and the note goes again; an empty box means it went
-    in and the list stays away; other text, a screen with no answer, or a gone pane keeps the list and tells the
+    decides: our note in the box is cleared and the list is back, and the note goes again; an empty box is taken as
+    sent (also where a person cleared it) and the list stays away; other text, a screen with no answer, or a gone pane keeps the list and tells the
     person once, with the file's name."""
     import subprocess
     jobs = ["the hourly heartbeat cron", "the event watcher"]
