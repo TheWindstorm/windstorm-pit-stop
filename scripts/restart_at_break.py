@@ -265,6 +265,29 @@ TYPED = set()   # panes typed into during this run: never two commands into one 
 PLANNED = set()  # panes the restart path wants this run (a restart, a compaction, a note), typed or waiting its turn
 
 
+TMUX_LIMIT = 15     # seconds one tmux call may take before it is said as not answering (G4.43)
+TMUX_SILENT = []    # G4.43 (row P52): the tmux command that got no answer this run; then no other session is read
+NO_SERVER = ("no server running on", "Connection refused", "No such file or directory")   # tmux's words: not running
+
+
+class TmuxUnasked(subprocess.SubprocessError):
+    """G4.43 (row P52): tmux was found and asked, and answered with an error; the text is what it answered."""
+
+
+def tmux_said(e):
+    """G4.43 (row P52): what happened when the helper asked tmux, by what happened. None only when tmux was not found
+    (the PATH line is then true). Never "tmux is missing" for a tmux that was found, and never a tmux command as the
+    next step: a server that does not answer one command does not answer the next."""
+    server = CFG.get("tmux_socket") or "the default server"
+    if isinstance(e, subprocess.TimeoutExpired):
+        return f"tmux did not answer in {TMUX_LIMIT} s (its server: {server})"
+    if isinstance(e, TmuxUnasked):
+        return f"tmux could not be asked: it {e} (its server: {server})"
+    if isinstance(e, FileNotFoundError):
+        return None
+    return f"tmux could not be started ({type(e).__name__}: {str(e)[:80]})"
+
+
 def tmux(*args):
     """Every call carries -u (rule 30, A NAME IS READ WHOLE): a tmux client with no UTF-8 language setting prints
     "_" for each non-ASCII letter of a NAME and for a TAB (tmux 3.4, seen), as the helper's own tmux child does
@@ -275,7 +298,11 @@ def tmux(*args):
     # G4.85 (row P211): inside a tmux session plain tmux reaches the server named in $TMUX; the default server is
     # asked without it, as the timer (outside tmux) asks it
     env = None if CFG["tmux_socket"] else {k: v for k, v in os.environ.items() if k not in ("TMUX", "TMUX_PANE")}
-    return subprocess.run(base + list(args), capture_output=True, text=True, timeout=15, env=env)
+    try:
+        return subprocess.run(base + list(args), capture_output=True, text=True, timeout=TMUX_LIMIT, env=env)
+    except subprocess.TimeoutExpired:   # G4.43: kept for the run, so no other session is read or typed into
+        TMUX_SILENT.append(args[0] if args else "tmux")
+        raise
 
 
 def server_empty_said(n):
@@ -311,6 +338,11 @@ def panes():
     """{terminal: pane id}. A pane is addressed by its id ("%N": the same text in every environment, one pane only),
     never by a session's name, which can come out changed and also matches by prefix (rule 30)."""
     r = tmux("list-panes", "-a", "-F", "#{pane_tty}\t#{pane_id}")
+    if getattr(r, "returncode", 0):   # G4.43 (row P52): an error is never read as no panes; a server not running is
+        err = (getattr(r, "stderr", "") or "").strip()
+        if not any(w in err for w in NO_SERVER):
+            first = (err.splitlines() or [""])[0][:160]
+            raise TmuxUnasked(f"answered exit {r.returncode}" + (f": \"{first}\"" if first else ""))
     return dict(l.split("\t") for l in r.stdout.splitlines() if "\t" in l)
 
 
@@ -2589,6 +2621,7 @@ def judged_newest(native):
 
 
 def main():
+    del TMUX_SILENT[:]   # G4.43: each run asks tmux afresh
     bad = unknown_options()
     if bad:
         log(f"unknown option(s) {' '.join(bad)}; nothing done (known: {' '.join(KNOWN_OPTIONS)})")
@@ -2646,11 +2679,16 @@ def main():
     try:
         tty_map, now = panes(), time.time()
     except (OSError, subprocess.SubprocessError) as e:
-        # tmux missing from PATH (a timer or a bare ssh shell without Homebrew's folder), or not answering:
-        # say so in one line instead of a traceback every run. Nothing can be typed without it.
-        log(f"tmux cannot be run ({type(e).__name__}: {str(e)[:80]}); nothing done. Fleet mode needs tmux on PATH: "
-            f"/pit-stop setup --fleet writes a timer with a PATH that has it")
-        leave_status([], judge, "tmux could not be run")
+        # G4.43 (row P52): said by what happened, in one line instead of a traceback every run. Only a tmux that was
+        # not found gets the PATH line; a server that did not answer, or answered an error, is said as that.
+        said = tmux_said(e)
+        if said is None:
+            log(f"tmux was not found ({type(e).__name__}: {str(e)[:80]}); nothing done. Fleet mode needs tmux on "
+                f"PATH: /pit-stop setup --fleet writes a timer with a PATH that has it")
+            leave_status([], judge, "tmux could not be run")
+        else:
+            log(f"{said}; nothing restarted or typed this run")
+            leave_status([], judge, said if not isinstance(e, OSError) else "tmux could not be run")
         return
     hmap = herdr_targets(CFG)   # {} unless "herdr" is switched on (G4.36)
     hold = pc.read_hold(now)
@@ -2710,6 +2748,10 @@ def main():
     except Exception as e:
         log(f"tmux server check: skip: error {type(e).__name__}: {str(e)[:120]}")
     for s in order:
+        if TMUX_SILENT:   # G4.43 (row P52): no key or read after a tmux call that got no answer, in any pane
+            log(f"tmux did not answer in {TMUX_LIMIT} s ({TMUX_SILENT[0]}): no other session is read or typed "
+                f"into this run")
+            break
         try:
             target = tty_map.get(pid_tty(s.get("pid")) or "") or hmap.get(s.get("sessionId") or "")
             if not target or not s["name"] or not s.get("version") or not s.get("sessionId"):

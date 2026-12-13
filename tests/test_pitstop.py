@@ -13291,3 +13291,192 @@ def test_G6_41_a_held_update_names_its_hold_not_the_updater(tmp_path, monkeypatc
     one = dict(m, running=run[:1], blocked=None)                        # one install running: as before
     assert [x for x in im.describe(one, now, behind_s=four) if x.startswith("BEHIND:")] == [
         "BEHIND: Claude Code's own updater is on; Pit Stop has known of 2.1.346 for 4 days. To move it: claude update"]
+
+
+def _p52_main(tmp_path, monkeypatch, panes_fn, handle_fn=None):
+    """G4.43 (row P52): one live helper run with PANES_FN for panes(); returns (log lines, status.json, handled)."""
+    pc, rab, ny = _needs(tmp_path, monkeypatch, {"allow_names": ["A one", "B two"]})
+    status = os.path.join(pc.STATE_DIR, "status.json")
+    monkeypatch.setattr(ny, "STATUS", status)
+    os.makedirs(os.path.join(rab.BASE, "state"), exist_ok=True)
+    now = time.time()
+    monkeypatch.setattr(rab, "pid_tty", lambda pid: f"t{pid}")
+    rows = [dict(_s("A one", version="2.1.319", now=now), pid=1), dict(_s("B two", version="2.1.319", now=now), pid=2)]
+    _judged(rab, rows)
+    said, handled = [], []
+    monkeypatch.setattr(rab, "log", lambda m: said.append(m))
+    monkeypatch.setattr(rab, "gone_line", lambda: None)
+    monkeypatch.setattr(rab.pc, "live_sessions", lambda *a, **k: (rows, "registry"))
+    monkeypatch.setattr(rab.pc, "newest_installed_version", lambda: "2.1.322")
+    monkeypatch.setattr(rab, "herdr_targets", lambda cfg: {})
+    monkeypatch.setattr(rab, "maybe_reload", lambda *a, **k: None)
+    monkeypatch.setattr(rab, "trust_sweep", lambda *a, **k: None)
+    monkeypatch.setitem(rab.CFG, "needs_you", False)
+    monkeypatch.setattr(rab, "LIVE", True)
+    monkeypatch.setattr(rab, "ONLY", None)
+    monkeypatch.setattr(sys, "argv", ["restart_at_break.py"])
+    monkeypatch.setattr(rab, "panes", panes_fn)
+    monkeypatch.setattr(rab, "handle", lambda s, *a, **k: (handled.append(s["name"]), (handle_fn or (lambda s: None))(s)))
+    if os.path.exists(status):
+        os.remove(status)
+    rab.main()
+    return rab, said, (json.load(open(status)) if os.path.exists(status) else None), handled
+
+
+def _p52_no_next_tmux_step(line):
+    """G4.43 (the maintainer's ruling of 2026-12-13): a line said when tmux did not answer names no tmux command as the next step
+    (a server that does not answer one command does not answer `tmux ls` either), and never calls tmux missing."""
+    low = line.lower()
+    return not re.search(r"\btmux (ls|list-|kill-|attach|new|has-|start|-l |-s )", low) and "missing" not in low \
+        and "on path" not in low and "not found" not in low
+
+
+def test_G4_43_tmux_that_cannot_be_asked_is_said(tmp_path, monkeypatch):
+    """Seen 2026-12-09 on a Linux machine with about a hundred sessions in one tmux server, Pit Stop 0.6.3: the server
+    stopped answering and the helper logged "tmux cannot be run (TimeoutExpired ...) ... Fleet mode needs tmux on
+    PATH", which was false: tmux was on PATH and did not answer. And a list-panes that exited with an error was read
+    as no panes, so nothing said tmux failed. Now each is said by what happened, nothing is typed, the status says
+    it, and setup names a server that timed out as not answering in its limit."""
+    import subprocess
+    rab = _rab(tmp_path / "unit", monkeypatch)
+    monkeypatch.setitem(rab.CFG, "tmux_socket", "lanes")
+    calls = []
+
+    def fake(answer):
+        def run(cmd, **kw):
+            calls.append(cmd)
+            if answer == "timeout":
+                raise subprocess.TimeoutExpired(cmd, kw.get("timeout"))
+            if answer == "absent":
+                raise FileNotFoundError(2, "No such file or directory", "tmux")
+            rc, err = answer
+            return subprocess.CompletedProcess(cmd, rc, "/dev/pts/1\t%1\n" if rc == 0 else "", err)
+        return run
+    # a server that does not answer: said with its limit, kept for the run, never "missing" and no tmux next step
+    monkeypatch.setattr(rab.subprocess, "run", fake("timeout"))
+    del rab.TMUX_SILENT[:]
+    with pytest.raises(subprocess.TimeoutExpired) as e:
+        rab.panes()
+    assert calls[-1][:2] == ["tmux", "-u"] and "lanes" in calls[-1] and rab.TMUX_SILENT == ["list-panes"]
+    said = rab.tmux_said(e.value)
+    assert said == f"tmux did not answer in {rab.TMUX_LIMIT} s (its server: lanes)" and _p52_no_next_tmux_step(said)
+    # a server that answers an error: what it answered, never read as no panes
+    monkeypatch.setattr(rab.subprocess, "run", fake((1, "server exited unexpectedly\nmore\n")))
+    with pytest.raises(rab.TmuxUnasked) as e:
+        rab.panes()
+    said = rab.tmux_said(e.value)
+    assert said == 'tmux could not be asked: it answered exit 1: "server exited unexpectedly" (its server: lanes)'
+    assert _p52_no_next_tmux_step(said)
+    # a server that is not running holds no panes (said once a day by say_server_empty, G4.85), as before
+    for err in ("no server running on /tmp/tmux-1000/lanes\n", "error connecting to /tmp/x (Connection refused)\n",
+                "error connecting to /tmp/x (No such file or directory)\n"):
+        monkeypatch.setattr(rab.subprocess, "run", fake((1, err)))
+        assert rab.panes() == {}
+    monkeypatch.setattr(rab.subprocess, "run", fake((0, "")))
+    assert rab.panes() == {"/dev/pts/1": "%1"}
+    # tmux not found: only then the PATH line
+    monkeypatch.setattr(rab.subprocess, "run", fake("absent"))
+    with pytest.raises(FileNotFoundError) as e:
+        rab.panes()
+    assert rab.tmux_said(e.value) is None
+    monkeypatch.undo()
+
+    # a whole live run: the log and the status say it, and no session is handled
+    def silent():
+        raise subprocess.TimeoutExpired(["tmux", "list-panes"], 15)
+    rab, said, d, handled = _p52_main(tmp_path / "run1", monkeypatch, silent)
+    line = [x for x in said if "tmux" in x]
+    assert line == [f"tmux did not answer in {rab.TMUX_LIMIT} s (its server: the default server); nothing restarted "
+                    f"or typed this run"], said
+    assert _p52_no_next_tmux_step(line[0]) and handled == []
+    assert d["stopped"] == f"tmux did not answer in {rab.TMUX_LIMIT} s (its server: the default server)"
+    monkeypatch.undo()
+
+    def errs():
+        raise rab.TmuxUnasked('answered exit 1: "server exited unexpectedly"')
+    rab, said, d, handled = _p52_main(tmp_path / "run2", monkeypatch, lambda: errs())
+    assert any('tmux could not be asked: it answered exit 1: "server exited unexpectedly"' in x for x in said), said
+    assert handled == [] and not any("PATH" in x for x in said)
+    monkeypatch.undo()
+
+    def absent():
+        raise FileNotFoundError(2, "No such file or directory", "tmux")
+    rab, said, d, handled = _p52_main(tmp_path / "run3", monkeypatch, absent)
+    assert any(x.startswith("tmux was not found (FileNotFoundError") and "needs tmux on PATH" in x for x in said), said
+    assert d["stopped"] == "tmux could not be run" and handled == []
+    monkeypatch.undo()
+
+    # setup: a server that times out is named as not answering in its limit, and left out of the count
+    import setup as su
+    tdir = tmp_path / "tmuxdir" / f"tmux-{os.getuid()}"
+    tdir.mkdir(parents=True)
+    (tdir / "lanes").touch()
+    monkeypatch.setenv("TMUX_TMPDIR", str(tmp_path / "tmuxdir"))
+    monkeypatch.delenv("TMUX", raising=False)
+
+    def srun(cmd, **kw):
+        if "lanes" in cmd:
+            raise subprocess.TimeoutExpired(cmd, kw.get("timeout"))
+        return subprocess.CompletedProcess(cmd, 0, "/dev/pts/3\n", "")
+    monkeypatch.setattr(su.subprocess, "run", srun)
+    assert su.tmux_servers() == {None: {"/dev/pts/3"}} and su.TMUX_UNASKED == [("lanes", "did not answer in 15 s")]
+    assert all(_p52_no_next_tmux_step(s) for _, s in su.TMUX_UNASKED)
+
+
+def test_G4_43_after_a_tmux_call_with_no_answer_no_other_session_is_touched(tmp_path, monkeypatch):
+    """The maintainer's ruling of 2026-12-13 (P52, with the 09:27-10:08Z stall on a Linux machine as its world): after a read that
+    got no answer, the helper sends no key or paste to any session in that run; one line says so. Within one pane
+    G4.69's road holds (test_G4_69_a_stall_while_typing_is_read_again): a key follows only a read that answered."""
+    import subprocess
+    keys = []
+
+    def first_stalls(s):
+        import restart_at_break as r
+        if s["name"] == "A one":
+            r.TMUX_SILENT.append("capture-pane")
+            raise subprocess.TimeoutExpired(["tmux", "capture-pane"], 15)
+        keys.append(s["name"])
+    rab, said, d, handled = _p52_main(tmp_path, monkeypatch, lambda: {"t1": "%1", "t2": "%2"}, first_stalls)
+    assert len(handled) == 1 and keys == [], (handled, said)
+    assert any(x == f"tmux did not answer in {rab.TMUX_LIMIT} s (capture-pane): no other session is read or typed "
+               f"into this run" for x in said), said
+    assert all(_p52_no_next_tmux_step(x) for x in said if "did not answer" in x)
+
+
+def test_G4_43_a_stopped_tmux_server_is_said_and_nothing_is_typed(tmp_path, monkeypatch):
+    """The stall world (the maintainer's ruling of 2026-12-13, from the 09:27-10:08Z stall on a Linux machine): a tmux that is there
+    and alive but held still (it stops itself with SIGSTOP) for longer than the helper's limit. The helper says "did
+    not answer", calls nothing missing, sends no key, and once tmux goes on it answers again. The family's rule 17: the test brings
+    its own tmux; the same world with a real tmux server is the stock-VM sitting's."""
+    import subprocess
+    if sys.platform == "win32":
+        pytest.skip("needs a POSIX sh")
+    own, calls, held = tmp_path / "bin", tmp_path / "calls", tmp_path / "held"
+    own.mkdir()
+    (own / "tmux").write_text('#!/bin/sh\necho "$*" >> "$P52_CALLS"\n'
+                              '[ -e "$P52_HELD" ] && kill -STOP $$\n'
+                              'case "$*" in *list-panes*) printf \'/dev/pts/9\\t%%0\\n\' ;; esac\nexit 0\n')
+    os.chmod(own / "tmux", 0o755)
+    monkeypatch.setenv("PATH", str(own) + os.pathsep + os.environ["PATH"])
+    monkeypatch.setenv("P52_CALLS", str(calls))
+    monkeypatch.setenv("P52_HELD", str(held))
+    rab = _rab(tmp_path / "h", monkeypatch)
+    monkeypatch.setitem(rab.CFG, "tmux_socket", "p52")
+    monkeypatch.setattr(rab, "TMUX_LIMIT", 2)
+    monkeypatch.setattr(rab, "LIVE", True)
+    assert rab.panes() == {"/dev/pts/9": "%0"}
+    held.touch()
+    del rab.TMUX_SILENT[:]
+    t0 = time.time()
+    with pytest.raises(subprocess.TimeoutExpired) as e:
+        rab.panes()
+    assert 1.5 < time.time() - t0 < 10 and rab.TMUX_SILENT == ["list-panes"]
+    said = rab.tmux_said(e.value)
+    assert said == "tmux did not answer in 2 s (its server: p52)" and _p52_no_next_tmux_step(said)
+    with pytest.raises(subprocess.TimeoutExpired):          # its first read gets no answer: nothing after it
+        rab.type_line("%0", "[AUTOMATED pit-stop restart, not your user] a note")
+    asked = calls.read_text().splitlines()
+    assert any("capture-pane" in c for c in asked), asked     # the premise: its read was asked and held still
+    assert not any("send-keys" in c or "paste-buffer" in c for c in asked), asked
+    held.unlink()
+    assert rab.panes() == {"/dev/pts/9": "%0"}              # it answers again once it goes on

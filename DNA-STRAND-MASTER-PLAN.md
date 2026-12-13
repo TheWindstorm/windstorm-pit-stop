@@ -357,7 +357,7 @@ The helper `scripts/restart_at_break.py` types `/compact`, `/restart` or a short
 
 **G4.42 The input box is found by its frame (open).** A status line under the input box that starts with the prompt mark is never read as the box. Proof: `test_G4_42_a_status_line_with_the_prompt_mark_is_not_the_box`.
 
-**G4.43 tmux that cannot be asked is said, never read as no panes or as missing (open).** Proof: `test_G4_43_tmux_that_cannot_be_asked_is_said`.
+**G4.43 tmux that cannot be asked is said, never read as no panes or as missing.** The fleet helper logs a tmux call with no answer in `TMUX_LIMIT` as "tmux did not answer in N s" (setup names such a server too), an error exit as tmux's answer, and the PATH line only for a tmux not found; that run reads and types nothing more; no line names a tmux command as the next step. Row P52. Proof: `test_G4_43_tmux_that_cannot_be_asked_is_said`, `test_G4_43_after_a_tmux_call_with_no_answer_no_other_session_is_touched`, `test_G4_43_a_stopped_tmux_server_is_said_and_nothing_is_typed`.
 
 **G4.44 The helper's own programs get an environment it builds (open).** Proof: `test_G4_44_the_helpers_programs_get_a_built_environment`.
 

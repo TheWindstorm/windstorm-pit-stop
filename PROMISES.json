@@ -621,7 +621,7 @@
    "ship_in": "0.6.5",
    "seen": "2026-11-25, read from the code of the 0.6.2 release: the fleet helper reads tmux list-panes by its output only; when the call fails, it reads no panes, that pass restarts no one, and nothing says tmux failed. Setup leaves a server it could not ask out of its count of sessions in tmux. 2026-12-09, on a Linux machine with about a hundred sessions in one tmux server, Pit Stop 0.6.3: the server stopped answering (list-panes got no answer in 15 s, and none in 120 s), and the helper logged \"tmux cannot be run (TimeoutExpired ...); nothing done. Fleet mode needs tmux on PATH: /pit-stop setup\", which is false: tmux was on PATH and did not answer. It did change no session that pass. The 0.6.4 head still prints that line.",
    "promise": "When tmux list-panes fails or does not answer, the helper logs that tmux could not be asked, by what happened (\"tmux did not answer in N s\", or its exit code and first line), never that tmux is missing when it was found, and changes no session that pass; setup says which server it could not ask instead of counting it as none. A test holds both with a tmux that exits 1 and one that does not answer.",
-   "test": "",
+   "test": "test_G4_43_tmux_that_cannot_be_asked_is_said",
    "proven": "",
    "moved_why": "2026-12-09: a real sighting came (a tmux that did not answer, said as tmux not on PATH); due 0.6.5 by the maintainer's word, as a false line.",
    "moved_by_person": "",
