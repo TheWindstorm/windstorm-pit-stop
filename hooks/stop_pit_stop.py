@@ -13,7 +13,10 @@ at most one thing, and almost always nothing:
      are listed and stopped; real work in progress is left alone.
   2. THE UPDATE LINE (no fleet mode). When a newer Claude Code is installed
      than the one this session runs, the person sees one line, once per
-     version: type /restart at a break. Claude does not see it and no turn
+     version: type /restart at a break where Claude Code offers it (its native
+     install on macOS or Linux, not WSL); elsewhere, or where that cannot be
+     read, end the session at a break and start it again in the same folder
+     with claude --resume <id> (G6.43). Claude does not see it and no turn
      starts. Switch it off with "nudge": false in ~/.claude/pit-stop/config.json.
 
 A week after the first /pit-stop checkup it shows the person one line, once,
@@ -178,7 +181,7 @@ def main():
                 return 0
     except OSError:
         pass
-    ver = pc.session_version(sid)
+    prog, ver = pc.session_program(sid)   # G6.43: the program read once, for the version and the step
     if not ver or pc.vkey(ver) >= pc.vkey(newest):
         return 0
     try:
@@ -189,7 +192,7 @@ def main():
         return 0
     pc.append_log(LOG, f"session={key[:8]} NUDGE {ver}->{newest}")
     sys.stdout.write(json.dumps({"systemMessage": f"Pit Stop: Claude Code {newest} is installed; this session runs {ver}. "
-                                                  f"Type /restart at a break to move onto it (same conversation)."}))
+                                                  + pc.update_step(prog, sid)}))
     return 0
 
 

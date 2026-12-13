@@ -734,22 +734,79 @@ def unread_said(n):
     return f" {n} more could not be read, so whether they run is not known." if n else ""
 
 
+def pid_program(pid):
+    """What the system shows as a process's program, or None: on Linux the link /proc/<pid>/exe; on macOS (no /proc)
+    what `ps -o comm=` answers, which is what the session was started by (a bare "claude", or a path such as the link
+    ~/.local/bin/claude); on Windows nothing (neither /proc nor ps knows a Windows process)."""
+    if not pid:
+        return None
+    try:
+        return os.readlink(f"/proc/{pid}/exe")
+    except OSError:
+        pass
+    if sys.platform == "win32":
+        return None
+    try:  # macOS has no /proc
+        return subprocess.run(["ps", "-o", "comm=", "-p", str(pid)], capture_output=True, text=True,
+                              timeout=10).stdout.strip() or None
+    except Exception:
+        return None
+
+
+def program_version(exe):
+    """The version in a program file's name (.../claude/versions/2.1.322), or None."""
+    base = os.path.basename((exe or "").replace(" (deleted)", ""))
+    return base if re.fullmatch(r"\d+\.\d+\.\d+", base) else None
+
+
 def pid_version(pid):
     """The Claude Code version a process runs, read from its program file
     (.../claude/versions/2.1.322), or None."""
-    if not pid:
-        return None
-    exe = None
-    try:
-        exe = os.readlink(f"/proc/{pid}/exe")
-    except OSError:
-        try:  # macOS has no /proc
-            exe = subprocess.run(["ps", "-o", "comm=", "-p", str(pid)], capture_output=True, text=True,
-                                 timeout=10).stdout.strip()
-        except Exception:
-            exe = None
-    base = os.path.basename((exe or "").replace(" (deleted)", ""))
-    return base if re.fullmatch(r"\d+\.\d+\.\d+", base) else None
+    return program_version(pid_program(pid))
+
+
+WSL_INTEROP = "/proc/sys/fs/binfmt_misc/WSLInterop"
+
+
+def restart_here(prog, system=None, proc_version="/proc/version", env=None, interop=WSL_INTEROP):
+    """G6.43 (row P232): does Claude Code offer /restart to this session? Only for Anthropic's native install, on
+    macOS or Linux, not WSL (read in its code at 2.1.336 and 2.1.337). PROG is the session's program as pid_program()
+    read it, for its version: nothing else is run here, only files read. True = offered; False = not offered or not
+    known. A macOS answer that is a bare name ("claude") names no file: not known. A link is followed to its file.
+    WSL: "microsoft" in /proc/version, or WSL's own variables, or its interop file; /proc/version unreadable = not
+    known."""
+    system = sys.platform if system is None else system
+    env = os.environ if env is None else env
+    if system not in ("linux", "darwin") or not prog:
+        return False
+    path = prog.replace(" (deleted)", "")
+    if os.sep not in path and "/" not in path:
+        return False
+    if system == "darwin":
+        try:
+            path = os.path.realpath(path)
+        except OSError:
+            return False
+    if NATIVE_VERSIONS not in path.replace(os.sep, "/"):
+        return False
+    if system == "linux":
+        try:
+            with open(proc_version, encoding="utf-8", errors="replace") as f:
+                text = f.read()
+        except OSError:
+            return False
+        if ("microsoft" in text.lower() or env.get("WSL_DISTRO_NAME") or env.get("WSL_INTEROP")
+                or os.path.exists(interop)):
+            return False
+    return True
+
+
+def update_step(prog, session_id, **where):
+    """G6.43: the step the update line names: /restart where Claude Code offers it, else the words true everywhere."""
+    if restart_here(prog, **where):
+        return "Type /restart at a break to move onto it (same conversation)."
+    return (f"To move onto it, end this session at a break and start it again in the same folder with: "
+            f"claude --resume {session_id} (same conversation).")
 
 
 NATIVE_VERSIONS = "/.local/share/claude/versions/"
@@ -1006,12 +1063,19 @@ def live_sessions(use_cli=True):
     return out, source
 
 
-def session_version(session_id):
-    """The version a session runs, from the registry row for that session id."""
+def session_program(session_id):
+    """(program, version) of a live session, from the registry row for that session id; the program is read once
+    (pid_program), (None, None) when the session does not run."""
     s = registry_sessions().get(session_id) or {}
     if s.get("pid") and pid_alive(s["pid"]):
-        return pid_version(s["pid"]) or s.get("version")
-    return None
+        prog = pid_program(s["pid"])
+        return prog, program_version(prog) or s.get("version")
+    return None, None
+
+
+def session_version(session_id):
+    """The version a session runs, from the registry row for that session id."""
+    return session_program(session_id)[1]
 
 
 def safe_id(session_id):
