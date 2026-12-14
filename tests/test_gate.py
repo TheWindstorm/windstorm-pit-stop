@@ -441,6 +441,9 @@ def test_G19_11_a_test_changes_a_mode_only_on_the_folder_it_made(tmp_path, monke
     import pytest
     sys.path.insert(0, HERE)
     import test_pitstop as tp
+    if os.name == "nt":
+        _no_other_test_opens_a_python_folder()
+        pytest.skip("Windows has no Unix permission bits")
     elsewhere, made, like = tmp_path / "machine", tmp_path / "made", tmp_path / "made-too"
     for d in (elsewhere, made, like, made / "deep"):
         d.mkdir()
@@ -482,6 +485,11 @@ def test_G19_11_a_test_changes_a_mode_only_on_the_folder_it_made(tmp_path, monke
         with pytest.raises(pytest.skip.Exception, match="did not make"):
             test(*args)
         assert os.stat(elsewhere).st_mode & 0o777 == 0o700, test.__name__
+    _no_other_test_opens_a_python_folder()
+
+
+def _no_other_test_opens_a_python_folder():
+    """G19.11's walk: no test file changes the mode of its Python's own folder."""
     for f in sorted(os.listdir(HERE)):
         if f.endswith(".py"):
             with open(os.path.join(HERE, f), encoding="utf-8") as h:
