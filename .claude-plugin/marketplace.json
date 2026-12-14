@@ -31,8 +31,8 @@
       "source": {
         "source": "url",
         "url": "https://github.com/TheWindstorm/windstorm-repo-minions.git",
-        "ref": "v0.1.4",
-        "sha": "887ed61f0250454b9d0dbffaa5f13fd68e088939"
+        "ref": "v0.1.5",
+        "sha": "fca0e41046297ef428615e6b297fc0b373026c88"
       },
       "description": "Windstorm Repo Minions: your repository's automated jobs (GitHub Actions) run on a computer you own. Private repositories only; Linux with systemd in this version."
     }
