@@ -11,6 +11,7 @@ permissions:
   contents: read
 jobs:
   test:
+    if: false    # this branch runs the Windows suite only
     runs-on: ubuntu-24.04
     strategy:
       fail-fast: false
@@ -29,6 +30,7 @@ jobs:
         env:
           COLUMNS: "4096"
   windows-answers:
+    if: false    # this branch runs the Windows suite only
     # The fourteen tests whose Windows answer counts only from a Windows run, by name, at the head to be tagged.
     # Only these fourteen: the rest of the suite on Windows still has its known failures (tests not built for Windows
     # yet), so the whole Windows suite runs on its own branch until main gets it. GitHub's runner image, named.
@@ -62,7 +64,24 @@ jobs:
         env:
           COLUMNS: "4096"
       - run: echo "not run here - none beyond the fourteen; the other Windows tests are the known failures of tests not built for Windows yet, each named on its own branch"
+  windows-suite:
+    # This branch only, not for merge: the whole suite on GitHub's own Windows image. Its account is an administrator.
+    runs-on: windows-2025
+    strategy:
+      fail-fast: false
+      matrix:
+        python: ["3.10", "3.13"]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python }}
+      - run: python -m pip install pytest
+      - run: python -m pytest -v -o console_output_style=classic tests/
+        env:
+          COLUMNS: "4096"
   macos:
+    if: false    # this branch runs the Windows suite only
     # Pit Stop runs on Macs: the whole suite on a named image (never macos-latest), on Apple's own python3 (3.9.6,
     # the floor; not a setup-python build) and on the newest Python supported. zsh, macOS's default shell, is here.
     runs-on: macos-15
@@ -91,6 +110,7 @@ jobs:
           fetch-depth: 0
       - run: python3 -I scripts/release_check.py
   skill-spec:
+    if: false    # this branch runs the Windows suite only
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
