@@ -660,7 +660,8 @@ def render(d, now):
             or d.get("trust") or d.get("untrusted") or d.get("norestart") or d.get("machine_two") or d.get("tunes")
             or d.get("lost") or d.get("dialogs") or (d.get("helper") or {}).get("down")
             or d.get("off_allow") or (d.get("last_run") or (None,))[0] == "failed" or d.get("not_read")):
-        out += ["", "Nothing else here needs you." if run_said or d.get("login_items") else "Nothing needs you."]
+        some = " that could be read" if d.get("unread") else ""    # P227: never "Nothing needs you" over what was not read
+        out += ["", f"Nothing else here{some} needs you." if run_said or d.get("login_items") else f"Nothing{some} needs you."]
     return "\n".join(out) + "\n"
 
 
@@ -750,7 +751,8 @@ def write_status(sessions, newest, now, panes=None, herdr=None, stopped=None):
            "newest_claude_code": newest, "stopped": stopped, "sessions": d["total"] if d else 0 if not stopped else None,
            "on_newest": d["on_newest"] if d else 0 if not stopped else None,     # G6.42: null when the newest is not known
            "behind": (sum(d["reasons"].values()) if d["on_newest"] is not None else None) if d else 0 if not stopped else None,
-           "behind_by_reason": dict(sorted(d["reasons"].items())) if d else {}}
+           "behind_by_reason": dict(sorted(d["reasons"].items())) if d else {},
+           "sessions_unread": None if stopped else pc.UNREAD_PIDS}   # P227: running, and not read, never counted as 0
     pc.write_json_atomic(status_path(), out, 0o600)
     return out
 

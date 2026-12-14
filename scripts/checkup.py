@@ -242,7 +242,7 @@ def collect(days=14, now=None, sessions=None):
     if sessions is None:
         sessions, source = pc.live_sessions(use_cli=False)   # G9.18: never `claude agents`, which can reach a network
         unread = pc.UNREAD_PIDS
-        not_read = pc.CLI_NOT_READ if source == "not read" else None if unread else NOT_READ_SAID   # a record unread: G3.13 says it
+        not_read = (pc.CLI_NOT_READ or NOT_READ_SAID) if source == "not read" else None   # P227: a listed folder is read
     newest = pc.newest_local_version()
     since = now - days * 86400
     budget = pc.config().get("budget")

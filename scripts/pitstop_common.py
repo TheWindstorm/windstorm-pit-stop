@@ -995,6 +995,41 @@ def runs_mise(path):
 CLI_NOT_READ = None   # G6.35: why the last cli_sessions() read no list, when that is not "none running"
 CLI_MISE_SAID = ("The session list from claude was not read: claude here is mise's shim, which a read never runs (a shim "
                  "can install a version), so whether any session runs is not known")
+CLI_TIMEOUT = 30      # seconds `claude agents --json` is given
+LAST_READ = None      # P227: (source, rows) of this process's last live_sessions(), for readers that read the folder too
+
+
+def cli_not_read_said(why):
+    """P227 (G6.42): the line for a session list claude did not give, with WHY in the words of what happened."""
+    return f"The session list from claude was not read: {why}, so whether any session runs is not known"
+
+
+def sessions_folder():
+    """P227 (G6.42), the one read of Claude Code's sessions folder that decides how the list was read:
+    ("listed", [pid or None of each record that cannot be used]) or ("not listed", why). A record that cannot be used
+    is one that is not JSON, or that lacks its session id or process id; its process id is the record's own, else its
+    file's name (Claude Code names each record by it), else None (not known)."""
+    try:
+        names = sorted(n for n in os.listdir(SESSIONS) if n.endswith(".json"))
+    except FileNotFoundError:
+        return "not listed", "Claude Code's sessions folder is not here"
+    except OSError as e:
+        return "not listed", f"Claude Code's sessions folder could not be read ({type(e).__name__})"
+    bad = []
+    for n in names:
+        try:
+            with open(os.path.join(SESSIONS, n), "rb") as f:
+                s = json.loads(f.read().decode("utf-8"))
+        except FileNotFoundError:
+            continue                      # it ended between the listing and the read
+        except Exception:
+            s = None
+        if isinstance(s, dict) and s.get("sessionId") and s.get("pid"):
+            continue
+        pid = s.get("pid") if isinstance(s, dict) else None
+        pid = pid if isinstance(pid, int) and not isinstance(pid, bool) else int(n[:-5]) if n[:-5].isdigit() else None
+        bad.append(pid)
+    return "listed", bad
 
 
 def cli_sessions(timeout=30):
@@ -1012,16 +1047,28 @@ def cli_sessions(timeout=30):
         CLI_NOT_READ = CLI_MISE_SAID
         return None
     if not prog:
+        CLI_NOT_READ = cli_not_read_said("no claude is on the PATH to ask")
         return None
     try:
         r = subprocess.run([prog, "agents", "--json"], capture_output=True, text=True, timeout=timeout,
                            stdin=subprocess.DEVNULL)
+    except subprocess.TimeoutExpired:
+        CLI_NOT_READ = cli_not_read_said(f"`claude agents --json` did not answer in {timeout} s")
+        return None
+    except Exception as e:
+        CLI_NOT_READ = cli_not_read_said(f"`claude agents --json` could not be started ({type(e).__name__})")
+        return None
+    if r.returncode != 0:
+        CLI_NOT_READ = cli_not_read_said(f"`claude agents --json` ended in an error (exit {r.returncode})")
+        return None
+    try:
         rows = json.loads(r.stdout)
     except Exception:
-        return None
+        rows = None
     if isinstance(rows, dict):
         rows = rows.get("agents") or rows.get("sessions")
     if not isinstance(rows, list):
+        CLI_NOT_READ = cli_not_read_said("`claude agents --json` gave no list it could read")
         return None
     return [x for x in rows if isinstance(x, dict) and x.get("sessionId") and x.get("pid")]
 
@@ -1035,23 +1082,37 @@ def live_sessions(use_cli=True):
     so a change to the registry does not blind Pit Stop. Each row has: pid,
     sessionId, cwd, name, status, version (from the process itself when it
     can be read), statusUpdatedAt (registry only, else None).
-    SOURCE "not read" (G6.35): no row, and claude's own list was not read (CLI_NOT_READ says why); never "none running"."""
+    Row P227 (G6.42): three answers, decided here for every reader. Read, none: the sessions folder was listed and
+    holds no record, or claude's own list answered with none. SOURCE "not read" (G6.35): the folder was not listed and
+    claude's list gave no answer (CLI_NOT_READ says which; a reader that asks no other program has its own words);
+    never "none running". Some unread: UNREAD_PIDS counts the processes that could not be read, and each record that
+    cannot be used whose process runs (or whose process is not known), unless claude's own list names that process; a
+    record that cannot be used whose process is gone is dropped without a word."""
     global UNREAD_PIDS, CLI_NOT_READ
     CLI_NOT_READ = None
+    folder, bad = sessions_folder()
+    bad = [p for p in bad if p is None or pid_state(p) != "gone"] if folder == "listed" else []
     reg = registry_sessions()
     states = {s.get("pid"): pid_state(s.get("pid")) for s in reg.values()}
     rows = [s for s in reg.values() if states[s.get("pid")] == "alive"]
     UNREAD_PIDS = sum(v == "unread" for v in states.values())
     source = "registry"
-    if use_cli and not any(s.get("status") for s in rows):
-        cli = cli_sessions()
-        if cli is not None:
+    cli = None
+    if use_cli and (not any(s.get("status") for s in rows) or bad):
+        cli = cli_sessions(CLI_TIMEOUT)
+    if cli is not None:
+        named = {str(x.get("pid")) for x in cli}
+        bad = [p for p in bad if str(p) not in named]
+        if not any(s.get("status") for s in rows):
             states = {x.get("pid"): pid_state(x.get("pid")) for x in cli}
             rows = [dict(reg.get(x["sessionId"], {}), **x) for x in cli if states[x.get("pid")] == "alive"]
             UNREAD_PIDS = sum(v == "unread" for v in states.values())
             source = "claude agents"
-        elif CLI_NOT_READ and not rows:
-            source = "not read"
+    elif folder != "listed" and not rows:
+        source = "not read"      # CLI_NOT_READ: claude's reason; None where it was not asked (the reader says why)
+    UNREAD_PIDS += len(bad)
+    if source != "not read":
+        CLI_NOT_READ = None
     out = []
     for s in rows:
         if s.get("kind") not in (None, "interactive"):
@@ -1060,6 +1121,8 @@ def live_sessions(use_cli=True):
         s["version"] = pid_version(s.get("pid")) or s.get("version")
         s["name"] = (s.get("name") or "").strip()
         out.append(s)
+    global LAST_READ
+    LAST_READ = (source, len(out))
     return out, source
 
 

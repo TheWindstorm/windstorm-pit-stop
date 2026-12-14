@@ -2400,8 +2400,8 @@ def main():
     # G9.19 (row P209): the plan runs no other program; `claude agents` can reach Anthropic and rewrite ~/.claude.json
     sessions, source = pc.live_sessions(use_cli=a.apply)
     not_read = pc.CLI_NOT_READ if source == "not read" else None
-    if not a.apply and not sessions and not pc.UNREAD_PIDS:
-        source, not_read = "not read", PLAN_NOT_READ          # its own words; pitstop_common's are left as read
+    if source == "not read" and not not_read:
+        not_read = PLAN_NOT_READ          # P227: its own words where it asked no other program
     try:
         import install_method as im
         mach = im.machine(os.getcwd(), write=a.apply, path_env=os.environ.get("PATH", os.defpath))
@@ -2413,7 +2413,7 @@ def main():
     behind = [s for s in sessions if newest and s.get("version") and pc.vkey(s["version"]) < pc.vkey(newest)]
     print(f"Pit Stop setup: {word}")
     print((f"  {not_read}" if source == "not read" else    # G6.35: never "found 0"
-           f"  found {len(sessions)} running session(s) (from {source})")
+           f"  found {len(sessions)} running session(s) (from {source}){pc.unread_said(pc.UNREAD_PIDS)}")
           + f"; newest installed Claude Code: {newest or pc.COULD_NOT_TELL}; {len(behind)} behind it")
     for line in said + update_switch_lines(mach, a.fleet and a.claude_updates):
         print(line)

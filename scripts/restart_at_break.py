@@ -2751,8 +2751,8 @@ def too_early(argv=None, now=None):
     return max(0, t - (time.time() if now is None else now))
 
 
-DRY_NOT_READ = ("no running sessions found in their records; the session list from claude was not read: a dry run runs "
-                "no other program to ask, so whether any session runs could not be told; --live asks Claude Code itself")
+DRY_NOT_READ = ("the session list from claude was not read: no running session's record is here, and a dry run runs no "
+                "other program to ask, so whether any session runs could not be told; --live asks Claude Code itself")
 
 
 def leave_status(sessions, newest, stopped=None, **kw):
@@ -2809,25 +2809,20 @@ def main():
             "holds, reloads, the needs-you list and tuning still run")
     sessions, source = pc.live_sessions(use_cli=LIVE)   # G9.19: a dry run runs no `claude agents`; --live may ask it
     if not sessions and source == "not read":    # G6.35: not "none running"; nothing is decided from it
-        log(f"{pc.CLI_NOT_READ}; nothing done")
-        leave_status([], judge, pc.CLI_NOT_READ)
+        why = pc.CLI_NOT_READ or DRY_NOT_READ
+        log(f"{why}; nothing done")
+        leave_status([], judge, "the list of sessions could not be read")
         return
-    if not sessions:
-        log("no running sessions found (registry and `claude agents --json` both empty); exit" if LIVE
-            else f"{DRY_NOT_READ}; exit")
+    if not sessions:   # P227: said by how the list was read; some unread is never "none"
+        log(("no running sessions found " + ("(claude agents --json listed none)" if source == "claude agents" else
+                                              "(Claude Code's sessions folder holds no running session's record)")
+             if not pc.UNREAD_PIDS else f"no running session could be read;{pc.unread_said(pc.UNREAD_PIDS)}") + "; exit")
         if trust_waits():   # G4.51: the only session may be the one at the question, and it is on no list
             try:
                 trust_sweep(time.time(), set(panes().values()))
             except Exception as e:
                 log(f"folder-trust records: skip: error {type(e).__name__}: {str(e)[:120]}")
-        try:
-            os.listdir(pc.SESSIONS)
-            unread = None
-        except FileNotFoundError:
-            unread = None
-        except OSError:              # a list that cannot be read is never "no sessions"
-            unread = "the list of sessions could not be read"
-        leave_status([], judge, unread)
+        leave_status([], judge)
         return
     if LIVE:
         for d in ("state", "ok"):

@@ -335,6 +335,18 @@ def _newest(reals, method):
     return max(reals, key=lambda r: (os.path.exists(r), pc.vkey(version_from_path(r, method) or "0")))
 
 
+def none_running_said():
+    """P227 (G6.42): the words for no session's program found, by how this process last read the list of sessions:
+    "no session is running" only where it was read and held none."""
+    last = pc.LAST_READ
+    if last is None or (last[0] != "not read" and not last[1] and not pc.UNREAD_PIDS):
+        return "no session is running to read it from"
+    if last[0] == "not read":
+        said = pc.CLI_NOT_READ or "the list of running sessions was not read"
+        return said[0].lower() + said[1:]
+    return "the program a running session executes was not read"
+
+
 def find_install(path_env=None, programs=None):
     """Which Claude Code this machine's sessions run (G6.19): {"path", "real", "key", "source": "sessions" | "setup" |
     "path" | None, "running": [(key, real, sessions)], "others": [(path, real, key)], "why": when it could not be
@@ -379,7 +391,7 @@ def find_install(path_env=None, programs=None):
         d.update(path=p, real=os.path.realpath(p), key=install_key(os.path.realpath(p), p),
                  source="path" if own and os.name == "nt" and path_env is None else "setup")
     else:
-        d["why"] = f"{why or 'no session is running to read it from'}, and {kept_why or 'setup kept none'}"
+        d["why"] = f"{why or none_running_said()}, and {kept_why or 'setup kept none'}"
     seen = {d["key"]} | {k for k, _, _ in running}
     for p in places:
         r = os.path.realpath(p)
