@@ -1991,6 +1991,10 @@ def test_G4_53_folder_trust_answers_as_claude_code_was_seen_to(tmp_path, monkeyp
              (v + "/repo", ["/", v + "/repo"], no), (v + "/sub", ["/"], no), (v + "/sub", ["/", repo], ok),
              (v + "/all/repo", ["/"], no), (v + "/all/repo", ["/", repo], ok),
              (v + "/all/repo", ["/", v + "/all/repo"], no), (v + "/plain", ["/"], ok)]
+    if os.name == "nt":                        # a Windows disk has its own root, and its paths their own separator
+        top = os.path.splitdrive(str(home))[0] + os.sep
+        own = lambda p: top if p == "/" else os.path.normpath(p)
+        cases = [(own(folder), [own(f) for f in flags], want) for folder, flags, want in cases]
     for n, (folder, flags, want) in enumerate(cases):
         _account(home, {f: True for f in flags})
         os.utime(home / ".claude.json", (n + 1, n + 1))
@@ -4767,7 +4771,7 @@ def test_G2_29_a_folder_can_be_left_out_of_daily_tuning(tmp_path, monkeypatch):
     for path, why in [(H, "held (deny_paths"), (str(tmp_path / "way"), "held (deny_paths")]:
         rj.write_text(json.dumps({"deny_paths": [path]}))
         said = run(held)
-        assert f"{held}: left out: {why}" in said and "nothing to tune" not in said, said
+        assert f"{held}: left out: {why}" in said and "nothing to tune" not in said, (path, said)
     rj.write_text(json.dumps({"deny_paths": [H]}))
     assert "nothing to tune" in run(free)
     assert "left out" not in run(held, "--force") and "left out" not in run(held, "--dry")
@@ -6036,7 +6040,7 @@ def test_G8_11_one_status_file_per_machine(tmp_path, monkeypatch):
     d = ny.write_status(rows, "2.1.322", now, panes=panes, stopped="x")       # a run that did nothing counts nothing
     assert (d["stopped"], d["sessions"], d["behind"], d["behind_by_reason"]) == ("x", None, None, {})
 
-    if os.name == "nt":       # the helper ends at once there (fleet mode is not on Windows), so no run writes it
+    if os.name == "nt":       # fleet mode is not on Windows
         return
     # each live run writes it, whatever the hourly list does; a dry run and --only never
     def run(**kw):

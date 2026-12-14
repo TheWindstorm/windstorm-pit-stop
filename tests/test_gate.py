@@ -224,7 +224,11 @@ def test_G19_3_the_ci_log_names_every_test_and_every_skip_reason():
 GUARDED = '''import glob, os, shutil, subprocess, sys
 HERE = os.path.dirname(os.path.abspath(__file__))
 WIN = sys.platform == "win32"
-REAL = sys.modules["conftest"].REAL_HOME                    # the account's own, as the guard read it
+try:
+    import pwd                                              # read here, never from the guard this file checks
+    REAL = os.path.realpath(pwd.getpwuid(os.getuid()).pw_dir)
+except ImportError:                                         # Windows has no pwd
+    REAL = sys.modules["conftest"].REAL_HOME
 OWN = os.path.join(os.path.dirname(HERE), "own")            # on Windows: stands for this machine's own programs
 
 def test_reads_the_real_claude_folder():
@@ -342,7 +346,11 @@ def test_G19_6_undo_in_the_suite_reaches_only_its_made_home(tmp_path, monkeypatc
     Not seen red on the code of 03:32Z: not run again, that run would be the fault itself; the control stands for red.
     The place check was seen red with setup.SETTINGS alone moved outside the made home, before undo, nothing written."""
     import json
-    from conftest import REAL_HOME as real_home
+    try:
+        import pwd                              # read here, never from the guard this control stands beside
+        real_home = pwd.getpwuid(os.getuid()).pw_dir
+    except ImportError:                         # Windows has no pwd
+        from conftest import REAL_HOME as real_home
     sys.path.insert(0, os.path.join(ROOT, "scripts"))
     import pitstop_common as pc
     import setup as su

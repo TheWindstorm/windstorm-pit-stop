@@ -80,7 +80,8 @@ for _n in _SYSTEM:
     os.chmod(os.path.join(_STUBS, _n), 0o755)
     if sys.platform == "win32":      # a name with no ending is no program there: without this, the machine's own answers
         with open(os.path.join(_STUBS, _n + ".cmd"), "w") as _f:
-            _f.write(f"@echo rule 17 stub: {_n} %* (a test brings its own {_n}) 1>&2\n@exit /b 97\n")
+            # never its arguments (%*): Command Prompt would read an & or a | in them as its own
+            _f.write(f"@echo rule 17 stub: {_n} (a test brings its own {_n}) 1>&2\n@exit /b 97\n")
 os.environ["PATH"] = _STUBS + os.pathsep + os.environ.get("PATH", "")
 # What the guard watches: the WHOLE real home and the real tmux folder, less the checkout under test, this run's own
 # temporary folder and Python's own libraries (its prefixes and the user site). A place left out is never the home
