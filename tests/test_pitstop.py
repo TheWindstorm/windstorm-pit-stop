@@ -5009,6 +5009,9 @@ def _no_release_fetch(tmp_path, monkeypatch):
     monkeypatch.setattr(im, "BEHIND_FILE", str(tmp_path / "machine-behind.json"))
     monkeypatch.setattr(im, "KEPT_FILE", str(tmp_path / "claude-path.json"))
     monkeypatch.setattr(im, "SYSTEM_PLACES", ())        # this machine's own copies are no part of a test
+    for name in ("LAST_READ", "CLI_NOT_READ"):         # P227: each test starts as a new process does, with no list read
+        monkeypatch.setattr(im.pc, name, None)
+    monkeypatch.setattr(im.pc, "UNREAD_PIDS", 0)
 
 
 def test_G6_1_every_install_method_is_named_from_where_claude_really_lives():
@@ -5203,7 +5206,7 @@ def test_G6_19_the_claude_named_is_the_one_sessions_run(tmp_path, monkeypatch):
         assert im.update_plan(m, cfg={}, env={}, settings={})[0] is None
         monkeypatch.setattr(im.os, "listdir", lambda p, real=os.listdir: (_ for _ in ()).throw(PermissionError())
                             if str(p) == str(reg) else real(p))
-        assert im.session_programs()[1:] == (1, "Claude Code's list of running sessions could not be read (PermissionError)")
+        assert im.session_programs()[1:] == (1, "Claude Code's sessions folder could not be read (PermissionError)")
     finally:
         for p in procs:
             p.kill(), p.wait()
@@ -5825,6 +5828,8 @@ def test_G12_55_one_session_left_out_by_the_persons_word(tmp_path, monkeypatch, 
                         if c[0] == "ps" else None)
     rows = {"s": {"pid": 42, "name": "Lane Two"}, "bad": {"pid": "x"}}
     monkeypatch.setattr(pc, "registry_sessions", lambda: rows)
+    folder = ["listed", []]
+    monkeypatch.setattr(pc, "sessions_folder", lambda: tuple(folder))
     assert "Lane Two added" in go("--leave-out")[1] and json.loads(rj.read_text())["deny_names"] == ["Other", "Lane Two"]
     assert "Lane Two taken off" in go("--leave-in")[1]
     rows["s"]["name"] = " "
@@ -5833,6 +5838,12 @@ def test_G12_55_one_session_left_out_by_the_persons_word(tmp_path, monkeypatch, 
     rows.clear()
     code, out = go("--leave-out")
     assert code == 1 and "does not run inside a session" in out and json.loads(rj.read_text()) == base
+    # P227: a sessions folder not listed, or a record that cannot be used, is never "does not run inside a session"
+    for state, said in (("not listed", "Claude Code's sessions folder is not here"), ("listed", [None])):
+        folder[:] = [state, said]
+        code, out = go("--leave-out")
+        assert code == 1 and "does not run inside a session" not in out and "could not be read" in out, (state, out)
+        assert "give the session's name" in out and json.loads(rj.read_text()) == base, out
     with pytest.raises(SystemExit):
         go("--leave-out", "A", "--leave-in", "B")
     # only the person's command: no hook and no helper run knows the words
@@ -13411,6 +13422,21 @@ def _p227_worlds(tmp_path, monkeypatch):
             pc.live_sessions()                            # the checkup's own read came last in world(): status's again
             why = im.find_install()["why"] or ""
             assert want in why and (name == "im-idle") is ("no session is running" in why), (name, why)
+        # install_method run on its own (the skill runs it when a person asks why Claude Code is not updating): no
+        # live_sessions() came before it in this process; "no session is running" only from a listed folder
+        for name, folder, want in (("im-alone-no-folder", None, "Claude Code's sessions folder is not here"),
+                                   ("im-alone-unlistable", "file", "Claude Code's sessions folder could not be read"),
+                                   ("im-alone-empty", {}, "no session is running to read it from")):
+            where = tmp_path / "p227" / name
+            if folder == "file":
+                where.write_text("")
+            elif folder is not None:
+                where.mkdir()
+            monkeypatch.setattr(pc, "SESSIONS", str(where))
+            monkeypatch.setattr(pc, "LAST_READ", None)
+            claude(None)
+            why = im.find_install()["why"] or ""
+            assert want in why and (name == "im-alone-empty") is ("no session is running" in why), (name, why)
         rows, source, *_ = world("no-folder-claude-says-none", None, ("list", []))   # claude's list answered: read
         assert rows == [] and source != "not read", source
         # SOME UNREAD: a running process's record that cannot be used is never "none running"

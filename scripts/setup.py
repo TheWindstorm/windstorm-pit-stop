@@ -1474,7 +1474,11 @@ def edit_restart(change):
 
 def this_session_name():
     """The name of the session this command runs in: the registry row of one of this process's parents. (name, None)
-    or (None, why)."""
+    or (None, why). P227 (G6.42): where the sessions folder was not listed, or a record cannot be used, the name could
+    not be read, never "this does not run inside a session"."""
+    folder, bad = pc.sessions_folder()
+    if folder != "listed":
+        return None, f"{bad}, so the name of the session this runs in could not be read (give the session's name)"
     rows = {}
     for r in pc.registry_sessions().values():
         try:
@@ -1493,6 +1497,9 @@ def this_session_name():
         if pid in rows:
             name = str(rows[pid].get("name") or "").strip()
             return (name, None) if name else (None, "this session has no name (give it one with /rename)")
+    if bad:
+        return None, (f"{len(bad)} of Claude Code's session records could not be read, so the name of the session this "
+                      "runs in could not be read (give the session's name)")
     return None, "this does not run inside a session (give the session's name)"
 
 

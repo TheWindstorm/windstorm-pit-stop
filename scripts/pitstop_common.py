@@ -1004,17 +1004,25 @@ def cli_not_read_said(why):
     return f"The session list from claude was not read: {why}, so whether any session runs is not known"
 
 
+def sessions_listing():
+    """P227 (G6.42), the one listing of Claude Code's sessions folder, for every reader that decides from it:
+    ("listed", [record file names]), ("missing", why) or ("unlistable", why)."""
+    try:
+        return "listed", sorted(n for n in os.listdir(SESSIONS) if n.endswith(".json"))
+    except FileNotFoundError:
+        return "missing", "Claude Code's sessions folder is not here"
+    except OSError as e:
+        return "unlistable", f"Claude Code's sessions folder could not be read ({type(e).__name__})"
+
+
 def sessions_folder():
     """P227 (G6.42), the one read of Claude Code's sessions folder that decides how the list was read:
     ("listed", [pid or None of each record that cannot be used]) or ("not listed", why). A record that cannot be used
     is one that is not JSON, or that lacks its session id or process id; its process id is the record's own, else its
-    file's name (Claude Code names each record by it), else None (not known)."""
-    try:
-        names = sorted(n for n in os.listdir(SESSIONS) if n.endswith(".json"))
-    except FileNotFoundError:
-        return "not listed", "Claude Code's sessions folder is not here"
-    except OSError as e:
-        return "not listed", f"Claude Code's sessions folder could not be read ({type(e).__name__})"
+    file's name (on Linux Claude Code names each record by it), else None (not known)."""
+    state, names = sessions_listing()
+    if state != "listed":
+        return "not listed", names
     bad = []
     for n in names:
         try:

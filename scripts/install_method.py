@@ -263,16 +263,13 @@ def session_programs(program=None):
     counted. A list that cannot be read is never "no sessions"."""
     program = program or program_of
     win = os.name == "nt"                     # G6.42: the list is read there too; a session's program is not, yet
-    try:
-        names = sorted(os.listdir(pc.SESSIONS))
-    except FileNotFoundError:
-        return [], 0, None
-    except OSError as e:
-        return [], 1, f"Claude Code's list of running sessions could not be read ({type(e).__name__})"
+    state, names = pc.sessions_listing()      # P227: the one listing; a folder not listed is never "none running"
+    if state == "missing":
+        return [], 0, None                    # no update is stopped for it (G6.19); none_running_said() says why
+    if state != "listed":
+        return [], 1, names
     progs, unread = [], 0
     for n in names:
-        if not n.endswith(".json"):
-            continue
         try:
             with open(os.path.join(pc.SESSIONS, n)) as f:
                 row = json.load(f)
@@ -337,13 +334,18 @@ def _newest(reals, method):
 
 def none_running_said():
     """P227 (G6.42): the words for no session's program found, by how this process last read the list of sessions:
-    "no session is running" only where it was read and held none."""
+    "no session is running" only where it was read and held none. Run on its own, this process has read no list yet:
+    it reads the folder first (no other program is asked)."""
+    if pc.LAST_READ is None:
+        pc.live_sessions(use_cli=False)
     last = pc.LAST_READ
-    if last is None or (last[0] != "not read" and not last[1] and not pc.UNREAD_PIDS):
+    if last[0] != "not read" and not last[1] and not pc.UNREAD_PIDS:
         return "no session is running to read it from"
     if last[0] == "not read":
-        said = pc.CLI_NOT_READ or "the list of running sessions was not read"
-        return said[0].lower() + said[1:]
+        state, folder_why = pc.sessions_listing()
+        if pc.CLI_NOT_READ:
+            return pc.CLI_NOT_READ[0].lower() + pc.CLI_NOT_READ[1:]
+        return folder_why if state != "listed" else "the list of running sessions was not read"
     return "the program a running session executes was not read"
 
 
