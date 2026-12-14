@@ -342,10 +342,9 @@ def none_running_said():
     if last[0] != "not read" and not last[1] and not pc.UNREAD_PIDS:
         return "no session is running to read it from"
     if last[0] == "not read":
-        state, folder_why = pc.sessions_listing()
         if pc.CLI_NOT_READ:
             return pc.CLI_NOT_READ[0].lower() + pc.CLI_NOT_READ[1:]
-        return folder_why if state != "listed" else "the list of running sessions was not read"
+        return last[2] or "the list of running sessions was not read"    # the folder's reason, from that same read
     return "the program a running session executes was not read"
 
 

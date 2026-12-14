@@ -996,7 +996,8 @@ CLI_NOT_READ = None   # G6.35: why the last cli_sessions() read no list, when th
 CLI_MISE_SAID = ("The session list from claude was not read: claude here is mise's shim, which a read never runs (a shim "
                  "can install a version), so whether any session runs is not known")
 CLI_TIMEOUT = 30      # seconds `claude agents --json` is given
-LAST_READ = None      # P227: (source, rows) of this process's last live_sessions(), for readers that read the folder too
+LAST_READ = None      # P227: (source, rows, why the sessions folder was not listed or None) of this process's last
+                      # live_sessions(), for readers that read the folder too
 
 
 def cli_not_read_said(why):
@@ -1099,6 +1100,7 @@ def live_sessions(use_cli=True):
     global UNREAD_PIDS, CLI_NOT_READ
     CLI_NOT_READ = None
     folder, bad = sessions_folder()
+    folder_why = bad if folder != "listed" else None
     bad = [p for p in bad if p is None or pid_state(p) != "gone"] if folder == "listed" else []
     reg = registry_sessions()
     states = {s.get("pid"): pid_state(s.get("pid")) for s in reg.values()}
@@ -1130,7 +1132,7 @@ def live_sessions(use_cli=True):
         s["name"] = (s.get("name") or "").strip()
         out.append(s)
     global LAST_READ
-    LAST_READ = (source, len(out))
+    LAST_READ = (source, len(out), folder_why)
     return out, source
 
 

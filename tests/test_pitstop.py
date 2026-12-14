@@ -5844,6 +5844,11 @@ def test_G12_55_one_session_left_out_by_the_persons_word(tmp_path, monkeypatch, 
         code, out = go("--leave-out")
         assert code == 1 and "does not run inside a session" not in out and "could not be read" in out, (state, out)
         assert "give the session's name" in out and json.loads(rj.read_text()) == base, out
+    real_state = pc.pid_state                                  # a cut record whose process is gone stops nothing
+    monkeypatch.setattr(pc, "pid_state", lambda p: "gone" if p == 7340001 else real_state(p))
+    folder[:] = ["listed", [7340001]]
+    code, out = go("--leave-out")
+    assert code == 1 and "does not run inside a session" in out and "could not be read" not in out, out
     with pytest.raises(SystemExit):
         go("--leave-out", "A", "--leave-in", "B")
     # only the person's command: no hook and no helper run knows the words

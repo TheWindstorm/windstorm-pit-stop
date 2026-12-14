@@ -1479,6 +1479,7 @@ def this_session_name():
     folder, bad = pc.sessions_folder()
     if folder != "listed":
         return None, f"{bad}, so the name of the session this runs in could not be read (give the session's name)"
+    bad = [p for p in bad if p is None or pc.pid_state(p) != "gone"]    # as live_sessions(): a gone one's record stops nothing
     rows = {}
     for r in pc.registry_sessions().values():
         try:
