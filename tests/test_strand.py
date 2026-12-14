@@ -32,7 +32,7 @@ def codons():
 def code_files():
     out = []
     for pat in ("scripts/*.py", "hooks/*.py", "hooks/*.json", "skills/*/SKILL.md"):
-        out += [os.path.relpath(p, ROOT) for p in glob.glob(os.path.join(ROOT, pat))]
+        out += [os.path.relpath(p, ROOT).replace(os.sep, "/") for p in glob.glob(os.path.join(ROOT, pat))]
     return sorted(out)
 
 
@@ -188,7 +188,9 @@ def test_INV9_every_built_codon_has_its_test():
         for m in re.finditer(r"pytest\.skip\(([^)]*)\)", src):
             assert m.group(1) in ('"needs a POSIX sh"', '"no git, or no road to github.com from this machine"',
                                   '"this tree\'s commit could not be read"',
-                                  '"this Python runs from a folder the test did not make"'), \
+                                  '"this Python runs from a folder the test did not make"',
+                                  '"Windows has no Unix permission bits"',
+                                  '"Windows setup offers no fleet, so there is no timer file to hold the value"'), \
                 f"{p}: pytest.skip({m.group(1)})"
     cs = codons()
     assert len(cs) >= 100

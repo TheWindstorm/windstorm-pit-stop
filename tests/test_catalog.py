@@ -25,6 +25,14 @@ SHA = re.compile(r"^[0-9a-f]{40}$")
 TAG = re.compile(r"^v\d+\.\d+\.\d+$")
 
 
+def _remove_git(folder):
+    """Remove a repository's .git; git writes its objects read-only, and Windows removes no read-only file."""
+    for d, _, files in os.walk(folder):
+        for f in files:
+            os.chmod(os.path.join(d, f), 0o644)
+    shutil.rmtree(str(folder))
+
+
 def _read(*parts):
     with open(os.path.join(ROOT, *parts), encoding="utf-8") as f:
         return f.read()
@@ -250,9 +258,9 @@ def test_G7_12_a_released_trees_own_suite_is_never_red_by_design(tmp_path, monke
         write_entry("v9.9.9", tagged)
         commit("the pin")
     elif case.startswith("a tree whose commit cannot be read"):
-        shutil.rmtree(str(root / ".git"))
+        _remove_git(root / ".git")
     elif case == "a folder inside another repository":
-        shutil.rmtree(str(root / ".git"))
+        _remove_git(root / ".git")
         o = ["git", "-C", str(tmp_path), "-c", "user.name=t", "-c", "user.email=t@localhost"]
         subprocess.run(["git", "init", "-q", str(tmp_path)], check=True)
         subprocess.run(o + ["commit", "-qm", "another", "--allow-empty"], check=True)

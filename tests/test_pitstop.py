@@ -52,6 +52,69 @@ def _runnable(target, link):
     with open(link, "w", newline="\n") as f:
         f.write("#!/bin/sh\nexec \"" + str(target).replace("\\", "/") + "\" \"$@\"\n")
 
+
+def _link(target, link):
+    """LINK names TARGET: a symbolic link, or on a Windows account without that right a junction, which needs none and
+    is what a person there makes for a folder. A file has no such second way: there the test fails with Windows' reason."""
+    try:
+        os.symlink(str(target), str(link), target_is_directory=os.path.isdir(target))
+    except OSError as e:
+        if getattr(e, "winerror", None) != 1314 or not os.path.isdir(target):
+            raise
+        import _winapi
+        _winapi.CreateJunction(os.path.realpath(target), str(link))
+
+
+_WIN_CLAUDE = {}
+
+
+def _exe(name):
+    """NAME as a program file is named where it is found: NAME.exe on Windows, which finds a program by its ending."""
+    return name + ".exe" if os.name == "nt" else name
+
+
+def _claude_file(path, version, body="#!/bin/sh\necho '{v} (Claude Code)'\n"):
+    """A stand-in Claude Code VERSION at PATH: on Windows the small program _win_claude builds; elsewhere a sh script."""
+    if os.name == "nt":
+        shutil.copyfile(_win_claude(version), path)
+        return
+    with open(path, "w") as f:
+        f.write(body.format(v=version))
+    os.chmod(path, 0o755)
+
+
+def _win_claude(version, runs=""):
+    """A small Windows program that answers --version as Claude Code VERSION and anything else with "[]", built once
+    for each version with the compiler that comes with Windows. RUNS: a file that gets one line for each start."""
+    if (version, runs) not in _WIN_CLAUDE:
+        import tempfile
+        csc = os.path.join(os.environ["SYSTEMROOT"], "Microsoft.NET", "Framework64", "v4.0.30319", "csc.exe")
+        assert os.path.isfile(csc), "no C# compiler on this Windows to build the stand-in claude.exe with"
+        d = tempfile.mkdtemp(prefix="claude-exe-")
+        with open(os.path.join(d, "c.cs"), "w", encoding="utf-8") as f:
+            f.write('class C { static void Main(string[] a) { '
+                    + (f'System.IO.File.AppendAllText(@"{runs}", string.Join(" ", a) + "\\n"); ' if runs else "") + 'System.Console.WriteLine(a.Length > 0 && a[0] == "--version" ? "'
+                    + version + ' (Claude Code)" : "[]"); } }')
+        subprocess.run([csc, "/nologo", "/out:" + os.path.join(d, "claude.exe"), os.path.join(d, "c.cs")], check=True,
+                       capture_output=True, timeout=120)
+        _WIN_CLAUDE[(version, runs)] = os.path.join(d, "claude.exe")
+    return _WIN_CLAUDE[(version, runs)]
+
+
+def _native(versions, launcher, version):
+    """Claude Code VERSION as Anthropic's installer leaves it: the version's program file and claude in the launcher's
+    folder, a link to it. On Windows claude.exe is a copy of it, not a link (seen 2026-12-05, row P147)."""
+    file = os.path.join(str(versions), version)
+    if os.name == "nt":
+        shutil.copyfile(_win_claude(version), file)
+        shutil.copyfile(file, os.path.join(str(launcher), "claude.exe"))
+        return
+    with open(file, "wb") as f:
+        f.write(_elf64(4096))                      # G4.70: a whole program file
+    os.chmod(file, 0o755)                          # as the installer leaves it: PATH finds only a program that runs
+    os.symlink(file, os.path.join(str(launcher), "claude"))
+
+
 def transcript(tmp, name, entries):
     p = tmp / f"{name}.jsonl"
     p.write_text("\n".join(json.dumps(e) for e in entries) + "\n")
@@ -446,7 +509,7 @@ def test_G10_3_the_trim_counts_what_it_drops_and_loses_no_link(tmp_path, monkeyp
     os.chmod(real, 0o664)
     found = os.stat(real).st_mode & 0o777          # the mode the trim finds: 0o664, or on Windows (read-only bit only) 0o666
     assert found == 0o664 or os.name == "nt", oct(found)
-    mi.symlink_to(real)
+    _link(real, mi)
     keep = ("--keep-single", "feedback_x_9.md")
     counted = "Dropped from the index's own words (no memory file is touched; the backup keeps them): " + \
         "; ".join(f"{n} {w}" for n, w in want)
@@ -1339,7 +1402,7 @@ def test_G12_8_nothing_runs_once_the_plugin_is_gone(tmp_path, monkeypatch, capsy
     for odd in ("{not json", json.dumps(["a list"]), json.dumps({"plugins": "odd"})):
         reg.write_text(odd)
         assert launcher.find(str(tmp_path)) == (None, "unreadable") and launcher.state(None, str(tmp_path)) == "unreadable"
-    if os.geteuid() != 0:                                # a file that exists and cannot be opened (root reads it)
+    if os.name != "nt" and os.geteuid() != 0:                                # a file that exists and cannot be opened (root reads it)
         reg.write_text(json.dumps({"plugins": {"windstorm-pit-stop@thewindstorm": [row("0.6.2")]}}))
         os.chmod(reg, 0)
         try:
@@ -1404,6 +1467,8 @@ def test_G12_25_removed_is_said_only_from_claude_codes_own_list_read(tmp_path, m
     assert "could not be read: plugins/installed_plugins.json is not there" in last and str(tmp_path) in last, last
     assert "not installed" not in last and "take it off" not in last and "names" not in last, last
     assert "If Claude Code was removed from this machine, or this folder was, the way off is: " in last, last
+    if os.name == "nt":       # setup puts no launcher copy there and nothing starts one: fleet mode is not on Windows
+        return
     # the real road: a launcher copy in a Claude folder that is not ~/.claude, run with no CLAUDE_CONFIG_DIR
     import shutil
     home, cfg = tmp_path / "home", tmp_path / "cfg"
@@ -1909,7 +1974,7 @@ def test_G4_53_folder_trust_answers_as_claude_code_was_seen_to(tmp_path, monkeyp
     (R / "lonely" / ".git").write_text(f"gitdir: {R}/repo/.git/worktrees/wt\n")      # it names a worktree that is not it
     (home / "via").mkdir()
     for n, t in (("repo", "repo"), ("sub", "repo/sub"), ("all", "."), ("plain", "plain")):
-        (home / "via" / n).symlink_to(R / t)
+        _link(R / t, home / "via" / n)
     monkeypatch.setattr(pc, "HOME", str(home))
     r, v, repo, wt = str(R), str(home / "via"), str(R / "repo"), str(R / "wt")
     ok, no = ("trusted", None), ("untrusted", None)
@@ -1924,6 +1989,10 @@ def test_G4_53_folder_trust_answers_as_claude_code_was_seen_to(tmp_path, monkeyp
              (v + "/repo", ["/", v + "/repo"], no), (v + "/sub", ["/"], no), (v + "/sub", ["/", repo], ok),
              (v + "/all/repo", ["/"], no), (v + "/all/repo", ["/", repo], ok),
              (v + "/all/repo", ["/", v + "/all/repo"], no), (v + "/plain", ["/"], ok)]
+    if os.name == "nt":                        # a Windows disk has its own root, and its paths their own separator
+        top = os.path.splitdrive(str(home))[0] + os.sep
+        own = lambda p: top if p == "/" else os.path.normpath(p)
+        cases = [(own(folder), [own(f) for f in flags], want) for folder, flags, want in cases]
     for n, (folder, flags, want) in enumerate(cases):
         _account(home, {f: True for f in flags})
         os.utime(home / ".claude.json", (n + 1, n + 1))
@@ -1932,7 +2001,7 @@ def test_G4_53_folder_trust_answers_as_claude_code_was_seen_to(tmp_path, monkeyp
         _account(home, {r: odd})
         os.utime(home / ".claude.json", (hash(str(odd)) % 10**6 + 10**6,) * 2)
         assert pc.folder_trust(r + "/plain") == no, odd
-    os.symlink(str(R / "nowhere"), str(R / "loop"))
+    _link(str(R / "nowhere"), str(R / "loop"))
     monkeypatch.chdir(home)                                                    # a relative path is no folder of ours
     for bad in (str(R / "gone"), "", None, "r/plain", str(R / "loop")):        # no folder there: not known
         assert pc.folder_trust(bad)[0] == "unread", bad
@@ -1948,7 +2017,7 @@ def test_G4_53_folder_trust_answers_as_claude_code_was_seen_to(tmp_path, monkeyp
     real_lstat = os.lstat
 
     def lstat(path, *a, **k):
-        if str(path) == r + "/plain/.git":
+        if os.path.normpath(str(path)) == os.path.normpath(r + "/plain/.git"):
             raise PermissionError(13, "no")
         return real_lstat(path, *a, **k)
     monkeypatch.setattr(pc.os, "lstat", lstat)
@@ -4593,9 +4662,9 @@ def test_G4_63_a_held_folder_is_held_however_its_path_is_written(tmp_path, monke
     real, other, links = tmp_path / "held", tmp_path / "other", tmp_path / "links"
     for d in (real / "sub", other, links):
         d.mkdir(parents=True)
-    (links / "way").symlink_to(real)
-    (links / "elsewhere").symlink_to(other)
-    (real / "out").symlink_to(other)
+    _link(real, links / "way")
+    _link(other, links / "elsewhere")
+    _link(other, real / "out")
     R, W = str(real), str(links / "way")
     cases = [(R, R), (R + "/sub", R), (R + "/sub", R + "/"), (R + "/out", R),   # held today: still held
              (W, R), (W + "/sub", R),                                  # the session's folder is the link
@@ -4681,7 +4750,7 @@ def test_G2_29_a_folder_can_be_left_out_of_daily_tuning(tmp_path, monkeypatch):
     held, free = tmp_path / "held" / "proj", tmp_path / "free"
     for d in (state, held, free):
         d.mkdir(parents=True)
-    (tmp_path / "way").symlink_to(tmp_path / "held")
+    _link(tmp_path / "held", tmp_path / "way")
     log, rj = state / "autotune.log", state / "restart.json"
     (state / "config.json").write_text(json.dumps({"auto_tune": True}))
     env = dict(os.environ, CLAUDE_CONFIG_DIR=str(tmp_path / "cfg"), HOME=str(tmp_path / "home"))
@@ -4700,7 +4769,7 @@ def test_G2_29_a_folder_can_be_left_out_of_daily_tuning(tmp_path, monkeypatch):
     for path, why in [(H, "held (deny_paths"), (str(tmp_path / "way"), "held (deny_paths")]:
         rj.write_text(json.dumps({"deny_paths": [path]}))
         said = run(held)
-        assert f"{held}: left out: {why}" in said and "nothing to tune" not in said, said
+        assert f"{held}: left out: {why}" in said and "nothing to tune" not in said, (path, said)
     rj.write_text(json.dumps({"deny_paths": [H]}))
     assert "nothing to tune" in run(free)
     assert "left out" not in run(held, "--force") and "left out" not in run(held, "--dry")
@@ -4754,12 +4823,10 @@ def _checkup(tmp_path, monkeypatch):
     import checkup as ck
     vers = tmp_path / ".local" / "share" / "claude" / "versions"
     vers.mkdir(parents=True, exist_ok=True)
-    (vers / "2.1.322").write_bytes(_elf64(4096))   # G4.70: a whole program file
-    (vers / "2.1.322").chmod(0o755)                # as the installer leaves it: PATH finds only a program that runs
     monkeypatch.setattr(pc, "VERSIONS", str(vers))
     launcher = tmp_path / ".local" / "bin"         # G6.30: the native install's launcher on PATH, as the installer leaves it
     launcher.mkdir(parents=True, exist_ok=True)
-    (launcher / "claude").symlink_to(vers / "2.1.322")
+    _native(vers, launcher, "2.1.322")
     monkeypatch.setenv("PATH", f"{launcher}{os.pathsep}{os.environ['PATH']}")
     monkeypatch.setattr(pc, "CONFIG", str(tmp_path / "config.json"))
     monkeypatch.setattr(ck, "DIR", str(tmp_path / "state" / "checkup"))
@@ -5091,8 +5158,14 @@ def test_G6_19_the_claude_named_is_the_one_sessions_run(tmp_path, monkeypatch):
         monkeypatch.setattr(pc, k, v)
     monkeypatch.setenv("PATH", f"{npm_bin}{os.pathsep}{os.environ['PATH'].split(os.pathsep)[0]}")   # the timer's: npm first
     shutil_which = sh.which
-    monkeypatch.setattr(im.shutil, "which", lambda n, path=None: None if n == "claude" and path and "stubs" in path
-                        else shutil_which(n, path=path))
+    def which(n, path=None):
+        """The run's own stubs are not a claude of this world. Windows asks with no path (the PATH): there the
+        program found is looked at, not the path asked."""
+        if n == "claude" and path and "stubs" in path:
+            return None
+        got = shutil_which(n, path=path)
+        return None if n == "claude" and os.name == "nt" and got and "stubs" in got else got
+    monkeypatch.setattr(im.shutil, "which", which)
     rel = dict(now=1000, fetch=lambda ch: "2.1.333", allowed=True, write=False)
     procs = []
 
@@ -5256,6 +5329,13 @@ def test_G6_19_a_group_in_several_versions_is_not_said_to_run_one(tmp_path, monk
     assert "more than one Claude Code" not in lines and m["mixed"] and not m["blocked"]
 
 
+def _kept_is(kept, claude):
+    """The note setup kept names CLAUDE: one key, "path", the same file as the system compares names
+    (os.path.normcase: on Windows a name's case does not tell files apart, and which() gives the ending as PATHEXT has it)."""
+    d = json.loads(kept.read_text())
+    return list(d) == ["path"] and os.path.normcase(d["path"]) == os.path.normcase(claude)
+
+
 def test_G6_19_what_setup_keeps_is_used_only_where_no_session_runs(tmp_path, monkeypatch):
     """Row P17, source (2): the note setup keeps has three answers (there, not there, could not be read); gone or not
     read is "could not be told", never the PATH. Only setup writes it, its plan names it, undo removes it."""
@@ -5264,18 +5344,19 @@ def test_G6_19_what_setup_keeps_is_used_only_where_no_session_runs(tmp_path, mon
     import setup as su
     im_, path, _work = _oc3(tmp_path, monkeypatch)
     monkeypatch.setattr(pc, "SESSIONS", str(tmp_path / "no-sessions"))
-    claude, kept = os.path.join(path, "claude"), tmp_path / "claude-path.json"
+    claude, kept = os.path.join(path, _exe("claude")), tmp_path / "claude-path.json"
     monkeypatch.setenv("PATH", path)
     rel = dict(now=1000, fetch=lambda ch: "2.1.325", allowed=True, write=False)
     line = su.keep_claude(False)                                         # the plan: named, not written
-    assert "would keep" in line and str(kept) in line and "/.local/bin/claude" in line and not kept.exists()
-    assert "kept in" in su.keep_claude(True) and json.loads(kept.read_text()) == {"path": claude}
+    assert "would keep" in line and str(kept) in line and os.path.join(".local", "bin", "claude") in line, line
+    assert not kept.exists()
+    assert "kept in" in su.keep_claude(True) and _kept_is(kept, claude)
     m = im.machine(**rel)
     assert (m["source"], m["method"], m["installed"]) == ("setup", "mise", "2.1.322") and m["blocked"] is None
     assert im.update_plan(m, cfg={}, which=lambda n: "/usr/bin/" + n, env={}, settings={})[0]
     monkeypatch.setenv("PATH", str(tmp_path / "empty"))                  # a short PATH changes nothing
     assert im.machine(**rel)["source"] == "setup"
-    assert "no note of it kept" in su.keep_claude(True) and json.loads(kept.read_text()) == {"path": claude}
+    assert "no note of it kept" in su.keep_claude(True) and _kept_is(kept, claude)
     for content, said in (("{", "could not be read (JSONDecodeError)"), ("[]", "could not be read (TypeError)"),
                           ('{"path": "claude"}', "could not be read (ValueError)"),
                           (json.dumps({"path": str(tmp_path / "gone")}), "is no longer there"), (None, "has not kept")):
@@ -5428,10 +5509,9 @@ def _oc3(tmp_path, monkeypatch, pin='claude = "2.1.322"'):
     home = tmp_path / "home"
     inst = home / ".local" / "share" / "mise" / "installs" / "claude" / "2.1.322"
     inst.mkdir(parents=True)
-    (inst / "claude").write_text("#!/bin/sh\necho '2.1.322 (Claude Code)'\n")
-    (inst / "claude").chmod(0o755)
+    _claude_file(inst / _exe("claude"), "2.1.322")
     (home / ".local" / "bin").mkdir(parents=True)
-    os.symlink(inst / "claude", home / ".local" / "bin" / "claude")
+    os.symlink(inst / _exe("claude"), home / ".local" / "bin" / _exe("claude"))
     (home / ".config" / "mise").mkdir(parents=True)
     (home / ".config" / "mise" / "config.toml").write_text(f"[tools]\n{pin}\n")
     monkeypatch.setattr(pc, "HOME", str(home))
@@ -5445,10 +5525,10 @@ def test_G6_9_a_mise_pin_is_named_as_behind_with_the_one_command_that_moves_it(t
     assert (m["method"], m["installed"], m["released"], m["behind"], m["who"]) == ("mise", "2.1.322", "2.1.325", True, "pin")
     assert m["update"] == "mise use -g claude@latest" and m["restart_ok"] is False
     text = "\n".join(im.describe(m, 1000 + 5 * 86400))
-    assert "installed with mise" in text and "held at 2.1.322 by ~/.config/mise/config.toml" in text
+    assert "installed with mise" in text and "held at 2.1.322 by " + os.path.join("~", ".config", "mise", "config.toml") in text
     assert "To move it: mise use -g claude@latest" in text
     shown = "\n".join(im.describe(m, 1000, paths=False))                           # the page to show others: no paths
-    assert "/.config" not in shown and "/.local" not in shown and "held at 2.1.322 by a mise config file" in shown
+    assert os.sep + ".config" not in shown and os.sep + ".local" not in shown and "held at 2.1.322 by a mise config file" in shown
     # 0.5.1 read only the native folder: here it found nothing, so it never judged "behind"
     import pitstop_common as pc
     assert pc.newest_installed_version() is None
@@ -5790,7 +5870,8 @@ def test_G12_55_one_session_left_out_by_the_persons_word(tmp_path, monkeypatch, 
     code, out = go("--leave-out", "Lane One")
     assert code == 0 and "Lane One added to deny_names" in out and "no running session" not in out and "another rule" not in out
     assert json.loads(rj.read_text()) == dict(base, deny_names=["Other", "Lane One"])
-    assert os.stat(rj).st_mode & 0o777 == 0o640 and len(list(st.glob("restart.json.bak-pitstop-*"))) == 1
+    assert os.name == "nt" or os.stat(rj).st_mode & 0o777 == 0o640     # Windows keeps no such mode
+    assert len(list(st.glob("restart.json.bak-pitstop-*"))) == 1
     assert not (st / "setup-undo.json").exists() and not (st / "config.json.bak").exists()       # nothing else is run
     import restart_at_break as rab
     assert rab.allowed("Lane One", "/work", dict(rab._DEFAULTS, **json.loads(rj.read_text()))) is False
@@ -5839,7 +5920,7 @@ def test_G12_55_one_session_left_out_by_the_persons_word(tmp_path, monkeypatch, 
     for f in [os.path.join(ROOT, "hooks", x) for x in os.listdir(os.path.join(ROOT, "hooks"))] + [
             os.path.join(ROOT, "scripts", x) for x in ("restart_at_break.py", "needs_you.py", "autotune.py", "launcher.py")]:
         if os.path.isfile(f):
-            with open(f) as fh:
+            with open(f, encoding="utf-8") as fh:
                 t = fh.read()
             assert "leave_out" not in t and "leave-out" not in t and ".leave(" not in t, f
 
@@ -5908,7 +5989,10 @@ def test_G8_10_setup_fleet_says_the_same_and_changes_nothing(tmp_path, monkeypat
         capsys.readouterr()
         su.main()
         out = capsys.readouterr().out
-        assert (want in out if want else "allow_names in restart.json:" not in out), (cfg, out)
+        if os.name == "nt":                        # fleet mode is not on Windows: said, and no list is judged
+            assert pc.FLEET_WIN_SAID in out and "allow_names in restart.json:" not in out, (cfg, out)
+        else:
+            assert (want in out if want else "allow_names in restart.json:" not in out), (cfg, out)
         assert rj.read_bytes() == was
 
 
@@ -5932,7 +6016,7 @@ def test_G8_11_one_status_file_per_machine(tmp_path, monkeypatch):
     _judged(rab, rows)
     out = ny.write_status(rows, "2.1.322", now, panes=panes)
     d = json.load(open(status))
-    assert d == out and os.stat(status).st_mode & 0o777 == 0o600
+    assert d == out and (os.name == "nt" or os.stat(status).st_mode & 0o777 == 0o600)     # Windows keeps no such mode
     assert d["behind_by_reason"] == {"a question on screen": 1, "background jobs": 1, "its program is not the native install": 1,
                                      "no pane the helper reaches": 1, "no break it could use yet": 2, "not on the helper's list": 1,
                                      "working": 1}
@@ -5951,6 +6035,8 @@ def test_G8_11_one_status_file_per_machine(tmp_path, monkeypatch):
     d = ny.write_status(rows, "2.1.322", now, panes=panes, stopped="x")       # a run that did nothing counts nothing
     assert (d["stopped"], d["sessions"], d["behind"], d["behind_by_reason"]) == ("x", None, None, {})
 
+    if os.name == "nt":       # fleet mode is not on Windows
+        return
     # each live run writes it, whatever the hourly list does; a dry run and --only never
     def run(**kw):
         if os.path.exists(status):
@@ -6322,8 +6408,8 @@ def test_G12_42_undo_puts_the_catalog_entry_back_only_by_its_own_record(tmp_path
 
 def test_G12_54_a_settings_file_keeps_its_mode_and_a_link_stays_a_link(tmp_path, monkeypatch, capsys):
     """Row P90 (a stock guest, 2026-11-26: settings.json 664 became 644; a made home, 2026-11-30: a linked one became a
-    plain file). A person's settings file keeps its mode and a link stays a link, its target written; a link to a
-    missing target is not written. Through setup's road, tuning's road and undo."""
+    plain file). A link stays a link, its target written; a link to a missing target is not written. Through setup's
+    road, tuning's road and undo. The mode half is test_G12_54_a_settings_file_keeps_its_mode_bits."""
     h = _undo_home(tmp_path, monkeypatch)
     su, pc, sp, local = h["su"], h["pc"], h["sp"], h["local"]
     dot = tmp_path / "dot"
@@ -6336,25 +6422,14 @@ def test_G12_54_a_settings_file_keeps_its_mode_and_a_link_stays_a_link(tmp_path,
     before = {p: p.read_text() for p in dot.iterdir()}
     _setup_out(h, monkeypatch, capsys, "--apply", "--no-auto-tune")          # setup's road and tuning's road
     for p in (dot / "settings.json", dot / "local.json"):
-        assert os.stat(p).st_mode & 0o777 == 0o664 and p.read_text() != before[p], p
+        assert p.read_text() != before[p], p
     assert sp.is_symlink() and os.path.islink(local)
     assert json.loads((dot / "settings.json").read_text())["extraKnownMarketplaces"]["thewindstorm"]["autoUpdate"] is True
     assert not list(dot.glob("*.tmp-pitstop"))
     _setup_out(h, monkeypatch, capsys, "--undo")                             # undo
     assert json.loads((dot / "settings.json").read_text()) == json.loads(before[dot / "settings.json"])
     assert json.loads((dot / "local.json").read_text()) == json.loads(before[dot / "local.json"])
-    for p in (dot / "settings.json", dot / "local.json"):
-        assert os.stat(p).st_mode & 0o777 == 0o664
     assert sp.is_symlink() and os.path.islink(local)
-    # a plain file of mode 664 keeps it, through the three roads
-    for name in (sp, type(sp)(local)):
-        text = name.read_text()
-        name.unlink()
-        name.write_text(text)
-        os.chmod(name, 0o664)
-    for words in (("--apply", "--no-auto-tune"), ("--undo",)):
-        _setup_out(h, monkeypatch, capsys, *words)
-        assert [os.stat(x).st_mode & 0o777 for x in (sp, local)] == [0o664, 0o664], words
     # a link to a file that is not there: not written, no file made, the link stays
     for name in (sp, type(sp)(local)):
         name.unlink()
@@ -6369,6 +6444,33 @@ def test_G12_54_a_settings_file_keeps_its_mode_and_a_link_stays_a_link(tmp_path,
         pc.write_person_json(str(sp), {})
     readme = open(os.path.join(ROOT, "README.md"), encoding="utf-8").read()
     assert "The file keeps the mode it has" in readme and "The file and its backups end without" not in readme
+
+
+def test_G12_54_a_settings_file_keeps_its_mode_bits(tmp_path, monkeypatch, capsys):
+    """Row P90, its mode half (a stock guest, 2026-11-26: settings.json 664 became 644): a linked settings file's
+    target, and a plain one, keep mode 664 through setup's road, tuning's road and undo."""
+    if os.name == "nt":
+        pytest.skip("Windows has no Unix permission bits")
+    h = _undo_home(tmp_path, monkeypatch)
+    sp, local = h["sp"], h["local"]
+    dot = tmp_path / "dot"
+    dot.mkdir()
+    for name, link in ((sp, dot / "settings.json"), (type(sp)(local), dot / "local.json")):
+        link.write_text(name.read_text())
+        os.chmod(link, 0o664)
+        name.unlink()
+        name.symlink_to(link)
+    for words in (("--apply", "--no-auto-tune"), ("--undo",)):
+        _setup_out(h, monkeypatch, capsys, *words)
+        assert [os.stat(p).st_mode & 0o777 for p in (dot / "settings.json", dot / "local.json")] == [0o664] * 2, words
+    for name in (sp, type(sp)(local)):                                       # a plain file of mode 664 keeps it
+        text = name.read_text()
+        name.unlink()
+        name.write_text(text)
+        os.chmod(name, 0o664)
+    for words in (("--apply", "--no-auto-tune"), ("--undo",)):
+        _setup_out(h, monkeypatch, capsys, *words)
+        assert [os.stat(x).st_mode & 0o777 for x in (sp, local)] == [0o664, 0o664], words
 
 
 
@@ -6393,7 +6495,7 @@ def test_G12_33_undo_names_by_path_everything_it_leaves(tmp_path, monkeypatch, c
     for p in made:
         assert f"   backup Pit Stop made, left in place: {short(p)}" in out.splitlines(), (p, out)
     assert "bak-pitstop-mine" not in out and mine.read_text() == "the person's"
-    assert os.stat(sp).st_mode & 0o777 == 0o664
+    assert os.name == "nt" or os.stat(sp).st_mode & 0o777 == 0o664     # Windows keeps no such mode
     # a folder daily tuning wrote in, which setup's record does not hold
     other = tmp_path / "tuned-later"
     (other / ".claude").mkdir(parents=True)
@@ -9048,9 +9150,17 @@ def test_G12_23_nothing_setup_writes_names_a_plugin_cache_folder(tmp_path, monke
     (home / ".claude" / "plugins" / "installed_plugins.json").write_text(json.dumps(
         {"plugins": {"windstorm-pit-stop@thewindstorm": [{"scope": "user", "installPath": ROOT}]}}))
     r = subprocess.run([sys.executable, "-I", os.path.join(ROOT, "scripts", "setup.py"), "--apply", "--fleet", "--no-tune-now"],
-                       cwd=str(home / "proj"), env=_child_env({"TMUX_TMPDIR": os.environ["TMUX_TMPDIR"], "HOME": str(home),
+                       cwd=str(home / "proj"), env=_child_env({"TMUX_TMPDIR": os.environ["TMUX_TMPDIR"], "HOME": str(home), "USERPROFILE": str(home),
                                                     "PATH": str(stub), "CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC": "1"}),
                        capture_output=True, text=True, encoding="utf-8", timeout=120)
+    if os.name == "nt":       # no fleet mode, so no launcher, unit or restart.json: what setup does write there is read
+        made = [f for f in (home / ".claude" / "pit-stop").rglob("*") if f.is_file()]
+        assert r.returncode == 0 and {"config.json", "setup-undo.json"} <= {f.name for f in made}, (made, r.stdout[-600:], r.stderr[-300:])
+        for f in made + [x for x in (home / ".claude" / "settings.json",) if x.exists()]:
+            text = f.read_text(encoding="utf-8").replace("\\\\", "/")
+            assert "plugins/cache" not in text and not FIXED_VERSION_FOLDER.search(text) and ROOT.replace("\\", "/") not in text, (f, text)
+        assert not (home / ".config").exists() and not (home / ".claude" / "pit-stop" / "bin").exists()
+        return
     unit_dir = home / ".config" / "systemd" / "user"
     written = [home / ".claude" / "pit-stop" / "bin" / "pit-stop-restart", home / ".claude" / "pit-stop" / "restart.json",
                unit_dir / "pit-stop-restart.service", unit_dir / "pit-stop-restart.timer"]
@@ -9375,6 +9485,8 @@ def test_G12_48_the_launch_agent_and_its_lines_hold_each_value_whole(tmp_path, m
 def test_G12_48_a_value_no_timer_file_can_hold_is_refused_before_the_first_write(tmp_path, where, value, named):
     """Row P74: a value the unit cannot hold is refused by setup --fleet --apply before its first write, in one
     line that names the character and says nothing was made; the home's bytes are read unchanged."""
+    if os.name == "nt":
+        pytest.skip("Windows setup offers no fleet, so there is no timer file to hold the value")
     home = tmp_path / ("ho me" if where != "home" else value)
     stub = tmp_path / (value if where == "path" else "stub")
     (home / "proj").mkdir(parents=True)
@@ -9451,7 +9563,10 @@ def test_G12_59_setup_without_tmux_says_nothing_of_fleet_mode_was_made(tmp_path)
         r = subprocess.run([sys.executable, "-I", os.path.join(ROOT, "scripts", "setup.py"), "--no-tune-now", *words],
                            env=env, cwd=str(h / "proj"), capture_output=True, text=True, encoding="utf-8", timeout=60,
                            stdin=subprocess.DEVNULL)
-        assert r.returncode == 1 and said in r.stdout.splitlines(), (r.stdout[-600:], r.stderr[-300:])
+        if os.name == "nt":                        # there setup says fleet mode is not on Windows, and goes on
+            assert r.returncode == 0 and "fleet mode is not on Windows" in r.stdout, (r.stdout[-600:], r.stderr[-300:])
+        else:
+            assert r.returncode == 1 and said in r.stdout.splitlines(), (r.stdout[-600:], r.stderr[-300:])
         assert "nothing done" not in r.stdout.lower(), r.stdout[-600:]
         cfg = h / ".claude" / "pit-stop" / "config.json"
         assert cfg.exists() == ("--apply" in words)                          # the steps before did write
@@ -9862,10 +9977,11 @@ def test_G4_46_an_unreadable_restart_json_restarts_nothing(tmp_path, monkeypatch
     log line names the file, where the read stopped and the one next step; no value of the file is in it. The step,
     taken as printed, and the file mended: the next run acts with the lists in force and the stop does not come back.
     Not there: today's defaults, every session a candidate."""
+    from _hookshell import posix_sh
     rab, did, log = _p82_run(tmp_path, monkeypatch, None)                    # not there: the defaults, as today
     assert ("handle", "keep-out") in did and ("handle", "off-list") in did and "could not be read" not in log, (did, log)
     rab, did, log = _p82_run(tmp_path, monkeypatch, state)
-    if state == "mode 000" and os.geteuid() == 0:                          # the administrator reads it: the lists hold
+    if state == "mode 000" and (os.name == "nt" or os.geteuid() == 0):     # Windows has no such mode, and the administrator reads it: the lists hold
         assert [d for d in did if d[0] == "handle"] == [("handle", "on-list")] and "could not be read" not in log
         return
     stop = [l for l in log.splitlines() if "restart.json could not be read" in l]
@@ -9877,7 +9993,7 @@ def test_G4_46_an_unreadable_restart_json_restarts_nothing(tmp_path, monkeypatch
     assert "made-up-token" not in log + capsys.readouterr().out and "keep-out" not in stop[0], stop[0]
     step = stop[0].split("The one next step, ", 1)[1].split("; the next run reads it again.", 1)[0]
     if ": " in step:                                                    # a command: run as printed
-        ran = subprocess.run(["sh", "-c", step.split(": ", 1)[1]], capture_output=True, text=True, encoding="utf-8", timeout=60)
+        ran = subprocess.run([posix_sh(), "-c", step.split(": ", 1)[1]], capture_output=True, text=True, encoding="utf-8", timeout=60)
         if state in ("cut short", "a stray comma"):
             line, col = re.search(r"line (\d+), column (\d+)", stop[0]).groups()
             assert ran.returncode != 0 and f"line {line} column {col}" in ran.stderr, (step, ran.stderr)
@@ -10683,13 +10799,12 @@ def test_G6_30_with_no_session_the_claude_on_path_is_what_a_new_session_starts(t
     """The world found: mise's 2.1.341 on PATH through its shim. The newest installed is 2.1.341, never the native
     folder's 2.1.332 (0.6.4 named 2.1.332: on Linux it read PATH only when setup passed it). Read for what is said
     only: which copy an update acts on stays not told (G6.19)."""
-    real = tmp_path / ".local" / "share" / "mise" / "installs" / "claude" / "2.1.341" / "claude"
+    real = tmp_path / ".local" / "share" / "mise" / "installs" / "claude" / "2.1.341" / _exe("claude")
     real.parent.mkdir(parents=True)
-    real.write_text("#!/bin/sh\nexit 0\n")
-    real.chmod(0o755)
+    _claude_file(real, "2.1.341", "#!/bin/sh\nexit 0\n")
     shims = tmp_path / ".local" / "share" / "mise" / "shims"
     shims.mkdir(parents=True)
-    (shims / "claude").symlink_to(real)
+    (shims / _exe("claude")).symlink_to(real)
     pc, im = _no_session_world(tmp_path, monkeypatch, [shims])
     assert im.find_claude() == (None, None)          # G6.19 holds: no update acts on the PATH's claude
     assert pc.newest_local_version() == "2.1.341"
@@ -12991,10 +13106,20 @@ def test_G9_18_the_checkup_runs_no_claude_agents_and_says_what_it_could_not_tell
     pc, ck, proj = _checkup(tmp_path, monkeypatch)
     runs = tmp_path / "claude-runs.txt"
     stub = tmp_path / ".local" / "share" / "claude" / "versions" / "2.1.322"
-    stub.write_text(f"#!/bin/sh\necho \"$@\" >> '{runs}'\necho '[]'\n")
-    stub.chmod(0o755)
+    if os.name == "nt":
+        for f in (stub, tmp_path / ".local" / "bin" / "claude.exe"):
+            shutil.copyfile(_win_claude("2.1.322", str(runs)), f)
+    else:
+        stub.write_text(f"#!/bin/sh\necho \"$@\" >> '{runs}'\necho '[]'\n")
+        stub.chmod(0o755)
     assert pc.cli_sessions() == [] and runs.read_text().split() == ["agents", "--json"]   # premise: the fallback runs it
     runs.unlink()
+
+    def started():
+        """What the checkup started claude with. On Windows the native install is not known as one yet (row P147), so
+        its version is asked of the program; that start is allowed there until then, and no other."""
+        lines = runs.read_text().splitlines() if runs.exists() else []
+        return [x for x in lines if os.name != "nt" or x != "--version"]
     monkeypatch.chdir(proj)
     monkeypatch.setattr(sys, "argv", ["checkup.py", "--no-save"])
     said = "Could not tell which sessions are waiting"
@@ -13008,15 +13133,15 @@ def test_G9_18_the_checkup_runs_no_claude_agents_and_says_what_it_could_not_tell
         return capsys.readouterr().out
 
     text = world("idle")                                                       # a registry with statuses
-    assert not runs.exists() and said not in text, (runs.read_text() if runs.exists() else "", text)
+    assert started() == [] and said not in text, (started(), text)
     text = world(None)                                                         # a registry with none: the old fallback
-    assert not runs.exists(), runs.read_text()
+    assert started() == [], started()
     line = [x for x in text.split("\n") if x.startswith(said)]
     assert line and "/pit-stop status" in line[0] and "asks Claude Code itself" in line[0], text
     monkeypatch.setattr(pc, "registry_sessions", lambda: {})                 # no record at all: never "none running"
     assert ck.main() == 0
     text = capsys.readouterr().out
-    assert not runs.exists(), runs.read_text()
+    assert started() == [], started()
     assert "The session list from claude was not read" in text and "asks Claude Code itself" in text, text
     assert "0 Claude Code sessions running" not in text and said not in text, text
     readme = open(os.path.join(ROOT, "README.md"), encoding="utf-8").read()
@@ -13401,7 +13526,7 @@ def test_G6_42_which_claude_code_is_said_from_what_was_read(tmp_path, monkeypatc
     # on Windows a claude found (on the PATH, by setup's path_env, or kept) tells which it is: a listed session whose
     # program is not read changes no line of describe() and not update_plan()'s answer (seen at the first cure, 12-13)
     im_, path, work = _oc3(tmp_path / "w", monkeypatch)
-    claude, kept = os.path.join(path, "claude"), tmp_path / "w" / "kept.json"
+    claude, kept = os.path.join(path, _exe("claude")), tmp_path / "w" / "kept.json"
     kept.write_text(json.dumps({"path": claude}))
     monkeypatch.setattr(im, "os", _OsNamed("nt"))
     monkeypatch.setattr(pc, "SESSIONS", str(one))
@@ -13905,7 +14030,7 @@ def test_G4_90_a_mismatch_presses_no_key_on_a_box_it_has_not_read(tmp_path, monk
     assert "Ctrl-U clears it, one line at a press" in words, words
     r = run("after-words", note, note + " hi")
     assert "Ctrl-U clears it, one line at a press" in r["told"][0], r["told"]
-    src = open(os.path.join(ROOT, "scripts", "restart_at_break.py")).read()
+    src = open(os.path.join(ROOT, "scripts", "restart_at_break.py"), encoding="utf-8").read()
     assert src.count("Ctrl-U clears it") == src.count("Ctrl-U clears it, one line at a press") >= 5, "Ctrl-U wording"
 
 
