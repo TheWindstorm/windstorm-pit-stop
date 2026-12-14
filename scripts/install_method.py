@@ -34,7 +34,6 @@ if sys.version_info < (3, 9):   # row P66: the floor, read before anything else;
 import json
 import os
 import re
-import shutil
 import subprocess
 sys.dont_write_bytecode = True   # rule 23: no __pycache__ beside the plugin's code (G12.9)
 os.umask(os.umask(0) | 0o022)   # rule 28: nothing we make has group or other write (G12.12)
@@ -161,6 +160,8 @@ def version_by_running(path, run=None):
     folder (mise_version). Else one run of a program per read, its answer kept while the program file is the same."""
     if pc.runs_mise(path):
         return mise_version(path)
+    if pc.cmd_refused(path):      # G6.44: never started; describe() says why
+        return None
     key = None
     if run is None:
         try:
@@ -218,8 +219,8 @@ def _is_claude(path):
 
 
 def _ps(pid, what):
-    r = subprocess.run(["ps", "-ww", "-o", f"{what}=", "-p", str(pid)], capture_output=True, text=True, timeout=10,
-                       stdin=subprocess.DEVNULL)
+    r = subprocess.run(pc.by_full_path(["ps", "-ww", "-o", f"{what}=", "-p", str(pid)]), capture_output=True, text=True,
+                       timeout=10, stdin=subprocess.DEVNULL)
     return (r.stdout or "").strip()
 
 
@@ -322,7 +323,7 @@ def _places(path_env=None):
              os.path.join(h, ".nix-profile", "bin"), *SYSTEM_PLACES]
     out = []
     for d in dirs:
-        p = shutil.which("claude", path=d) if d and os.path.isabs(d) else None
+        p = pc.on_path("claude", d) if d and os.path.isabs(d) else None
         if p and p not in out:
             out.append(p)
     return out
@@ -358,7 +359,7 @@ def find_install(path_env=None, programs=None):
     for p in progs:
         groups.setdefault(install_key(p), []).append(p)
     state, kept, kept_why = kept_claude()
-    own = shutil.which("claude", path=path_env) if path_env is not None or os.name == "nt" else None
+    own = pc.on_path("claude", path_env) if path_env is not None or os.name == "nt" else None
     if os.name == "nt" and not progs and (own or kept):
         why = None      # G6.42: there the list's reason counts only where neither own nor kept told which claude it is
     places = ([own] if own else []) + ([kept] if kept else []) + _places(path_env)
@@ -637,7 +638,7 @@ def switched_off_by_owner(env=None, settings=None):
     return None
 
 
-def update_plan(m, cfg=None, which=shutil.which, env=None, settings=None):
+def update_plan(m, cfg=None, which=pc.on_path, env=None, settings=None):
     """What Pit Stop may run to bring this machine's Claude Code to the newest release:
     (argv, None) or (None, why not). Never sudo, never a project's own pin, never against the
     owner's word (hold_claude_version, or Claude Code's updater switched off). Pure but for CFG
@@ -721,7 +722,8 @@ def describe(m, now=None, paths=True, behind_s=None):
     PATHS False: no file paths (a page to show others: a project's own pin file names the project)."""
     now = time.time() if now is None else now
     name = NAMES.get(m["method"])
-    out = [f"Claude Code here: {m['installed'] or 'version unknown'}"
+    no = pc.cmd_refused(m.get("path"))      # G6.44
+    out = [f"Claude Code here: {m['installed'] or ('version not read: ' + no if no else 'version unknown')}"
            + (f", installed with {name}" if name else ", installed in a way Pit Stop does not know")
            + (f" ({m['real'].replace(pc.HOME, '~')})" if m.get("real") and paths else "" if m.get("real")
               else " (no claude found on PATH)")]

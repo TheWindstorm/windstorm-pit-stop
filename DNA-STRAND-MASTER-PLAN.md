@@ -565,6 +565,10 @@ Pit Stop tells which way Claude Code was installed on a machine, which version a
 
 **G6.43 The update line names /restart only where Claude Code has it.** `hooks/stop_pit_stop.py` names /restart only for a session whose program is the native install on macOS or Linux, not WSL; elsewhere, or where the program cannot be read, it says end at a break and `claude --resume`. No new program runs at a Stop: the kind comes from the program path read for the version. README's table row matches. Row P232. Proof: `test_G6_43_the_update_line_names_restart_only_where_claude_code_has_it`.
 
+**G6.44 A .cmd Command Prompt would misread is not started, and why is said.** On Windows `cmd_refused()` in `scripts/pitstop_common.py` refuses a .cmd or .bat whose path holds any sign but letters, digits, space and `_ - . ~ ' \ / :`, and `( )` beside a space. `version_by_running()` and `cli_sessions()` then start nothing; `describe()` and the sessions reason name the sign. An .exe is never refused. Row P233. Proof: `test_G6_44_a_cmd_file_command_prompt_would_misread_is_not_started_and_why_is_said`.
+
+**G6.45 A program in the current folder is never taken for the one on PATH.** On Windows `on_path()` in `scripts/pitstop_common.py` is the only lookup: PATH folders named in full, PATHEXT's endings. `by_full_path()` gives it to starts by a bare name. Importing the module sets `NoDefaultCurrentDirectoryInExePath`, which children inherit. `main()` in `scripts/restart_at_break.py` ends on Windows first, so its bare `claude plugin`, `git` and `systemctl` starts stay; that switch holds them. Row P234. Proof: `test_G6_45_a_program_in_the_current_folder_is_never_taken_for_the_one_on_path`, `test_G6_45_on_windows_the_restart_helper_stops_before_anything`.
+
 ### G7 Pit Stop keeps itself current
 
 Pit Stop switches on Claude Code's own updates for the marketplace it came from, brings plugins up to date with Claude Code's plugin commands before the helper restarts anyone, and tells a session once per version that a newer Claude Code is installed.

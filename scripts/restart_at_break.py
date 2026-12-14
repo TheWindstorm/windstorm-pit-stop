@@ -130,7 +130,6 @@ import fnmatch
 import json
 import os
 import re
-import shutil
 import subprocess
 sys.dont_write_bytecode = True   # rule 23: no __pycache__ beside the plugin's code (G12.9)
 os.umask(os.umask(0) | 0o022)   # rule 28: nothing we make has group or other write (G12.12)
@@ -306,7 +305,7 @@ def tmux(*args):
     if TMUX_SILENT:   # G4.92 (row P230): after a call with no answer, no further read or key in that run, in any step
         raise TmuxSilent(base + list(args), 0)
     try:
-        return subprocess.run(base + list(args), capture_output=True, text=True, timeout=TMUX_LIMIT, env=env)
+        return subprocess.run(pc.by_full_path(base + list(args)), capture_output=True, text=True, timeout=TMUX_LIMIT, env=env)
     except subprocess.TimeoutExpired:   # G4.43: kept for the run, so no other session is read or typed into
         TMUX_SILENT.append(args[0] if args else "tmux")
         raise
@@ -396,7 +395,7 @@ def herdr_bin(cfg):
         return os.path.expanduser(v.strip())
     if v is not True:
         return None
-    found = shutil.which("herdr")
+    found = pc.on_path("herdr")
     if found:
         return found
     local = os.path.expanduser("~/.local/bin/herdr")
@@ -425,7 +424,8 @@ def herdr_targets(cfg):
     if not b:
         return {}
     try:
-        r = subprocess.run([b, "agent", "list"], capture_output=True, text=True, timeout=20, stdin=subprocess.DEVNULL)
+        r = subprocess.run(pc.by_full_path([b, "agent", "list"]), capture_output=True, text=True, timeout=20,
+                           stdin=subprocess.DEVNULL)
         d = json.loads(r.stdout) if r.returncode == 0 else None
     except (OSError, subprocess.SubprocessError, ValueError) as e:
         log(f"herdr: cannot list agents ({type(e).__name__}); no Herdr panes this run")
@@ -438,15 +438,15 @@ def herdr_targets(cfg):
 
 
 def herdr(*args):
-    return subprocess.run([HERDR_BIN or "herdr"] + list(args), capture_output=True, text=True, timeout=15,
-                          stdin=subprocess.DEVNULL)
+    return subprocess.run(pc.by_full_path([HERDR_BIN or "herdr"] + list(args)), capture_output=True, text=True,
+                          timeout=15, stdin=subprocess.DEVNULL)
 
 
 def pid_tty(pid):
     try:
         return os.readlink(f"/proc/{pid}/fd/0")
     except OSError:
-        r = subprocess.run(["ps", "-o", "tty=", "-p", str(pid)], capture_output=True, text=True)
+        r = subprocess.run(pc.by_full_path(["ps", "-o", "tty=", "-p", str(pid)]), capture_output=True, text=True)
         t = r.stdout.strip()
         return f"/dev/{t}" if t and t != "??" else None
 
@@ -897,7 +897,7 @@ def note_typing(mmf, sent, why, now):
 
 def notify(msg):
     if CFG["notify_command"] and LIVE:
-        subprocess.run(list(CFG["notify_command"]) + [msg], timeout=30)
+        subprocess.run(pc.by_full_path(list(CFG["notify_command"]) + [msg]), timeout=30)
 
 
 def transcript_path(s):
@@ -1628,8 +1628,8 @@ def process_id(pid):
             with open(f"/proc/{pid}/stat") as f:
                 began = f.read().rsplit(")", 1)[1].split()[19]
         else:
-            began = subprocess.run(["ps", "-o", "lstart=", "-p", str(pid)], capture_output=True, text=True,
-                                   timeout=10).stdout.strip()
+            began = subprocess.run(pc.by_full_path(["ps", "-o", "lstart=", "-p", str(pid)]), capture_output=True,
+                                   text=True, timeout=10).stdout.strip()
         return [pid, began, pc.pid_version(pid) or ""] if began else None
     except (OSError, ValueError, TypeError, IndexError, subprocess.SubprocessError):
         return None
@@ -2777,6 +2777,9 @@ def judged_newest(native):
 
 
 def main():
+    if sys.platform == "win32":   # G6.45: fleet mode is not on Windows; first of all, so nothing is read, started or written
+        print(f"{ts()} {pc.FLEET_WIN_SAID} Nothing done.")
+        return
     del TMUX_SILENT[:]   # G4.43: each run asks tmux afresh
     bad = unknown_options()
     if bad:

@@ -3170,6 +3170,34 @@
    "proven": "2026-12-17, seen once, on a Mac of ours with Claude Code 2.1.351 from the native installer, the scripts of 711e006 read beside those of v0.6.4.1 by a read-only probe (macOS's own Python 3.9.6, its temporary folder removed after): four running sessions whose program file is `versions/bundles/2.1.351@<id>/claude.app/Contents/MacOS/claude` read native 2.1.351, where v0.6.4.1 read each as another install (\"other\", \"claude\"); a fifth session, whose program file is the plain `versions/2.1.341`, read native 2.1.341 by both.",
    "moved_why": "",
    "moved_by_person": ""
+  },
+  {
+   "id": "P233",
+   "codon": "G6.44",
+   "issue": 320,
+   "owner": "maintainer",
+   "first_ship_in": "0.6.5",
+   "ship_in": "0.6.5",
+   "seen": "2026-12-14, on a Windows 11 test account with Python 3.13.17 and a stand-in `claude.cmd` (npm installs Claude Code on Windows as a `.cmd`): Windows starts a .cmd or .bat file through Command Prompt, also when a program starts it from a list with no shell, and Command Prompt reads signs in the file's own path. With `&`, `(`, `)`, `^`, `%`, `=` or `,` in the name of the folder that holds it, `claude.cmd` was not started, neither for its version (`version_by_running()` in `scripts/install_method.py`, also in 0.6.4) nor for the list of sessions (`cli_sessions()` in `scripts/pitstop_common.py`, on the 0.6.5 rows). In a folder named `a&echo.RAN-INSTEAD` the words after the `&` ran as a command of their own and the call ended 0. Both reads then said nothing: the version was \"unknown\" and the list \"not read\", with no reason. Plain names, `'` and `!` worked. Where the path also holds a space, Python hands it over in quotes, and v0.6.4 read the version in `Program Files (x86)`, and with `!`, `=`, `,`, `[`, `]`, `@`, `#` or `+` (seen the same day, Python 3.9.13 and 3.13.17). There `%` still failed; `&` and `^` worked with a one-line stand-in and failed with one written as npm writes its own `claude.cmd`, and with `&` a part of the folder's name ran as a command.",
+   "promise": "On Windows, a `claude` that is a .cmd or .bat file is started only where its whole path is letters, digits, spaces and `_ - . ~ ' \\ / :`, and `( )` where the path also holds a space, as in `Program Files (x86)`. Any other sign, also one that worked when tried (`!`, or `=`, `,`, `[`, `]`, `@`, `#`, `+` beside a space), means it is not started, for its version or for the list of sessions, and Pit Stop says so with the sign it saw. An .exe is started whatever its path holds. Nothing changes on macOS or Linux.",
+   "test": "test_G6_44_a_cmd_file_command_prompt_would_misread_is_not_started_and_why_is_said",
+   "proven": "",
+   "moved_why": "",
+   "moved_by_person": ""
+  },
+  {
+   "id": "P234",
+   "codon": "G6.45",
+   "issue": 321,
+   "owner": "maintainer",
+   "first_ship_in": "0.6.5",
+   "ship_in": "0.6.5",
+   "seen": "2026-12-14, on a Windows 11 test account, with v0.6.4, stand-in programs only, and Python 3.9.13, 3.11.9, 3.13.17 and 3.14.2: a project folder held a `claude.cmd`, and the person's own `claude` stood on the PATH. Run in that folder, the checkup, status, the report and setup (its plan and `--apply`) started the project's `claude.cmd`, with the person's rights; where the person's own was a .cmd too, it was never asked. Python's lookup (`shutil.which`) reads the current folder before the PATH on Windows, and Windows does the same for a program named without its folder: status started a `tmux.exe` and `setup --undo` a `crontab.exe` lying in the project. The restart helper's dry run (`scripts/restart_at_break.py`, which `/pit-stop setup` and `/pit-stop restart` tell the agent to run) did not stop on Windows: with one session running, it and status started the project's `tmux.exe`, `ps.exe` and `claude.cmd`, and with `\"herdr\": true` in `restart.json` also its `herdr.cmd`. The three hooks and the daily tune started none of them. With Windows' own switch against this, `NoDefaultCurrentDirectoryInExePath`, set, Python 3.13 and 3.14 started nothing of the project's, while on 3.9 and 3.11 the four commands above still started its `claude.cmd`, and status its `herdr.cmd`. Claude Code sets that switch for what it runs (read in the 2.1.346 program, not seen); a terminal of the person's own does not have it. The same lookup is in the code of every release back to 0.5.3, the oldest tag.",
+   "promise": "On Windows, Pit Stop starts a program only by the full path of the one found in a folder the PATH names in full, with the endings PATHEXT lists. The current folder is never looked in, nor an empty or relative PATH entry, on any Python from 3.9 on, with or without Windows' switch; a program found nowhere is said as not found. Pit Stop also sets that switch for itself and every program it starts, so a `claude.cmd` that starts `node` does not take one from the project. A folder the person put on the PATH by its full name still counts. The restart helper says that fleet mode is not on Windows and ends there, before it reads, starts or writes anything.",
+   "test": "test_G6_45_a_program_in_the_current_folder_is_never_taken_for_the_one_on_path",
+   "proven": "",
+   "moved_why": "",
+   "moved_by_person": ""
   }
  ],
  "declined": []

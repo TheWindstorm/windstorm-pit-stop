@@ -9,6 +9,7 @@ import glob
 import json
 import os
 import re
+import shutil
 import stat
 import subprocess
 import sys
@@ -23,6 +24,12 @@ for _io in ((sys.stdout, sys.stderr, sys.stdin) if sys.platform == "win32" else 
         _io.reconfigure(encoding="utf-8", errors="replace")
     except Exception:   # noqa: BLE001  no stream (pythonw), or not a text stream: nothing to set
         pass
+# G6.45: on Windows a program is never looked for in the current folder (a project's own claude.cmd, or a node.cmd that
+# npm's claude.cmd would start). Windows' own switch, read by Command Prompt and Python 3.12 on; on_path() does the rest.
+if sys.platform == "win32":
+    os.environ["NoDefaultCurrentDirectoryInExePath"] = "1"
+
+
 # A reader that stops reading (`| head`, a closed hook pipe) never changes how a run ends: a write or flush that
 # finds it gone (BrokenPipeError; OSError EINVAL on Windows) points that stream at the null device and the run goes
 # on, so it ends with its own exit code, no traceback, and Python's own flush at exit finds nothing to fail on.
@@ -507,8 +514,8 @@ def newest_local_version(run_ok=True):
         import install_method as im
         link, real = im.find_claude()
         if not real:      # G6.30: no session and nothing kept: the claude the caller's PATH starts. Read for what is
-            import shutil  # said only; an update never acts on it (G6.19: which copy to update is not told then)
-            link = shutil.which("claude")
+            # said only; an update never acts on it (G6.19: which copy to update is not told then)
+            link = on_path("claude")
             real = os.path.realpath(link) if link else None
         if not real:
             return None
@@ -1066,17 +1073,61 @@ def sessions_folder():
     return "listed", bad
 
 
+def on_path(name, path=None):
+    """The program a person's own shell starts for NAME: the first PATH folder (PATH, or this process's) that holds it.
+    On Windows our own lookup (G6.45): Python's reads the current folder before PATH there, so a claude.cmd lying in a
+    project would be started. Only a folder named in full counts, and only a name PATHEXT says can be started."""
+    if sys.platform != "win32":
+        return shutil.which(name) if path is None else shutil.which(name, path=path)   # own lookup is for Windows only
+    exts = [e for e in (os.environ.get("PATHEXT") or ".COM;.EXE;.BAT;.CMD").split(";") if e]
+    names = ([name] if name.lower().endswith(tuple(e.lower() for e in exts)) else []) + [name + e for e in exts]
+    for d in (os.environ.get("PATH", "") if path is None else path).split(os.pathsep):
+        for n in names if d and os.path.isabs(d) else ():
+            if os.path.isfile(os.path.join(d, n)):
+                return os.path.join(d, n)
+    return None
+
+
+def by_full_path(cmd):
+    """CMD with its program by full path on Windows, where a bare name is looked for in the current folder first
+    (G6.45). FileNotFoundError where no PATH folder holds it, as for any program that is not there."""
+    if sys.platform != "win32":
+        return cmd
+    prog = cmd[0] if os.path.isabs(cmd[0]) else on_path(cmd[0])
+    if not prog or cmd_refused(prog):
+        raise FileNotFoundError(cmd[0])
+    return [prog, *cmd[1:]]
+
+
+_CMD_READS = re.compile(r"[^\w \\:/.\-~']")     # in a .cmd's path, Command Prompt can take any other character for its own
+
+
+def cmd_refused(prog):
+    """G6.44: why PROG is not started, or None. Windows runs a .cmd or .bat through Command Prompt, even from a list
+    call; in a folder named "a&b" the rest of the name runs as a command of its own and the call can end 0. A path with a
+    space is handed over in quotes: ( ) are then read as a name ("Program Files (x86)"), while npm's own claude.cmd still
+    breaks on & and ^ there, and % is read inside quotes too."""
+    if sys.platform != "win32" or not str(prog or "").lower().endswith((".cmd", ".bat")):
+        return None
+    odd = " ".join(sorted(set(_CMD_READS.findall(prog)) - set("()" if " " in prog else ""), key=lambda c: ("&()^%,=".find(c) % 99, c)))
+    return odd and (f"claude here is a {prog[-4:].lower()} file and its path holds {odd}, and Pit Stop starts a .cmd file only "
+                    "where its path has no sign Command Prompt could take for its own, so it was not started") or None
+
+
 def cli_sessions(timeout=30):
     """Rows from `claude agents --json`, the documented listing of running
     sessions (cwd, kind, name, pid, sessionId, startedAt, status), or None.
-    None, with nothing run, where the claude on PATH is mise's (G6.35); then CLI_NOT_READ says so."""
-    import shutil
+    None, with nothing run, where the claude on PATH is mise's (G6.35) or a .cmd that Command Prompt would misread
+    (G6.44); then CLI_NOT_READ says so."""
     global CLI_NOT_READ
     CLI_NOT_READ = None
     try:
-        prog = shutil.which("claude")
+        prog = on_path("claude")
     except Exception:   # noqa: BLE001 (no program found is the answer)
         prog = None
+    if cmd_refused(prog):
+        CLI_NOT_READ = f"The session list from claude was not read: {cmd_refused(prog)}; whether any session runs is not known"
+        return None
     if prog and runs_mise(prog):
         CLI_NOT_READ = CLI_MISE_SAID
         return None

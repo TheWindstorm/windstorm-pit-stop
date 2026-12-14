@@ -5176,7 +5176,7 @@ def test_G6_19_the_claude_named_is_the_one_sessions_run(tmp_path, monkeypatch):
         monkeypatch.setattr(pc, k, v)
     monkeypatch.setenv("PATH", f"{npm_bin}{os.pathsep}{os.environ['PATH'].split(os.pathsep)[0]}")   # the timer's: npm first
     shutil_which = sh.which
-    monkeypatch.setattr(im.shutil, "which", lambda n, path=None: None if n == "claude" and path and "stubs" in path
+    monkeypatch.setattr(sh, "which", lambda n, path=None: None if n == "claude" and path and "stubs" in path
                         else shutil_which(n, path=path))
     rel = dict(now=1000, fetch=lambda ch: "2.1.333", allowed=True, write=False)
     procs = []
@@ -7546,7 +7546,7 @@ def test_G4_36_herdr_is_opt_in_tmux_wins_and_a_missing_herdr_changes_nothing(tmp
         calls.append(argv)
         return _Run(listed)
     monkeypatch.setattr(rab.subprocess, "run", run)
-    monkeypatch.setattr(rab.shutil, "which", lambda n: None)
+    monkeypatch.setattr(shutil, "which", lambda n: None)
     monkeypatch.setenv("HOME", str(tmp_path))                         # no ~/.local/bin/herdr
     # off unless switched on: missing key, false, null; nothing is run
     for cfg in ({}, {"herdr": False}, {"herdr": None}, {"herdr": ""}):
@@ -7559,7 +7559,7 @@ def test_G4_36_herdr_is_opt_in_tmux_wins_and_a_missing_herdr_changes_nothing(tmp
     local.write_text("#!/bin/sh\n")
     local.chmod(0o755)
     assert rab.herdr_bin({"herdr": True}) == str(local)
-    monkeypatch.setattr(rab.shutil, "which", lambda n: "/usr/bin/herdr")
+    monkeypatch.setattr(shutil, "which", lambda n: "/usr/bin/herdr")
     assert rab.herdr_bin({"herdr": True}) == "/usr/bin/herdr" and rab.herdr_bin({"herdr": "/opt/h"}) == "/opt/h"
     assert rab.herdr_targets({"herdr": "/opt/h"}) == {SID + "01": "herdr://w1:p1", SID + "03": "herdr://w1:p3"}
     assert calls[-1] == ["/opt/h", "agent", "list"]
@@ -13937,6 +13937,158 @@ def _p52_no_next_tmux_step(line):
     low = line.lower()
     return not re.search(r"\btmux (ls|list-|kill-|attach|new|has-|start|-l |-s )", low) and "missing" not in low \
         and "on path" not in low and "not found" not in low
+
+
+def test_G6_44_a_cmd_file_command_prompt_would_misread_is_not_started_and_why_is_said(tmp_path, monkeypatch):
+    """G6.44 (seen 2026-12-14 on a Windows 11 test account): Windows starts a .cmd or .bat through Command Prompt, even
+    from a list call. In a folder named "a&echo.X" claude.cmd never started, the echo ran as a command of its own and the
+    call ended 0; with ( ) ^ % = or , it did not start either. Both reads answered nothing, with no reason."""
+    import types
+    sys.path.insert(0, os.path.join(ROOT, "scripts"))
+    import install_method as im
+    import pitstop_common as pc
+    monkeypatch.setattr(pc, "sys", _WinView())
+    monkeypatch.setattr(pc, "registry_sessions", lambda: {})
+    ran, at = [], {}
+
+    def run(cmd, **k):
+        ran.append(cmd)
+        return types.SimpleNamespace(returncode=0, stdout="2.1.340 (Claude Code)" if cmd[-1] == "--version" else "[]", stderr="")
+    monkeypatch.setattr(pc, "subprocess", types.SimpleNamespace(run=run, DEVNULL=None, SubprocessError=subprocess.SubprocessError))
+    monkeypatch.setattr(shutil, "which", lambda n, *a, **k: at["claude"])
+    monkeypatch.setattr(pc, "on_path", lambda n, path=None: at["claude"], raising=False)
+    for name, shown in (("a&echo.X", "&"), ("p(1)", "( )"), ("x^y", "^"), ("50%TEMP%", "%"), ("e=f,g", ", =")):
+        for ext in (".cmd", ".CMD", ".bat"):
+            at["claude"] = "C:\\Users\\u\\" + name + "\\claude" + ext
+            ran.clear()
+            assert pc.cli_sessions() is None and pc.live_sessions() == ([], "not read"), name
+            assert pc.CLI_NOT_READ and f"holds {shown}" in pc.CLI_NOT_READ and "not started" in pc.CLI_NOT_READ, pc.CLI_NOT_READ
+            assert im.version_by_running(at["claude"], run) is None
+            assert ran == [], (name, ran)
+            said = im.describe({"method": "unknown", "installed": None, "path": at["claude"], "real": at["claude"], "released": None,
+                                "behind": False, "channel": "latest", "update": None, "who": "unknown", "pin": [None, None]})
+            assert "version unknown" not in said[0] and f"holds {shown}" in said[0], said
+    for name, shown in (("R & D (x86)", "&"), ("x ^ (y)", "^"), ("50 %TEMP%", "%")):   # a space lets only ( ) through
+        assert f"holds {shown}, and" in pc.cmd_refused("C:\\Users\\u\\" + name + "\\claude.cmd"), name
+    for ok in ("C:\\Users\\Jos\u00e9 O'Neil\\two words_1-2~3\\claude.cmd", "C:\\Program Files (x86)\\nodejs\\claude.cmd",
+               "C:\\Users\\u\\a&b\\claude.exe"):                                       # an .exe has no Command Prompt
+        at["claude"] = ok
+        ran.clear()
+        assert pc.cli_sessions() == [] and pc.CLI_NOT_READ is None and im.version_by_running(ok, run) == "2.1.340"
+        assert ran == [[ok, "agents", "--json"], [ok, "--version"]], ran
+    monkeypatch.setattr(pc, "sys", _PosixView())                          # elsewhere such a name is only a name
+    at["claude"], _ = "/home/you/a&b(1)/claude.cmd", ran.clear()
+    assert pc.cli_sessions() == [] and im.version_by_running(at["claude"], run) == "2.1.340" and len(ran) == 2
+
+
+def test_G6_45_a_program_in_the_current_folder_is_never_taken_for_the_one_on_path(tmp_path, monkeypatch):
+    """G6.45 (seen 2026-12-14 on a Windows 11 test account, Python 3.13): Python's own lookup reads the current folder
+    before PATH on Windows, so a claude.cmd lying in a project was started in place of the installed one."""
+    sys.path.insert(0, os.path.join(ROOT, "scripts"))
+    import install_method as im
+    import pitstop_common as pc
+    proj, real, home = tmp_path / "someones-project", tmp_path / "real", tmp_path / "home"
+    for d in (proj, real, home):
+        d.mkdir()
+
+    def put(folder, who):
+        f = folder / "claude.CMD"
+        f.write_bytes(f'@echo off\r\necho %1 >> "{tmp_path / who}.txt"\r\nif "%1"=="--version" (echo 2.1.340) else (echo [])\r\n'.encode())
+        os.chmod(f, 0o755)
+        return str(f)
+    theirs, ours = put(proj, "project"), put(real, "ours")
+    monkeypatch.chdir(proj)
+    monkeypatch.setenv("PATHEXT", ".EXE;.CMD")
+    with monkeypatch.context() as m:
+        m.setattr(pc, "sys", _WinView())
+        for path in (str(real), os.pathsep.join(["", ".", str(real)]), os.pathsep.join(["someones-project", str(real)])):
+            assert pc.on_path("claude", path) == ours, path
+            m.setenv("PATH", path)
+            assert pc.on_path("claude") == ours, path
+        for path in ("", ".", str(home)):
+            assert pc.on_path("claude", path) is None, path
+        assert pc.on_path("claude", str(proj)) == theirs           # premise: a folder the person put on PATH counts
+        assert pc.on_path("claude.CMD", str(real)) == ours and pc.on_path("claude.txt", str(real)) is None
+        assert [p for p in im._places(str(real)) if "someones-project" in os.path.abspath(p)] == []
+    import setup as su                                              # a program named without its folder: the same lookup
+    for n in ("crontab", "ps", "tmux", "systemctl"):
+        (proj / (n + ".EXE")).write_bytes(b"not a program")
+    (real / "ps.EXE").write_bytes(b"not a program")
+    with monkeypatch.context() as m:
+        ran = []
+        m.setattr(pc, "sys", _WinView())
+        m.setenv("PATH", str(real))
+        m.setattr(subprocess, "run", lambda cmd, **k: ran.append(list(cmd)) or subprocess.CompletedProcess(cmd, 0, "", ""))
+        assert [su.run([n, "x"]) for n in ("crontab", "tmux", "systemctl")] == [None] * 3 and ran == [], ran
+        assert su.run(["ps", "x"]).returncode == 0 and im._ps(1, "comm") == "", ran
+        assert [c[0] for c in ran] == [str(real / "ps.EXE")] * 2, ran
+        import needs_you as ny
+        ran.clear()
+        (proj / "python.exe").write_bytes(b"not a program")
+        assert ny.hook_python_answers(path=os.pathsep.join(["", ".", str(home)])) is False and ran == [], ran
+    left = []                                                       # no other lookup reads PATH in what runs on Windows
+    for d in ("scripts", "hooks"):
+        for n in sorted(os.listdir(os.path.join(ROOT, d))):
+            if n.endswith(".py") and n != "release_check.py":   # the maintainer's release tool, run in our own folders
+                for i, l in enumerate(open(os.path.join(ROOT, d, n), encoding="utf-8"), 1):
+                    if "shutil.which" in l.split("#")[0] and "own lookup" not in l:
+                        left.append(f"{n}:{i}: {l.strip()}")
+    assert left == [], left
+    if sys.platform != "win32":
+        return
+    env = _child_env({k: os.environ[k] for k in ("TEMP", "TMP", "PATHEXT") if k in os.environ})
+    env.update(USERPROFILE=str(home), HOME=str(home), CLAUDE_CONFIG_DIR=str(home / ".claude"), TMUX_TMPDIR=os.environ["TMUX_TMPDIR"],
+               PATH=str(real) + os.pathsep + os.path.join(os.environ["SYSTEMROOT"], "System32"), CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC="1")
+    for script in ("checkup.py", "needs_you.py", "report.py", "setup.py"):
+        subprocess.run([sys.executable, "-I", os.path.join(ROOT, "scripts", script)], cwd=str(proj), env=env, capture_output=True,
+                       stdin=subprocess.DEVNULL, timeout=120)
+        assert not (tmp_path / "project.txt").exists(), script
+    assert (tmp_path / "ours.txt").exists()                        # premise: the installed one was asked
+    r = subprocess.run([sys.executable, "-I", "-c", f"import sys, os; sys.path.insert(0, {os.path.join(ROOT, 'scripts')!r}); "
+                        "import pitstop_common; print(os.environ.get('NoDefaultCurrentDirectoryInExePath'))"], env=env, capture_output=True,
+                       text=True, encoding="utf-8")
+    assert r.stdout.strip() == "1", r.stdout + r.stderr            # a .cmd we start looks for its own programs the same way
+
+
+def test_G6_45_on_windows_the_restart_helper_stops_before_anything(tmp_path, monkeypatch, capsys):
+    """G6.45: fleet mode is not on Windows, so the helper, which the skill runs as a dry run, says so and ends there: no
+    program started, no file made, also with --live and "herdr" on. Status loads the helper's code for its own reads, so
+    tmux, ps and herdr are looked for there as everywhere else: never in the current folder."""
+    rab = _rab(tmp_path, monkeypatch)
+    import pitstop_common as pc
+    proj, real = tmp_path / "someones-project", tmp_path / "real"
+    for d in (proj, real):
+        d.mkdir()
+    for n in ("tmux.EXE", "ps.EXE", "herdr.CMD", "notify.CMD"):
+        (proj / n).write_bytes(b"not a program")
+    monkeypatch.chdir(proj)
+    monkeypatch.setenv("PATHEXT", ".EXE;.CMD")
+    monkeypatch.setenv("PATH", os.pathsep.join(["", ".", str(real)]))
+    monkeypatch.setenv("HOME", str(tmp_path / "no-home"))
+    monkeypatch.setenv("USERPROFILE", str(tmp_path / "no-home"))
+    ran = []
+    monkeypatch.setattr(subprocess, "run", lambda cmd, **k: ran.append(list(cmd)) or subprocess.CompletedProcess(cmd, 0, "", ""))
+    monkeypatch.setattr(subprocess, "Popen", lambda cmd, **k: ran.append(list(cmd)))
+    monkeypatch.setattr(pc, "sys", _WinView())
+    monkeypatch.setattr(rab, "sys", _WinView())
+    monkeypatch.setattr(rab, "CFG", dict(rab.CFG, herdr=True, notify_command=["notify"]))
+    was = sorted(str(p) for p in tmp_path.rglob("*"))
+    for live in (False, True):
+        monkeypatch.setattr(rab, "LIVE", live)
+        capsys.readouterr()
+        assert rab.main() is None
+        out = capsys.readouterr().out
+        assert out.count("\n") == 1 and pc.FLEET_WIN_SAID in out and "Nothing done." in out, out
+        assert ran == [] and sorted(str(p) for p in tmp_path.rglob("*")) == was, (ran, live)
+    assert rab.herdr_bin(rab.CFG) is None and rab.herdr_targets(rab.CFG) == {} and ran == []
+    for start in (rab.panes, lambda: rab.pid_tty(0), lambda: rab.herdr("agent", "list"), lambda: rab.notify("x")):
+        with pytest.raises(FileNotFoundError):
+            start()
+    assert ran == [], ran
+    for n in ("tmux.EXE", "ps.EXE", "herdr.CMD", "notify.CMD"):      # the person's own, on PATH, are started by full path
+        (real / n).write_bytes(b"not a program")
+    rab.panes(), rab.pid_tty(0), rab.herdr_targets(rab.CFG), rab.notify("x")
+    assert [c[0] for c in ran] == [str(real / n) for n in ("tmux.EXE", "ps.EXE", "herdr.CMD", "notify.CMD")], ran
 
 
 def test_G6_43_the_update_line_names_restart_only_where_claude_code_has_it(tmp_path, monkeypatch):

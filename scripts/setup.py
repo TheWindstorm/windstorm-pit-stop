@@ -273,7 +273,7 @@ TIMED_OUT = []   # G4.43 (row P52): commands run() gave up on at their time limi
 
 def run(cmd, timeout=30, env=None):
     try:
-        return subprocess.run(cmd, capture_output=True, text=True, timeout=timeout, env=env)
+        return subprocess.run(pc.by_full_path(cmd), capture_output=True, text=True, timeout=timeout, env=env)
     except subprocess.TimeoutExpired:
         TIMED_OUT.append((cmd, timeout))
         return None
@@ -491,7 +491,7 @@ def schedule_read(run_cmd=None, cron_none_said=False):
             continue
         if "restart_at_break.py" in t or "pit-stop-restart" in t:
             hits.append(f)
-    if shutil.which("crontab"):
+    if pc.on_path("crontab"):
         r = (run_cmd or (lambda c, t: run(c, t, env=c_locale())))(["crontab", "-l"], 10)
         if r and r.returncode == 0:
             if "restart_at_break.py" in r.stdout or "pit-stop-restart" in r.stdout:
@@ -544,7 +544,7 @@ def already_scheduled():
 
 
 def timer_path():
-    dirs = [os.path.dirname(p) for p in (shutil.which("tmux"), shutil.which("claude")) if p]
+    dirs = [os.path.dirname(p) for p in (pc.on_path("tmux"), pc.on_path("claude")) if p]
     out = []
     for d in dirs + ["/usr/local/bin", "/usr/bin", "/bin"]:
         if d not in out:
@@ -985,7 +985,7 @@ def manager_silent(darwin, interval):
     got = enabled_word(r, "pit-stop-restart.timer")   # G12.77: "no such unit" is an answer on every systemd
     if got and got[0] in IS_ENABLED_WORDS:
         return None
-    if r is None and not shutil.which("systemctl"):
+    if r is None and not pc.on_path("systemctl"):
         return ("systemctl gave no answer (it is not on this system)",
                 f"Fleet mode's timer needs systemd's user manager, so it cannot be made here. To run the helper from "
                 f"cron instead, add this line with crontab -e, then run this setup again (it finds that line and makes "
@@ -1258,7 +1258,7 @@ def open_scan(home=None):
                              if os.path.isdir(v) and os.path.realpath(v) != os.path.realpath(code))
     runs += [(os.path.join(v, "scripts"), "another installed copy of Pit Stop, which its launcher may run as you", False)
              for v in copies[1:]]
-    for name, p in (("claude", shutil.which("claude")), ("tmux", shutil.which("tmux")), ("Python", sys.executable)):
+    for name, p in (("claude", pc.on_path("claude")), ("tmux", pc.on_path("tmux")), ("Python", sys.executable)):
         if p:
             what = f"the {name} program Pit Stop runs as you"
             runs.append((p, what, True))
@@ -1438,7 +1438,7 @@ def keep_claude(apply):
     """G6.19: keep which claude this session's own PATH starts, for a helper run while no session is open to read it
     from. Only setup writes it; --undo removes it. Returns the line to print."""
     import install_method as im
-    p, where = shutil.which("claude"), im.KEPT_FILE.replace(pc.HOME, "~")
+    p, where = pc.on_path("claude"), im.KEPT_FILE.replace(pc.HOME, "~")
     if not p or not os.path.isabs(p):
         return f"  no claude on this session's PATH: no note of it kept in {where}"
     if apply:
@@ -2536,7 +2536,7 @@ def main():
               "Fleet mode: not asked for. If you run several sessions in tmux, add --fleet to see that plan.")
         return 0
     print("Fleet mode:")
-    if not shutil.which("tmux"):
+    if not pc.on_path("tmux"):
         # not "Nothing done": with --apply the steps above have written
         print("  tmux is not installed or not on PATH: fleet mode needs it. Fleet mode: nothing of it was made.")
         return 1
