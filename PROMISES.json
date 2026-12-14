@@ -2067,7 +2067,7 @@
   {
    "id": "P153",
    "seen": "2026-12-05, read in 0.6.4's hook command and its tests (G1.13, G1.19), not on a machine: on a person's Windows laptop whose only python is the Microsoft Store's app alias (python.exe and python3.exe, no py launcher), each hook finds no answering Python, exits 0, says nothing and makes nothing. Claude Code goes on, and nothing tells anyone that Pit Stop does nothing on that machine.",
-   "promise": "Where no Python answers a hook, the first hook says so once, in one line written by the shell alone, with the one step that makes Pit Stop work there, and never again.",
+   "promise": "Where no Python answers a hook, the hook at a session's start says so once in each session that starts or is resumed, in one line written by the shell alone, with the one step that makes Pit Stop work there. Every other hook stays silent and exits 0.",
    "codon": "G1.22",
    "issue": 275,
    "owner": "maintainer",
@@ -2075,7 +2075,7 @@
    "ship_in": "0.6.6",
    "test": "",
    "proven": "",
-   "moved_why": "Moved by the maintainer's ruling 2026-12-10: kind MISS, and only a fault that loses something, runs something not asked for or says something false holds a release.",
+   "moved_why": "Moved by the maintainer's ruling 2026-12-10: kind MISS, and only a fault that loses something, runs something not asked for or says something false holds a release. The promise changed by the maintainer's ruling 2026-12-14: it said \"once ... and never again\". A line shown once ever is easily missed, and after it the person believes Pit Stop works; so it comes once a session until a Python answers.",
    "moved_by_person": ""
   },
   {
