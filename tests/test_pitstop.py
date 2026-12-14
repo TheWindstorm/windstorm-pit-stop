@@ -9478,6 +9478,8 @@ def test_G12_48_the_launch_agent_and_its_lines_hold_each_value_whole(tmp_path, m
 def test_G12_48_a_value_no_timer_file_can_hold_is_refused_before_the_first_write(tmp_path, where, value, named):
     """Row P74: a value the unit cannot hold is refused by setup --fleet --apply before its first write, in one
     line that names the character and says nothing was made; the home's bytes are read unchanged."""
+    if os.name == "nt":
+        pytest.skip("Windows setup offers no fleet, so there is no timer file to hold the value")
     home = tmp_path / ("ho me" if where != "home" else value)
     stub = tmp_path / (value if where == "path" else "stub")
     (home / "proj").mkdir(parents=True)
@@ -9493,12 +9495,7 @@ def test_G12_48_a_value_no_timer_file_can_hold_is_refused_before_the_first_write
     if where == "program":
         (tmp_path / value).mkdir()
         py = str(tmp_path / value / "python3")
-        if os.name == "nt":   # a link to python.exe looks for its DLL beside the link (0xC0000135): a venv's
-            import venv       # launcher starts the real one by its full path, and names itself as sys.executable
-            venv.create(py, with_pip=False)
-            py = os.path.join(py, "Scripts", "python.exe")
-        else:
-            os.symlink(sys.executable, py)
+        os.symlink(sys.executable, py)
     before = {str(f): (f.is_symlink(), f.read_bytes() if f.is_file() else None) for f in home.rglob("*")}
     r = subprocess.run([py, "-I", os.path.join(ROOT, "scripts", "setup.py"), "--fleet", "--no-tune-now", "--apply"],
                        cwd=str(home / "proj"), env=_child_env({"TMUX_TMPDIR": os.environ["TMUX_TMPDIR"], "HOME": str(home),

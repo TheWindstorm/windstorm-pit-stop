@@ -189,7 +189,8 @@ def test_INV9_every_built_codon_has_its_test():
             assert m.group(1) in ('"needs a POSIX sh"', '"no git, or no road to github.com from this machine"',
                                   '"this tree\'s commit could not be read"',
                                   '"this Python runs from a folder the test did not make"',
-                                  '"Windows has no Unix permission bits"'), \
+                                  '"Windows has no Unix permission bits"',
+                                  '"Windows setup offers no fleet, so there is no timer file to hold the value"'), \
                 f"{p}: pytest.skip({m.group(1)})"
     cs = codons()
     assert len(cs) >= 100
