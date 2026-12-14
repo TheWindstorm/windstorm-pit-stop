@@ -32,7 +32,7 @@ def codons():
 def code_files():
     out = []
     for pat in ("scripts/*.py", "hooks/*.py", "hooks/*.json", "skills/*/SKILL.md"):
-        out += [os.path.relpath(p, ROOT) for p in glob.glob(os.path.join(ROOT, pat))]
+        out += [os.path.relpath(p, ROOT).replace(os.sep, "/") for p in glob.glob(os.path.join(ROOT, pat))]
     return sorted(out)
 
 
