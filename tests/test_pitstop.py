@@ -5329,6 +5329,13 @@ def test_G6_19_a_group_in_several_versions_is_not_said_to_run_one(tmp_path, monk
     assert "more than one Claude Code" not in lines and m["mixed"] and not m["blocked"]
 
 
+def _kept_is(kept, claude):
+    """The note setup kept names CLAUDE: one key, "path", the same file as the system compares names
+    (os.path.normcase: on Windows a name's case does not tell files apart, and which() gives the ending as PATHEXT has it)."""
+    d = json.loads(kept.read_text())
+    return list(d) == ["path"] and os.path.normcase(d["path"]) == os.path.normcase(claude)
+
+
 def test_G6_19_what_setup_keeps_is_used_only_where_no_session_runs(tmp_path, monkeypatch):
     """Row P17, source (2): the note setup keeps has three answers (there, not there, could not be read); gone or not
     read is "could not be told", never the PATH. Only setup writes it, its plan names it, undo removes it."""
@@ -5343,13 +5350,13 @@ def test_G6_19_what_setup_keeps_is_used_only_where_no_session_runs(tmp_path, mon
     line = su.keep_claude(False)                                         # the plan: named, not written
     assert "would keep" in line and str(kept) in line and os.path.join(".local", "bin", "claude") in line, line
     assert not kept.exists()
-    assert "kept in" in su.keep_claude(True) and json.loads(kept.read_text()) == {"path": claude}
+    assert "kept in" in su.keep_claude(True) and _kept_is(kept, claude)
     m = im.machine(**rel)
     assert (m["source"], m["method"], m["installed"]) == ("setup", "mise", "2.1.322") and m["blocked"] is None
     assert im.update_plan(m, cfg={}, which=lambda n: "/usr/bin/" + n, env={}, settings={})[0]
     monkeypatch.setenv("PATH", str(tmp_path / "empty"))                  # a short PATH changes nothing
     assert im.machine(**rel)["source"] == "setup"
-    assert "no note of it kept" in su.keep_claude(True) and json.loads(kept.read_text()) == {"path": claude}
+    assert "no note of it kept" in su.keep_claude(True) and _kept_is(kept, claude)
     for content, said in (("{", "could not be read (JSONDecodeError)"), ("[]", "could not be read (TypeError)"),
                           ('{"path": "claude"}', "could not be read (ValueError)"),
                           (json.dumps({"path": str(tmp_path / "gone")}), "is no longer there"), (None, "has not kept")):
@@ -5518,10 +5525,10 @@ def test_G6_9_a_mise_pin_is_named_as_behind_with_the_one_command_that_moves_it(t
     assert (m["method"], m["installed"], m["released"], m["behind"], m["who"]) == ("mise", "2.1.322", "2.1.325", True, "pin")
     assert m["update"] == "mise use -g claude@latest" and m["restart_ok"] is False
     text = "\n".join(im.describe(m, 1000 + 5 * 86400))
-    assert "installed with mise" in text and "held at 2.1.322 by ~/.config/mise/config.toml" in text
+    assert "installed with mise" in text and "held at 2.1.322 by " + os.path.join("~", ".config", "mise", "config.toml") in text
     assert "To move it: mise use -g claude@latest" in text
     shown = "\n".join(im.describe(m, 1000, paths=False))                           # the page to show others: no paths
-    assert "/.config" not in shown and "/.local" not in shown and "held at 2.1.322 by a mise config file" in shown
+    assert os.sep + ".config" not in shown and os.sep + ".local" not in shown and "held at 2.1.322 by a mise config file" in shown
     # 0.5.1 read only the native folder: here it found nothing, so it never judged "behind"
     import pitstop_common as pc
     assert pc.newest_installed_version() is None
