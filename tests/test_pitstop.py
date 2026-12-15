@@ -10026,6 +10026,62 @@ def test_G12_71_a_memory_index_an_older_pit_stop_wrote_in_the_code_page_is_writt
         assert sha(mi.read_bytes()) == sha(mixed) and [p.name for p in tmp_path.iterdir()] == ["MEMORY.md"], args
 
 
+def test_G2_45_a_native_session_shown_as_claude_gets_no_hand_step(tmp_path, monkeypatch, capsys):
+    """Row P198, the case seen on a Mac with five sessions (2026-12-15): each started as "claude" or through the link
+    ~/.local/bin/claude, and lsof names the versions file. Read native through the real reader: the needs-you page
+    gives no hand step and no "native install" sentence, and the helper's log has no skip for it; it goes on."""
+    import pitstop_common as pc_real
+    real_read, real_run = pc_real.running_build, subprocess.run
+    vers = tmp_path / "home" / ".local" / "share" / "claude" / "versions"
+    vers.mkdir(parents=True)
+    (vers / "2.1.340").write_text("")
+    (vers / "2.1.341").write_text("")
+    lib = tmp_path / "usr" / "lib" / "dyld"
+    lib.parent.mkdir(parents=True)
+    lib.write_text("")
+    link = tmp_path / "home" / ".local" / "bin" / "claude"
+    link.parent.mkdir(parents=True)
+    link.symlink_to(vers / "2.1.341")            # the link names the newest; the session runs 2.1.340
+    txt = lambda *paths: "p4242\n" + "".join(f"ftxt\nn{p}\n" for p in paths)
+    (tmp_path / "ny").mkdir()
+    pc, rab, ny = _needs(tmp_path / "ny", monkeypatch, {"allow_names": ["B"]})
+    now = time.time()
+    real_isdir = os.path.isdir
+    def on_a_mac():       # the reader's own module: a Mac, the process alive (each set-up below reloads that module)
+        monkeypatch.setitem(real_read.__globals__, "sys", _MacView())
+        monkeypatch.setitem(real_read.__globals__, "pid_state", lambda pid: "alive")
+        monkeypatch.setattr(os.path, "isdir", lambda p: False if p == "/proc/self" else real_isdir(p))   # no /proc
+    monkeypatch.setattr(pc, "running_build", real_read)
+    on_a_mac()
+    def mac(comm, lsof):        # ps and lsof answered; anything else (the made Python of the needs-you page) runs
+        def run(argv, **kw):
+            if argv[0] == "ps":
+                return subprocess.CompletedProcess(argv, 0, comm + "\n", "")
+            if argv[0] in (pc_real.__dict__.get("LSOF"), "lsof", "/usr/sbin/lsof"):
+                return subprocess.CompletedProcess(argv, 0, lsof, "")
+            return real_run(argv, **kw)
+        return run
+    for comm in ("claude", str(link)):
+        monkeypatch.setattr(pc_real.subprocess, "run", mac(comm, txt(lib, vers / "2.1.340")))
+        assert pc.running_build(4242) == ("native", "2.1.340"), comm
+        b_ = dict(_s("B", version="2.1.319", now=now), pid=4242)
+        d = ny.collect([b_], "2.1.322", now)
+        assert d["by_hand"] == [] and d["untold"] == [], (comm, d["by_hand"], d["untold"])
+        for view in (_PosixView(), _WinView()):
+            monkeypatch.setattr(ny, "sys", view)
+            text, head = ny.render(d, now), ny.headline(d)
+            assert "by hand" not in text and "native install" not in text, text
+            assert "by hand" not in head and "native install" not in head, head
+        rab2, typed2 = _live(tmp_path / ("rab2-" + os.path.basename(comm)), monkeypatch)
+        monkeypatch.setattr(rab2.pc, "running_build", real_read)
+        on_a_mac()
+        monkeypatch.setattr(pc_real.subprocess, "run", mac(comm, txt(lib, vers / "2.1.340")))
+        capsys.readouterr()
+        rab2.handle(dict(_sess(), pid=4242), "2.1.322", "pane", time.time(), {"restart": 0, "compact": 0})
+        out = capsys.readouterr().out
+        assert "native install" not in out and "by hand" not in out and " skip:" not in out, out   # it goes on to its steps
+
+
 class _MacView(_WinView):
     """sys as a module sees it on macOS (platform only): the reader takes its macOS path (no /proc there)."""
     platform = "darwin"
@@ -10039,6 +10095,7 @@ def test_G2_45_a_build_read_not_from_the_program_file_is_not_other(tmp_path, mon
     with lsof (txt), under a time limit; the rule for which txt entry: the one under a Claude versions folder, else the
     first. Could not read: "could not tell which build", and nobody is told to restart it by hand."""
     import pitstop_common as pc_real
+    real_run = subprocess.run
     vers = tmp_path / "home" / ".local" / "share" / "claude" / "versions"
     vers.mkdir(parents=True)
     (vers / "2.1.340").write_text("")
@@ -10097,6 +10154,7 @@ def test_G2_45_a_build_read_not_from_the_program_file_is_not_other(tmp_path, mon
 
     # the needs-you list: said, never under "Restart by hand", never "not Anthropic's native install"
     (tmp_path / "ny").mkdir()
+    monkeypatch.setattr(pc_real.subprocess, "run", real_run)     # the made Python is started for real (run alone too)
     pc, rab, ny = _needs(tmp_path / "ny", monkeypatch, {"allow_names": ["A"]})
     now = time.time()
     monkeypatch.setattr(pc, "running_build", lambda pid: ("untold", "lsof is not there"))
@@ -10109,3 +10167,4 @@ def test_G2_45_a_build_read_not_from_the_program_file_is_not_other(tmp_path, mon
         assert "- A (on 2.1.319): could not tell which build it runs (lsof is not there)" in text, text
         assert "by hand" not in text and "native install" not in text and "Nothing needs you" not in text, text
         assert "1 whose build could not be told" in head and "by hand" not in head, head
+
