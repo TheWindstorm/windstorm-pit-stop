@@ -135,6 +135,8 @@ An automatic compaction is held by a PreCompact hook until the session reaches a
 
 **G1.26 On Windows without Git Bash, each hook runs or says what it needs (open).** Where Claude Code finds no Git Bash and gives a hook command to PowerShell, each of the three hooks either runs there or prints one line saying it needs Git Bash (Git for Windows, or `CLAUDE_CODE_GIT_BASH_PATH`) and exits 0; none ends in a PowerShell parse error. The README says which. Row P225. Proof: `test_G1_26_each_hook_runs_or_says_it_needs_git_bash_in_powershell`.
 
+**G1.27 The PreCompact hook says when it could not read the transcript (open).** Where the PreCompact hook cannot read the session's transcript, it allows the compaction, because a hook never holds on what it cannot read. Its log line says "could not be read" with the error, never "no-transcript". A transcript that is not there (FileNotFoundError) is logged as missing, and any other OSError as could not be read: two different words. Row P241. Proof: `test_G1_27_precompact_says_when_it_could_not_read_the_transcript`.
+
 ### G2 Refresh point tuned per folder
 `/pit-stop optimize` and a daily background tune read a folder's own session history and set its idle point, window and hook ceiling, moving one step at a time and checking each move before the next.
 
@@ -236,6 +238,8 @@ An automatic compaction is held by a PreCompact hook until the session reaches a
 
 **G2.49 Each python3 line says it is for Linux and macOS, and Windows is told a missing script still installs a Python.** Every python3 line in the README and INSTALL-FOR-AGENTS.md says it is for Linux and macOS; every Windows form, and SKILL.md's `<python>`, keeps the install manager's setting first. Both tell Windows a `python3` or `python` line installs a Python even when its script is missing or it names none, and PowerShell leaves `~` unexpanded. Row P219. Proof: `test_G2_49_each_python3_line_is_for_linux_and_macos_and_windows_is_told_a_missing_script_installs_a_python`.
 
+**G2.50 A deny_paths entry that cannot be read holds (open).** Where an entry in restart.json's `deny_paths` cannot be read through a link, tuning stops for that run: the daily tune and setup's tune-now say which entry, and no folder is tuned. A `--force` run is the person's own word, as in G2.29. Row P240. Proof: `test_G2_50_a_deny_paths_entry_that_cannot_be_read_holds`.
+
 ### G3 Shared readers
 One shared module, `scripts/pitstop_common.py`, plus the hook generation file, reads Claude Code's transcripts, session listings, plugin records and Pit Stop's own state the same way for every part of the plugin.
 
@@ -270,6 +274,10 @@ One shared module, `scripts/pitstop_common.py`, plus the hook generation file, r
 **G3.15 On Windows an ended process or a reused pid is not read as running (open).** `_win_pid_state()` in `scripts/pitstop_common.py` reads exit code 259 as running and does not pair the pid with its creation time. It takes the two limits as built and tested in Windstorm Tardigrade's T237 (its Windows CI leg green), copied with its tests: running only when `WaitForSingleObject(handle, 0)` answers `WAIT_TIMEOUT`, and the pid paired with its creation time (`GetProcessTimes`) against the session file's start. Row P200. Proof: `test_G3_15_on_windows_an_ended_259_or_a_reused_pid_is_not_alive`.
 
 **G3.16 A backup never overwrites an earlier backup (open).** `backup()` in `scripts/pitstop_common.py` names the copy `<name>.bak-pitstop-<UTC second>` and opens it with O_TRUNC, so a second backup of the same file in the same second writes over the first. Two backups in one second get two files, and no backup is written over. Row P213. Proof: `test_G3_16_a_backup_never_overwrites_an_earlier_backup`.
+
+**G3.17 A path Windows cannot read through a link is said to be unread (open).** Where Windows cannot read a path through a link (error 448), each reading names the path and number, says it could not be read, and prints the rest; never "none", "gone", "missing" or "behind for 0". An unread tuning stamp is not due; no other claude on PATH is taken instead. Row P238. Proof: `test_G3_17_a_path_windows_cannot_read_through_a_link_is_said_unread`, then a junction at desktop and ssh logons.
+
+**G3.18 A person's file that cannot be read through a link is never written (open).** Before any write to a person's file, one that cannot be read through a link stops the run, named; never a fallback to the path as written, never a write after a read that could not be read. A truly absent or empty settings file is still written. Row P239. Proof: `test_G3_18_a_persons_file_that_cannot_be_read_is_never_written`.
 
 ### G4 Restart helper at a break
 

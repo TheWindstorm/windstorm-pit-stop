@@ -3241,6 +3241,62 @@
    "proven": "",
    "moved_why": "",
    "moved_by_person": ""
+  },
+  {
+   "id": "P238",
+   "codon": "G3.17",
+   "issue": 325,
+   "owner": "maintainer",
+   "first_ship_in": "0.6.6",
+   "ship_in": "0.6.6",
+   "seen": "2026-12-15, read in the code at the 0.6.5 head, after a maintainer saw on Windows 11 at ssh logons (Python 3.9, 3.13, 3.14) that, on a path crossing a link the account made, `os.stat`, `os.path.realpath` and `Path.resolve` raise OSError 22 (Windows error 448), `os.readlink` works, and `os.path.exists`, `isfile` and `isdir` return False with no error. On such a path the checkup's older-install read ends in a traceback, and many readings take the False as \"not there\": `setup --undo` says \"nothing setup changed\" or \"gone\" and puts nothing back; a linked folder is never tuned, and tune-now counts it and then skips it with no line; the transcript list says \"no history\"; the reading check says \"Memory index: none\", leaves linked CLAUDE.md files off its list and shows linked memory files as \"missing\"; the checkup drops linked session folders and counts memory lines as 0; the install read says the kept claude is \"no longer there\", and `shutil.which` skips a claude reached through a link, so another claude on PATH can be taken as the one in use; the \"behind\" read says \"behind for 0\"; a tuning stamp that cannot be read is taken as due.",
+   "promise": "Where Windows cannot read a path through a link (OSError, Windows error 448), every reading names the path and the Windows error number, says it could not be read, and the rest of its output still prints. It never says \"none\", \"gone\", \"missing\", \"no history\", \"nothing setup changed\" or \"behind for 0\" for that path. This covers the checkup's older-install read, session folders and memory lines; the report's memory lines; `setup --undo`; daily tuning and tune-now (a folder that cannot be read is named, never skipped without a line); the transcript list; the reading check (memory index, CLAUDE.md files, memory files); the install read (the kept claude, and a claude on PATH reached through a link); and the \"behind\" read, which says \"could not tell how long\". A tuning stamp that cannot be read is not due, and that is logged once. Where a claude on PATH could not be read, no other claude on PATH is taken as the one in use.",
+   "test": "test_G3_17_a_path_windows_cannot_read_through_a_link_is_said_unread",
+   "proven": "",
+   "moved_why": "",
+   "moved_by_person": ""
+  },
+  {
+   "id": "P239",
+   "codon": "G3.18",
+   "issue": 326,
+   "owner": "maintainer",
+   "first_ship_in": "0.6.6",
+   "ship_in": "0.6.6",
+   "seen": "2026-12-15, read in the code at the 0.6.5 head, after a maintainer saw on Windows 11 at ssh logons (Python 3.9, 3.13, 3.14) that, on a path crossing a link the account made, `os.stat`, `os.path.realpath` and `Path.resolve` raise OSError 22 (Windows error 448), `os.readlink` works, and `os.path.exists`, `isfile` and `isdir` return False with no error. `read_json_strict` in `scripts/pitstop_common.py` reads such a settings file as empty, `backup()` makes no copy, and only the realpath raise in `write_person_text` (a traceback) stops Pit Stop's own keys replacing the person's file in `optimize --apply`, `setup --apply`'s self-update and tune-now.",
+   "promise": "Before any write to a person's file (settings.json and every file Pit Stop's apply, self-update or tune-now writes), a file that cannot be read through a link stops the run before anything is written; the stop names the file and says it could not be read. There is never a fallback to the path as written, and never a write after a read that could not be read. A settings file that is truly absent, or truly empty, is still written as today.",
+   "test": "test_G3_18_a_persons_file_that_cannot_be_read_is_never_written",
+   "proven": "",
+   "moved_why": "",
+   "moved_by_person": ""
+  },
+  {
+   "id": "P240",
+   "codon": "G2.50",
+   "issue": 327,
+   "owner": "maintainer",
+   "first_ship_in": "0.6.6",
+   "ship_in": "0.6.6",
+   "seen": "2026-12-15, read in the code at the 0.6.5 head, after a maintainer saw on Windows 11 at ssh logons (Python 3.9, 3.13, 3.14) that, on a path crossing a link the account made, `os.stat`, `os.path.realpath` and `Path.resolve` raise OSError 22 (Windows error 448), `os.readlink` works, and `os.path.exists`, `isfile` and `isdir` return False with no error. `held_path` in `scripts/pitstop_common.py` catches the error and keeps the entry's literal text, so a held folder reached by its real path no longer matches the entry and is tuned. G2.29 (row P38) leaves out a folder reached through a link and every folder when restart.json cannot be read; it does not cover an entry that cannot be read.",
+   "promise": "Where an entry in restart.json's `deny_paths` cannot be read through a link, tuning stops for that run: the daily tune and setup's tune-now say which entry, and no folder is tuned. A `--force` run is the person's own word, as in G2.29.",
+   "test": "test_G2_50_a_deny_paths_entry_that_cannot_be_read_holds",
+   "proven": "",
+   "moved_why": "",
+   "moved_by_person": ""
+  },
+  {
+   "id": "P241",
+   "codon": "G1.27",
+   "issue": 328,
+   "owner": "maintainer",
+   "first_ship_in": "0.6.6",
+   "ship_in": "0.6.6",
+   "seen": "2026-12-15, read in the code at the 0.6.5 head, after a maintainer saw on Windows 11 at ssh logons (Python 3.9, 3.13, 3.14) that, on a path crossing a link the account made, `os.stat`, `os.path.realpath` and `Path.resolve` raise OSError 22 (Windows error 448), `os.readlink` works, and `os.path.exists`, `isfile` and `isdir` return False with no error. `hooks/precompact_wait_for_break.py` tests `os.path.exists` on the transcript, so a transcript reached through a link is logged \"no-transcript\" and the compaction is allowed; the log does not say the transcript was there and could not be read.",
+   "promise": "Where the PreCompact hook cannot read the session's transcript, it allows the compaction, because a hook never holds on what it cannot read. Its log line says \"could not be read\" with the error, never \"no-transcript\". A transcript that is not there (FileNotFoundError) is logged as missing, and any other OSError as could not be read: two different words.",
+   "test": "test_G1_27_precompact_says_when_it_could_not_read_the_transcript",
+   "proven": "",
+   "moved_why": "",
+   "moved_by_person": ""
   }
  ],
  "declined": []
