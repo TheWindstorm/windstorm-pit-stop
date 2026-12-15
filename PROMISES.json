@@ -3198,6 +3198,20 @@
    "proven": "",
    "moved_why": "",
    "moved_by_person": ""
+  },
+  {
+   "id": "P237",
+   "codon": "G6.46",
+   "issue": "",
+   "owner": "maintainer",
+   "first_ship_in": "0.6.5",
+   "ship_in": "0.6.5",
+   "seen": "2026-12-15, on a Windows 11 test account at an ssh logon, with Python 3.10 and 3.14, in another tool's walk, not with Pit Stop: with ComSpec set to the bare name `cmd.exe`, Python's own `platform.system()` started a `cmd.exe` lying in the current folder. 3.10 runs `cmd /c ver` there each time; 3.14 does when its WMI read fails, as it did at that logon. `uname()`, `machine()`, `release()`, `version()` and `platform()` go the same way. Pit Stop 0.6.4 calls `platform.system()` ten times in `scripts/setup.py` and once in `scripts/install_method.py`, which the checkup runs and which reaches the call whenever a native install is read. So setup and the checkup, run in a folder holding a `cmd.exe` under such a ComSpec, could start it with the person's rights. Read in the code, and shown on Linux with a stand-in that records each platform read: the checkup made one. Not yet seen with Pit Stop on Windows.",
+   "promise": "No script or hook of Pit Stop imports Python's `platform` module: whether it runs on macOS, Linux or Windows is read from `sys.platform`, which starts no program. So on Windows, whatever ComSpec says, Pit Stop never starts a `cmd.exe` from the current folder through that module. The standard modules Pit Stop imports were read on Python 3.9 and 3.14: none of them asks it at import. Nothing changes on macOS or Linux.\n",
+   "test": "test_G6_46_on_windows_no_tool_asks_pythons_platform_module",
+   "proven": "",
+   "moved_why": "",
+   "moved_by_person": ""
   }
  ],
  "declined": []

@@ -569,6 +569,8 @@ Pit Stop tells which way Claude Code was installed on a machine, which version a
 
 **G6.45 A program in the current folder is never taken for the one on PATH.** On Windows `on_path()` in `scripts/pitstop_common.py` is the only lookup: PATH folders named in full, PATHEXT's endings. `by_full_path()` gives it to starts by a bare name. Importing the module sets `NoDefaultCurrentDirectoryInExePath`, which children inherit. `main()` in `scripts/restart_at_break.py` ends on Windows first, so its bare `claude plugin`, `git` and `systemctl` starts stay; that switch holds them. Row P234. Proof: `test_G6_45_a_program_in_the_current_folder_is_never_taken_for_the_one_on_path`, `test_G6_45_on_windows_the_restart_helper_stops_before_anything`.
 
+**G6.46 No tool asks Python's platform module.** `on_mac()` in `scripts/setup.py` and `machine()` in `scripts/install_method.py` read `sys.platform`. On Windows, under a ComSpec set to a bare name, `platform.system()` starts a `cmd.exe` from the current folder. No script or hook imports `platform`. The test runs setup's plan, the checkup and `setup --undo` whole, with every platform read recorded. Row P237. Proof: `test_G6_46_on_windows_no_tool_asks_pythons_platform_module`.
+
 ### G7 Pit Stop keeps itself current
 
 Pit Stop switches on Claude Code's own updates for the marketplace it came from, brings plugins up to date with Claude Code's plugin commands before the helper restarts anyone, and tells a session once per version that a newer Claude Code is installed.

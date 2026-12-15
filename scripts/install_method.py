@@ -592,14 +592,13 @@ def machine(folder=None, now=None, fetch=None, path_env=None, run=None, allowed=
     if method == "mise" and pin[0] and pin[0] != os.path.join(pc.HOME, ".config", "mise", "config.toml"):
         cmd = f"mise use claude@latest (in {os.path.dirname(pin[0]).replace(pc.HOME, '~')})"
     behind = bool(installed and released and pc.vkey(installed) < pc.vkey(released))
-    import platform as _p
     wsl = False
     try:
         with open("/proc/version") as f:
             wsl = "microsoft" in f.read().lower()
     except OSError:
         pass
-    restart_ok = (any(k[0] == "native" for k, _, _ in d["running"]) if d["running"] else method == "native") and _p.system() in ("Darwin", "Linux") and not wsl
+    restart_ok = (any(k[0] == "native" for k, _, _ in d["running"]) if d["running"] else method == "native") and (sys.platform == "darwin" or sys.platform.startswith("linux")) and not wsl
     return {"method": method, "path": link, "real": real, "installed": installed, "channel": chan,
             "released": released, "released_seen": seen, "behind": behind, "pin": list(pin), "who": who,
             "update": cmd, "updater": updater_state(method), "restart_ok": restart_ok, "admin": admin,

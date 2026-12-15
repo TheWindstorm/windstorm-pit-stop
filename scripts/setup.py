@@ -93,7 +93,6 @@ import argparse
 import json
 import glob
 import os
-import platform
 import re
 import shlex
 import shutil
@@ -123,6 +122,12 @@ TAKE_BACK_SAID = ("In a folder Pit Stop tunes, its window wins over your /autoco
                   "CLAUDE_CODE_IDLE_COMPACT_MIN_TOKENS from that folder's .claude/settings.local.json. /pit-stop setup "
                   "--undo puts daily tuning back as it was before setup (off by default), unless you changed it since, and "
                   "puts back only the folders setup itself tuned. --no-auto-tune leaves tuning as it is.")
+
+
+def on_mac():
+    """macOS, read from sys.platform. Never Python's platform module: on Windows, under a ComSpec the person set to a
+    bare name, platform.system() starts a cmd.exe from the current folder (G6.46)."""
+    return sys.platform == "darwin"
 
 
 def ours(path, ledger=None):
@@ -287,7 +292,7 @@ def c_locale():
     plain "C" (rule 30 (3)). On a Mac the call is not moved: macOS 13 has no C.UTF-8 and falls to plain C (ASCII)
     without a word, so there the person's own environment is used and the exit code decides first."""
     env = dict(os.environ)
-    if platform.system() == "Darwin":
+    if on_mac():
         return env
     env.pop("LANGUAGE", None)
     env["LC_ALL"] = "C.UTF-8"
@@ -401,7 +406,7 @@ def timer_state(unit="pit-stop-restart.timer", run_cmd=None):
     def answer(r, what):
         first = ((r.stderr or r.stdout or "").strip().splitlines() or [""])[0][:160] if r else ""
         return (f"{what} answered exit {r.returncode}" + (f": \"{first}\"" if first else "")) if r else f"{what} gave no answer"
-    if platform.system() == "Darwin":
+    if on_mac():
         r = run_cmd(["launchctl", "print", f"gui/{os.getuid()}/{unit}"], 15)
         err = (r.stderr or "").strip() if r else ""
         first = (err.splitlines() or [""])[0].strip()     # macOS 27.2.1 adds a 2nd line: Could not find service "..."
@@ -668,7 +673,7 @@ def last_run(run_cmd=None):
     None (no such file of setup's here), "ok", "never" (no run of it on record), "failed", "in-run" (one runs now: how
     the one before it ended is not there to read), or "unread" (no answer, or one not known here: never a good run)."""
     run_cmd = run_cmd or (lambda c, t: run(c, t, env=c_locale()))
-    if platform.system() == "Darwin":
+    if on_mac():
         if not (os.path.exists(PLIST) and ours(PLIST)):
             return None
         r = run_cmd(["launchctl", "print", f"gui/{os.getuid()}/{LAUNCHD_LABEL}"], 15)
@@ -708,7 +713,7 @@ def last_run(run_cmd=None):
 
 def last_run_look():
     """The one command line that shows how that run ended; it changes nothing."""
-    return (f"launchctl print gui/{os.getuid()}/{LAUNCHD_LABEL}" if platform.system() == "Darwin" else
+    return (f"launchctl print gui/{os.getuid()}/{LAUNCHD_LABEL}" if on_mac() else
             f"systemctl --user status --no-pager {SERVICE}")
 
 
@@ -850,7 +855,7 @@ def login_items_block():
 def login_items_lines():
     """The block for status and the checkup: on a Mac where setup's launch agent file is there and is Pit Stop's.
     A read that fails raises: the caller says so (an error is never an absence)."""
-    return login_items_block() if platform.system() == "Darwin" and os.path.isfile(PLIST) and ours(PLIST) else []
+    return login_items_block() if on_mac() and os.path.isfile(PLIST) and ours(PLIST) else []
 
 
 def command_read_back(darwin, wrote_now):
@@ -997,7 +1002,7 @@ def manager_silent(darwin, interval):
 
 def install_timer(interval, apply):
     py = sys.executable
-    if platform.system() == "Darwin":
+    if on_mac():
         body = f"""<?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0"><dict>
@@ -1717,7 +1722,7 @@ def unit_off(unit, run_cmd):
 def undo_again():
     """This undo's own command line; where no user bus is named and the account's is there, with its folder named."""
     run_dir = f"/run/user/{os.getuid()}"
-    return ("" if platform.system() == "Darwin" or os.environ.get("XDG_RUNTIME_DIR") or not os.path.exists(
+    return ("" if on_mac() or os.environ.get("XDG_RUNTIME_DIR") or not os.path.exists(
         os.path.join(run_dir, "systemd", "private")) else f"XDG_RUNTIME_DIR={run_dir} ") + " ".join(
             w for w in setup_again().split(" ") if w != OFF_WORD)
 
@@ -1745,7 +1750,7 @@ def wait_out_run(in_run, bound):
 def not_off(why):
     """The lines of an undo that did nothing: what was read, that nothing was removed, and the one step. Where the
     service manager gave no answer (row P32): the line that reads the timer, and the person's own word."""
-    mac = platform.system() == "Darwin"
+    mac = on_mac()
     where = "a login at this Mac's screen" if mac else "the login that made the timer"
     read = f"launchctl print gui/{os.getuid()}/{LAUNCHD_LABEL}" if mac else f"systemctl --user is-active {TIMER}"
     word = [f"   To read it, from {where}: {read}",
@@ -2412,7 +2417,7 @@ def main():
         print(f"Pit Stop setup: {FLEET_WIN_SAID} The rest of setup runs as it would without --fleet.")
         a.fleet = False
         a.fleet_off_on_windows = True
-    stop = timer_value_stop(sys.executable, platform.system() == "Darwin") if a.fleet else None
+    stop = timer_value_stop(sys.executable, on_mac()) if a.fleet else None
     if stop:      # G12.48: before the first write
         print(f"Pit Stop setup: {stop}")
         return 1 if a.apply else 0
@@ -2589,7 +2594,7 @@ def main():
     # G12.61 (row P122): before the first fleet write, where setup's own timer would be placed, ask the service manager
     h_first, u_first, _ = schedule_read(cron_none_said=a.crontab_has_no_pit_stop_line)
     if not h_first and not u_first:
-        silent = manager_silent(platform.system() == "Darwin", max(2, min(a.interval, 30)))
+        silent = manager_silent(on_mac(), max(2, min(a.interval, 30)))
         if silent:
             print(f"  check: the service manager gave no answer: {silent[0]}.")
             print(f"  Fleet mode is NOT set up: nothing of it was made or changed. {silent[1]}")
@@ -2621,7 +2626,7 @@ def main():
     root, why = ln.find(pc.CLAUDE_DIR)
     if root and not a.apply:
         print(f"7. check: the launcher the timer runs finds Pit Stop at {root.replace(pc.HOME, '~')}")
-        darwin = platform.system() == "Darwin"
+        darwin = on_mac()
         # G12.52: when a schedule found is a unit setup wrote, the plan reads every schedule found as applying does
         states, notes, steps = fleet_states(hits, darwin) if any(setups_unit(h) for h in hits) else ([], [], {})
         if states:
@@ -2631,7 +2636,7 @@ def main():
         return 0
     if root:
         print(f"7. check: the launcher the timer runs finds Pit Stop at {root.replace(pc.HOME, '~')}")
-        darwin = platform.system() == "Darwin"
+        darwin = on_mac()
         return 0 if say_fleet_states(*fleet_states(hits, darwin), darwin) else 1
     print(f"7. check: the launcher the timer runs would run nothing: {ln.SAY[why]}.")
     if why == "unreadable":
