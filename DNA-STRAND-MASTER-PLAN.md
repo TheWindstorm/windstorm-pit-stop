@@ -457,6 +457,8 @@ The helper `scripts/restart_at_break.py` types `/compact`, `/restart` or a short
 
 **G4.93 An empty box is checked in the transcript (open).** The mark keeps the transcript's path and pre-Enter size; next run an empty box reads only bytes added, capped: our note as a "user" line = went in; a whole read without it = not sent, list back; other path, smaller or no file, unended last line, over cap, unparsed line, note in another type = not known, taken as sent. Logs only yes/no/unknown. Row P231. Proof: `test_G4_93_an_empty_box_is_checked_against_the_transcript`.
 
+**G4.94 The by-hand restart line names the native program by its path (open).** Where the helper's skip line or the needs-you list says to restart a session by hand because its program is not the native install, the line names the native program as read there (`~/.local/bin/claude` on Linux and macOS, `%USERPROFILE%\.local\bin\claude.exe` with `--resume` on Windows) and says a plain `claude` may start the other install; with none read, it says so. Row P235. Proof: `test_G4_94_the_by_hand_line_names_the_native_program_by_its_path`.
+
 ### G5 Hook reload
 
 With `reload_plugins: true` in `restart.json`, the helper types `/reload-plugins` (no turn starts) into a session whose Pit Stop hooks are missing or of the wrong hook generation, at a break, and confirms it from the screen.
@@ -724,6 +726,8 @@ Two hooks speak at the edges of a turn: SessionStart gives a short checklist aft
 **G11.6 A start or a resume starts the daily tune once (open).** `hooks/session_start.py` starts the folder's tune for `startup` and `resume`, never for `compact` or `clear`; the Stop hook removes an ask for a version its session already runs. Proof: `test_G11_6_session_start_tunes_and_stop_drops_a_stale_ask`.
 
 **G11.7 No hook speaks to a session with no person in it (open).** In a session Claude Code itself shows has no person in it (print mode, an SDK entrypoint, no terminal), no hook hands the model rules or words meant for a person at a terminal, swallows a prompt, or names a command only a person at a terminal can type; the after-compaction note included. Row P151, filed: waits for a real report. Proof: `test_G11_7_no_hook_speaks_to_a_session_with_no_person_in_it`.
+
+**G11.8 A session is shown its bookings ahead after a compaction or a resume (open).** A setting, off by default, names the person's own command; after a compaction or a resume `hooks/session_start.py` runs it by full path under a short limit the hook's cap also holds, and shows "You booked:" with a few lines and "and N more", "none" only on exit 0 with no output, else "could not be read" and why. Row P236. Proof: `test_G11_8_a_session_is_shown_its_bookings_after_a_compaction_or_a_resume`.
 
 ### G12 Skill, setup and launcher
 

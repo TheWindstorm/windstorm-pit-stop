@@ -3213,6 +3213,34 @@
    "proven": "",
    "moved_why": "",
    "moved_by_person": ""
+  },
+  {
+   "id": "P235",
+   "codon": "G4.94",
+   "issue": 323,
+   "owner": "maintainer",
+   "first_ship_in": "0.6.6",
+   "ship_in": "0.6.6",
+   "seen": "2026-12-15, read in the code of v0.6.4.1 and of the 0.6.5 rows head, not seen on a screen: for a session whose own program is another install (npm's, read from the session's process), the restart helper's skip line says \"restart it by hand once onto the native install\" (`scripts/restart_at_break.py`), and the needs-you list heads its by-hand list \"Restart by hand once onto the native install\" (`scripts/needs_you.py`); on Windows that list says \"end each at a break and start it again with claude --resume\". None names a program. A restart by hand with a plain `claude` starts whichever claude comes first on PATH, and that can be npm's again, so the line can send a person round the same loop. The native program was read in place: on Linux and macOS `~/.local/bin/claude` (Pit Stop's own install reading knows that path), and on a Windows 11 test account at Claude Code 2.1.340 `~\\.local\\bin\\claude.exe`.",
+   "promise": "Where Pit Stop tells a person to restart a session by hand because its program is not the native install, the line names the native program by its path on that system, as Pit Stop read it on that machine: `~/.local/bin/claude` on Linux and macOS, `%USERPROFILE%\\.local\\bin\\claude.exe` on Windows, with `--resume` on Windows, and it says a plain `claude` may start the other install again. Where no native install was read, the line says so and names no path.",
+   "test": "",
+   "proven": "",
+   "moved_why": "",
+   "moved_by_person": ""
+  },
+  {
+   "id": "P236",
+   "codon": "G11.8",
+   "issue": 324,
+   "owner": "maintainer",
+   "first_ship_in": "0.6.7",
+   "ship_in": "0.6.7",
+   "seen": "2026-12-15, an ask, not a fault seen: a session that booked a test machine for later can be compacted or resumed before the hour comes, and then it no longer knows it booked anything; a scheduled prompt of its own can be gone by then too. Pit Stop's session start hook already runs after a compaction and after a resume, but shows nothing about bookings, and Pit Stop has no setting for it.",
+   "promise": "With a new setting, off by default, a person names a command of their own whose output lists the bookings ahead. After a compaction and after a resume, the session start hook runs it, found by its full path, under a short time limit that the hook's own time cap also holds, whatever the command does. It shows one of three answers: \"You booked:\" with at most a few of the lines it printed and \"and N more\" after; \"none\" only when it ended with exit code 0 and printed nothing; or \"could not be read\" with why (a failure, a time-out, or no such program), never \"none\". With the setting off, nothing is run and nothing is shown.",
+   "test": "",
+   "proven": "",
+   "moved_why": "",
+   "moved_by_person": ""
   }
  ],
  "declined": []
