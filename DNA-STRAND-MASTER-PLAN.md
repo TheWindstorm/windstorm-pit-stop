@@ -208,6 +208,14 @@ An automatic compaction is held by a PreCompact hook until the session reaches a
 
 **G2.41 Status asks the hooks' Python question as a hook does.** On Windows, status runs each of python3 and python by the full path the hooks' shell finds along PATH, in PATH's order, never by a bare name: Windows, asked for a bare name, looks first in the folder of the program asking, which no hook does. A Python beside the one running status does not count. Row P162. Proof: `test_G2_41_on_windows_status_asks_the_hooks_python_question_as_a_hook_does`.
 
+**G2.42 An unset window is Claude Code's own, and a raise above it is said (open).** In a folder with no `CLAUDE_CODE_AUTO_COMPACT_WINDOW`, the window in force is the user's `modelSettings.<model>.autoCompactWindow` or `autoCompactWindow` when it is a number, else Claude Code's auto for that model and version as seen, else "not known". Optimize and the checkup compare with it: a suggestion above it is said as a raise with its cost. No `modelSettings` key is written. Row P166. Proof: `test_G2_42_an_unset_window_is_claude_codes_own`.
+
+**G2.43 On Windows a live session's program is read (open).** On Windows the session reader asks the process itself for its program (QueryFullProcessImageNameW through ctypes, no new dependency), so a live session's version is read there as on Linux; a process that cannot be opened stays "not read". Row P178. Proof: `test_G2_43_on_windows_a_live_sessions_program_is_read`.
+
+**G2.44 The words give a folder's window back in order (open).** Setup's plan and the README say that in a tuned folder Pit Stop's window wins over /autocompact, and how to take it back there: first a `deny_paths` entry for the folder (with its fleet-mode effect said), then remove the two keys; `--undo` switches tuning off machine-wide and puts back only setup's folders; `--no-auto-tune` leaves tuning as it is. No line says that flag stops tuning. Row P184. Proof: `test_G2_44_the_words_give_a_folders_window_back_in_order`.
+
+**G2.45 A build read from anything but the program file itself (no path, or a link) is never "other".** On macOS `running_build()` in `scripts/pitstop_common.py` read `ps`, which shows how a session was started. It reads the program file with lsof (txt, 5 s limit; the entry under a versions folder, else the first). Not read: "could not tell which build", with no restart-by-hand advice, and nothing typed. Row P198. Proof: `test_G2_45_a_build_read_not_from_the_program_file_is_not_other`.
+
 ### G3 Shared readers
 One shared module, `scripts/pitstop_common.py`, plus the hook generation file, reads Claude Code's transcripts, session listings, plugin records and Pit Stop's own state the same way for every part of the plugin.
 
