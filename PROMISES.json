@@ -2688,13 +2688,13 @@
    "owner": "maintainer",
    "first_ship_in": "0.6.5",
    "ship_in": "0.6.5",
-   "seen": "2026-12-10, read in 0.6.5's rows code (`schedule_read()` and the step 6 and 7 lines in `scripts/setup.py`): setup looks for systemd unit files under ~/.config/systemd/user on every system. On a Mac a match there means setup writes no launch agent and tells the person to run `launchctl print gui/<uid>/<name>.timer`, a command that cannot find a systemd timer.",
+   "seen": "2026-12-15, seen on a Mac: ~/.config/systemd/user held user units carried over from Linux (none named Pit Stop's launcher), and Pit Stop's launch agent was there. The fault itself, a unit there that names the launcher, is not seen. Before that, 2026-12-10, read in 0.6.5's rows code (`schedule_read()` and the step 6 and 7 lines in `scripts/setup.py`): setup looks for systemd unit files under ~/.config/systemd/user on every system. On a Mac a match there means setup writes no launch agent and tells the person to run `launchctl print gui/<uid>/<name>.timer`, a command that cannot find a systemd timer.",
    "promise": "On a Mac, setup reads only launchd and crontab for what runs the helper; a systemd unit file found in the home is named as one macOS does not run, and never stops setup from writing its launch agent.",
    "test": "",
    "proven": "",
-   "moved_why": "",
+   "moved_why": "Unfiled 2026-12-15 by the maintainer's reviewer and due in 0.6.5: its world was seen on a Mac (a home that held systemd user units carried over from Linux, which is ordinary use); the fault itself was not seen. It is built before 0.6.5's tag.",
    "moved_by_person": "",
-   "filed": "By the maintainer's word, 2026-12-10: waits for a real report. Needs a systemd unit file inside a Mac home; read in code only."
+   "filed": ""
   },
   {
    "id": "P197",
