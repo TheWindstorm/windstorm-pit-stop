@@ -1474,7 +1474,12 @@ def edit_restart(change):
 
 def this_session_name():
     """The name of the session this command runs in: the registry row of one of this process's parents. (name, None)
-    or (None, why)."""
+    or (None, why). P227 (G6.42): where the sessions folder was not listed, or a record cannot be used, the name could
+    not be read, never "this does not run inside a session"."""
+    folder, bad = pc.sessions_folder()
+    if folder != "listed":
+        return None, f"{bad}, so the name of the session this runs in could not be read (give the session's name)"
+    bad = [p for p in bad if p is None or pc.pid_state(p) != "gone"]    # as live_sessions(): a gone one's record stops nothing
     rows = {}
     for r in pc.registry_sessions().values():
         try:
@@ -1493,6 +1498,9 @@ def this_session_name():
         if pid in rows:
             name = str(rows[pid].get("name") or "").strip()
             return (name, None) if name else (None, "this session has no name (give it one with /rename)")
+    if bad:
+        return None, (f"{len(bad)} of Claude Code's session records could not be read, so the name of the session this "
+                      "runs in could not be read (give the session's name)")
     return None, "this does not run inside a session (give the session's name)"
 
 
@@ -2400,8 +2408,8 @@ def main():
     # G9.19 (row P209): the plan runs no other program; `claude agents` can reach Anthropic and rewrite ~/.claude.json
     sessions, source = pc.live_sessions(use_cli=a.apply)
     not_read = pc.CLI_NOT_READ if source == "not read" else None
-    if not a.apply and not sessions and not pc.UNREAD_PIDS:
-        source, not_read = "not read", PLAN_NOT_READ          # its own words; pitstop_common's are left as read
+    if source == "not read" and not not_read:
+        not_read = PLAN_NOT_READ          # P227: its own words where it asked no other program
     try:
         import install_method as im
         mach = im.machine(os.getcwd(), write=a.apply, path_env=os.environ.get("PATH", os.defpath))
@@ -2413,7 +2421,7 @@ def main():
     behind = [s for s in sessions if newest and s.get("version") and pc.vkey(s["version"]) < pc.vkey(newest)]
     print(f"Pit Stop setup: {word}")
     print((f"  {not_read}" if source == "not read" else    # G6.35: never "found 0"
-           f"  found {len(sessions)} running session(s) (from {source})")
+           f"  found {len(sessions)} running session(s) (from {source}){pc.unread_said(pc.UNREAD_PIDS)}")
           + f"; newest installed Claude Code: {newest or pc.COULD_NOT_TELL}; {len(behind)} behind it")
     for line in said + update_switch_lines(mach, a.fleet and a.claude_updates):
         print(line)

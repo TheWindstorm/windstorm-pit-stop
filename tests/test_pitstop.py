@@ -5009,6 +5009,9 @@ def _no_release_fetch(tmp_path, monkeypatch):
     monkeypatch.setattr(im, "BEHIND_FILE", str(tmp_path / "machine-behind.json"))
     monkeypatch.setattr(im, "KEPT_FILE", str(tmp_path / "claude-path.json"))
     monkeypatch.setattr(im, "SYSTEM_PLACES", ())        # this machine's own copies are no part of a test
+    for name in ("LAST_READ", "CLI_NOT_READ"):         # P227: each test starts as a new process does, with no list read
+        monkeypatch.setattr(im.pc, name, None)
+    monkeypatch.setattr(im.pc, "UNREAD_PIDS", 0)
 
 
 def test_G6_1_every_install_method_is_named_from_where_claude_really_lives():
@@ -5203,7 +5206,7 @@ def test_G6_19_the_claude_named_is_the_one_sessions_run(tmp_path, monkeypatch):
         assert im.update_plan(m, cfg={}, env={}, settings={})[0] is None
         monkeypatch.setattr(im.os, "listdir", lambda p, real=os.listdir: (_ for _ in ()).throw(PermissionError())
                             if str(p) == str(reg) else real(p))
-        assert im.session_programs()[1:] == (1, "Claude Code's list of running sessions could not be read (PermissionError)")
+        assert im.session_programs()[1:] == (1, "Claude Code's sessions folder could not be read (PermissionError)")
     finally:
         for p in procs:
             p.kill(), p.wait()
@@ -5825,6 +5828,8 @@ def test_G12_55_one_session_left_out_by_the_persons_word(tmp_path, monkeypatch, 
                         if c[0] == "ps" else None)
     rows = {"s": {"pid": 42, "name": "Lane Two"}, "bad": {"pid": "x"}}
     monkeypatch.setattr(pc, "registry_sessions", lambda: rows)
+    folder = ["listed", []]
+    monkeypatch.setattr(pc, "sessions_folder", lambda: tuple(folder))
     assert "Lane Two added" in go("--leave-out")[1] and json.loads(rj.read_text())["deny_names"] == ["Other", "Lane Two"]
     assert "Lane Two taken off" in go("--leave-in")[1]
     rows["s"]["name"] = " "
@@ -5833,6 +5838,17 @@ def test_G12_55_one_session_left_out_by_the_persons_word(tmp_path, monkeypatch, 
     rows.clear()
     code, out = go("--leave-out")
     assert code == 1 and "does not run inside a session" in out and json.loads(rj.read_text()) == base
+    # P227: a sessions folder not listed, or a record that cannot be used, is never "does not run inside a session"
+    for state, said in (("not listed", "Claude Code's sessions folder is not here"), ("listed", [None])):
+        folder[:] = [state, said]
+        code, out = go("--leave-out")
+        assert code == 1 and "does not run inside a session" not in out and "could not be read" in out, (state, out)
+        assert "give the session's name" in out and json.loads(rj.read_text()) == base, out
+    real_state = pc.pid_state                                  # a cut record whose process is gone stops nothing
+    monkeypatch.setattr(pc, "pid_state", lambda p: "gone" if p == 7340001 else real_state(p))
+    folder[:] = ["listed", [7340001]]
+    code, out = go("--leave-out")
+    assert code == 1 and "does not run inside a session" in out and "could not be read" not in out, out
     with pytest.raises(SystemExit):
         go("--leave-out", "A", "--leave-in", "B")
     # only the person's command: no hook and no helper run knows the words
@@ -5981,9 +5997,8 @@ def test_G8_11_one_status_file_per_machine(tmp_path, monkeypatch):
     sess[0] = []
     d = run(panes=lambda: panes)
     assert (d["stopped"], d["sessions"], d["on_newest"], d["behind"]) == (None, 0, 0, 0)
-    with monkeypatch.context() as m:
-        m.setattr(rab.os, "listdir", lambda p, real=os.listdir: (_ for _ in ()).throw(PermissionError())
-                  if p == pc.SESSIONS else real(p))
+    with monkeypatch.context() as m:       # P227: the list not read, as live_sessions() decides it
+        m.setattr(rab.pc, "live_sessions", lambda *a, **k: ([], "not read"))
         d = run()
     assert d["stopped"] == "the list of sessions could not be read" and d["sessions"] is None
     d = run(CFG_STOP="restart.json could not be read (~/secret name): its JSON stops")
@@ -11055,7 +11070,7 @@ def test_G6_35_a_read_runs_no_tool_that_writes(tmp_path, monkeypatch):
     Row P159 (seen 2026-12-05: `mise ls claude`, run as a read by an agent, ran mise's deferred prune)."""
     home, cfg, bin_ = tmp_path / "home", tmp_path / "cfg", tmp_path / "bin"
     shims = home / ".local" / "share" / "mise" / "shims"
-    for d in (shims, bin_, cfg / "pit-stop", cfg / "sessions"):
+    for d in (shims, bin_, cfg / "pit-stop"):     # no sessions folder (P227): a listed empty one is read, none running
         d.mkdir(parents=True)
     log = tmp_path / "calls.log"
     mise = bin_ / "mise"
@@ -13322,7 +13337,205 @@ class _OsNamed:
         return getattr(os, k)
 
 
-def test_G6_42_which_claude_code_is_said_from_what_was_read(tmp_path, monkeypatch):
+def _p227_worlds(tmp_path, monkeypatch):
+    """Row P227's three answers, each world by itself (seen 2026-12-14 in planted worlds only, a sleeping process as the
+    session: on Linux and on GitHub's Windows runner; no person has met it). READ, NONE: the sessions folder was listed
+    and holds no record, or claude's own list answered with none; "no session is running" stays, with or without a
+    claude on the PATH. NOT READ: the folder is missing or cannot be listed and claude's list gave no answer; which of
+    no claude on the PATH, an error, no answer in time is said. SOME UNREAD: a record whose process runs and that
+    cannot be used is counted as one that could not be read, unless claude's own list names that process; such a
+    record whose process is gone is dropped without a word. "Nothing needs you." is never said over what was not
+    read. Claude Code's list is a stand-in: shutil.which and the run are answered here, the same on every system."""
+    import shutil as sh
+    import checkup
+    import needs_you as ny
+    import pitstop_common as pc
+    monkeypatch.chdir(tmp_path)              # the checkup reads its folder's tool files: never the account's own
+    child = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(120)"])
+    gone = subprocess.Popen([sys.executable, "-c", "pass"])
+    gone.wait()
+    real_run, real_which = pc.subprocess.run, sh.which
+
+    def claude(answer):
+        """None: no claude on the PATH. Else what `claude agents --json` does: ("list", rows), ("exit", code), "slow"."""
+        monkeypatch.setattr(sh, "which", lambda n, *a, **k: (None if answer is None else os.path.join("x", "claude"))
+                            if n == "claude" else real_which(n, *a, **k))
+
+        def run(argv, *a, **k):
+            if argv[1:] != ["agents", "--json"]:
+                return real_run(argv, *a, **k)
+            if answer == "slow":
+                raise subprocess.TimeoutExpired(argv, k.get("timeout"))
+            kind, v = answer
+            return subprocess.CompletedProcess(argv, v if kind == "exit" else 0, json.dumps(v) if kind == "list" else "", "")
+        monkeypatch.setattr(pc.subprocess, "run", run)
+
+    said = {}
+
+    def world(name, folder, answer):
+        """FOLDER: None (missing), "file" (cannot be listed), or {file name: text} planted in a listed folder."""
+        where = tmp_path / "p227" / name
+        where.parent.mkdir(exist_ok=True)
+        if folder == "file":
+            where.write_text("")
+        elif folder is not None:
+            where.mkdir()
+            for n, text in folder.items():
+                (where / n).write_text(text)
+        monkeypatch.setattr(pc, "SESSIONS", str(where))
+        claude(answer)
+        rows, source = pc.live_sessions()
+        said["why"], unread = pc.CLI_NOT_READ, pc.UNREAD_PIDS   # the checkup below reads the list again, its own way
+        now = time.time()
+        d = ny.collect(rows, "2.1.346", now)
+        d["unread"] = unread
+        status = ny.render(d, now)
+        ck = checkup.render_text(checkup.collect(days=14), [])
+        return rows, source, unread, status, ck
+
+    cut = '{"pid": %d, "sessionId": "s-cut", "cwd": "/w' % child.pid
+    nosid = json.dumps({"pid": child.pid, "cwd": "/w", "kind": "interactive", "version": "2.1.346"})
+    listed = ("list", [{"pid": child.pid, "sessionId": "s-named", "cwd": "/w", "kind": "interactive", "status": "idle"}])
+    try:
+        # READ, NONE: the plain idle machine, the control that stays as it is, with and without claude to ask
+        for name, answer in (("idle", ("list", [])), ("idle-no-claude", None), ("idle-claude-errs", ("exit", 1)),
+                             ("gone-cut", None), ("gone-nosid", ("list", []))):
+            plant = {"gone-cut": {f"{gone.pid}.json": '{"pid'}, "gone-nosid": {f"{gone.pid}.json": json.dumps(
+                {"pid": gone.pid, "cwd": "/w"})}}.get(name, {})
+            rows, source, unread, status, ck = world(name, plant, answer)
+            assert rows == [] and source != "not read" and unread == 0, (name, source, unread)
+            assert "0 of 0 sessions are on the newest Claude Code (2.1.346)." in status, (name, status)
+            assert status.rstrip().endswith("Nothing needs you."), (name, status)
+            assert "0 Claude Code sessions running" in ck and "was not read" not in ck, (name, ck)
+        # NOT READ: no folder, or one that cannot be listed, and claude's list gave no answer: which, said
+        for name, folder, answer, why in (("no-claude", None, None, "no claude is on the PATH"),
+                                          ("claude-errs", None, ("exit", 3), "ended in an error (exit 3)"),
+                                          ("claude-slow", None, "slow", "did not answer in"),
+                                          ("claude-no-list", None, ("list", {"x": 1}), "gave no list"),
+                                          ("unlistable", "file", None, "no claude is on the PATH")):
+            rows, source, unread, status, ck = world(name, folder, answer)
+            assert rows == [] and source == "not read", (name, source)
+            assert why in (said["why"] or ""), (name, said["why"])
+            assert "was not read" in status and why in status, (name, pc.CLI_NOT_READ, status)
+            assert "0 of 0" not in status and "Nothing needs you." not in status, (name, status)
+            assert "0 Claude Code sessions running" not in ck and "was not read" in ck, (name, ck)
+        import install_method as im                       # which Claude Code: "no session is running" only from a read
+        monkeypatch.setattr(im, "KEPT_FILE", str(tmp_path / "p227-kept-none.json"))
+        for name, folder, answer, want in (("im-idle", {}, None, "no session is running to read it from"),
+                                           ("im-not-read", None, None, "no claude is on the PATH to ask")):
+            world(name, folder, answer)
+            pc.live_sessions()                            # the checkup's own read came last in world(): status's again
+            why = im.find_install()["why"] or ""
+            assert want in why and (name == "im-idle") is ("no session is running" in why), (name, why)
+        # install_method run on its own (the skill runs it when a person asks why Claude Code is not updating): no
+        # live_sessions() came before it in this process; "no session is running" only from a listed folder
+        for name, folder, want in (("im-alone-no-folder", None, "Claude Code's sessions folder is not here"),
+                                   ("im-alone-unlistable", "file", "Claude Code's sessions folder could not be read"),
+                                   ("im-alone-empty", {}, "no session is running to read it from")):
+            where = tmp_path / "p227" / name
+            if folder == "file":
+                where.write_text("")
+            elif folder is not None:
+                where.mkdir()
+            monkeypatch.setattr(pc, "SESSIONS", str(where))
+            monkeypatch.setattr(pc, "LAST_READ", None)
+            claude(None)
+            why = im.find_install()["why"] or ""
+            assert want in why and (name == "im-alone-empty") is ("no session is running" in why), (name, why)
+        rows, source, *_ = world("no-folder-claude-says-none", None, ("list", []))   # claude's list answered: read
+        assert rows == [] and source != "not read", source
+        # SOME UNREAD: a running process's record that cannot be used is never "none running"
+        for name, text in (("cut", cut), ("no-session-id", nosid)):
+            rows, source, unread, status, ck = world(name, {f"{child.pid}.json": text}, ("list", []))
+            assert rows == [] and unread == 1, (name, rows, unread)
+            assert "1 more could not be read" in status and "Nothing needs you." not in status, (name, status)
+            assert status.rstrip().endswith("Nothing that could be read needs you."), (name, status)
+            assert "1 more could not be read" in ck, (name, ck)
+            rows, source, unread, status, ck = world(name + "-no-claude", {f"{child.pid}.json": text}, None)
+            assert rows == [] and unread == 1 and "Nothing needs you." not in status, (name, unread, status)
+            rows, source, unread, status, ck = world(name + "-named", {f"{child.pid}.json": text}, listed)
+            assert unread == 0 and [r["sessionId"] for r in rows] == ["s-named"], (name, rows, unread)
+    finally:
+        child.kill()
+        child.wait()
+
+
+def _p227_readers(tmp_path, monkeypatch, capsys):
+    """Row P227: setup's plan, the fleet helper's line and the per-machine status file say the same three answers as
+    status: a listed folder with no record is "found 0" and "no running sessions found" (said by how it was read,
+    never "both empty" where claude was not asked); a running process's record that cannot be used is counted as
+    not read, never as none; no folder and no answer from claude is "not read", and the status file keeps null."""
+    child = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(120)"])
+    cut = {f"{child.pid}.json": '{"pid": %d, "sessionId": "s-cut' % child.pid}
+
+    def plant(pc, name, folder):
+        where = tmp_path / "p227r" / name
+        where.parent.mkdir(exist_ok=True)
+        if folder is not None:
+            where.mkdir()
+            for n, text in folder.items():
+                (where / n).write_text(text)
+        monkeypatch.setattr(pc, "SESSIONS", str(where))
+    try:
+        # the fleet helper, a dry run (no claude asked) and a live run with claude's list standing in
+        rab = _rab(tmp_path / "rab", monkeypatch)
+        pc = rab.pc
+        monkeypatch.setattr(pc, "newest_installed_version", lambda: "2.1.322")
+        monkeypatch.setattr(rab, "panes", lambda: {})
+        monkeypatch.setattr(rab, "gone_line", lambda: None)
+        monkeypatch.setattr(sys, "argv", ["restart_at_break.py"])
+        for name, folder, words in (("dry-idle", {}, "no running sessions found (Claude Code's sessions folder holds no "
+                                                     "running session's record)"),
+                                    ("dry-unread", cut, "no running session could be read; 1 more could not be read"),
+                                    ("dry-none", None, "the session list from claude was not read")):
+            plant(pc, name, folder)
+            rab.main()
+            out = capsys.readouterr().out
+            assert words in out and "both empty" not in out, (name, out)
+            assert ("no running sessions found" in out) is (name == "dry-idle"), (name, out)
+        monkeypatch.setattr(rab, "LIVE", True)
+        monkeypatch.setattr(rab, "ONLY", None)
+        import needs_you
+        status = str(tmp_path / "p227-status.json")
+        monkeypatch.setattr(needs_you, "STATUS", status)
+        for name, folder, cli, words, kept in (
+                ("live-no-folder-claude-none", None, [], "no running sessions found (claude agents --json listed none)",
+                 (0, 0)),
+                ("live-unread", cut, [], "no running session could be read; 1 more could not be read", (0, 1)),
+                ("live-not-read", None, None, "no claude is on the PATH to ask", (None, None))):
+            plant(pc, name, folder)
+
+            def answer(timeout=30, cli=cli):
+                if cli is None:
+                    pc.CLI_NOT_READ = pc.cli_not_read_said("no claude is on the PATH to ask")
+                return cli
+            monkeypatch.setattr(pc, "cli_sessions", answer)
+            if os.path.exists(status):
+                os.remove(status)
+            rab.main()
+            out = capsys.readouterr().out
+            got = json.load(open(status))
+            assert words in out and "both empty" not in out, (name, out)
+            assert (got["sessions"], got["sessions_unread"]) == kept, (name, got)
+            assert (got["stopped"] is None) is (kept[0] is not None), (name, got)
+        # setup's plan: its "found" line from the same answer
+        import pitstop_common
+        real = pitstop_common.live_sessions                       # _undo_home stands it in; here the real one is read
+        h, go = _fleet_home(tmp_path / "setup", monkeypatch, capsys)
+        spc = h["su"].pc
+        monkeypatch.setattr(spc, "live_sessions", real)
+        for name, folder, words in (("plan-idle", {}, "found 0 running session(s) (from registry);"),
+                                    ("plan-unread", cut, "found 0 running session(s) (from registry) 1 more could not be read"),
+                                    ("plan-none", None, "The session list from claude was not read")):
+            plant(spc, name, folder)
+            rc, out, tb = go()
+            assert tb == "" and rc == 0 and words in out, (name, out, tb)
+    finally:
+        child.kill()
+        child.wait()
+
+
+def test_G6_42_which_claude_code_is_said_from_what_was_read(tmp_path, monkeypatch, capsys):
     """Row P227 (seen 2026-12-13 on a Windows 11 test account, one session running and listed with its version): the
     status list said "no session is running to read it from" and "0 of 1 sessions are on the newest Claude Code (could
     not tell ...)". No session is running is said only from a list read and empty; listed sessions whose program was not
@@ -13418,6 +13631,9 @@ def test_G6_42_which_claude_code_is_said_from_what_was_read(tmp_path, monkeypatc
         assert "installed with mise" in "\n".join(said["empty"][0]), (how, said["empty"])
         assert said["listed"] == said["empty"], (how, said)
     monkeypatch.setattr(im, "os", os)
+    _p227_worlds(tmp_path, monkeypatch)
+    _p227_readers(tmp_path, monkeypatch, capsys)
+
 
 def _p52_main(tmp_path, monkeypatch, panes_fn, handle_fn=None):
     """G4.43 (row P52): one live helper run with PANES_FN for panes(); returns (log lines, status.json, handled)."""
