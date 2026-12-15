@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.6.4.1 (2026-12-15)
+0.6.4.1 is 0.6.4 with one fix, for the Mac.
+
+- **A Mac session on Anthropic's native install is no longer taken for another install** (built: G2.45, row P198). On macOS the restart helper read which build a session runs from ps, which shows what the session was started by ("claude", or the link ~/.local/bin/claude), not the program file it runs. It then said "it runs claude, not Anthropic's native install", typed nothing, and the session stayed on its old Claude Code. It now reads the program file with lsof. When that cannot be read, the session is listed as "could not tell which build it runs", with no advice to restart it by hand, and nothing is typed into it.
+- A version may carry a fourth number for a fix release like this one: the release check and the launcher sort 0.6.4.1 after 0.6.4.
+
 ## 0.6.4 (2026-12-09)
 0.6.4 is the Windows release: each fix under Windows below was seen on Windows (a Windows 11 laptop, a Windows test account or a stock Windows CI runner) or read in the code there. Fleet mode stays off on Windows, and Pit Stop says so in its own words.
 

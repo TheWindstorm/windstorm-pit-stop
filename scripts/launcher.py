@@ -117,8 +117,8 @@ SAY = {
 
 
 def vkey(path):
-    m = re.fullmatch(r"(\d+)\.(\d+)\.(\d+)", os.path.basename(path.rstrip("/")))
-    return tuple(int(x) for x in m.groups()) if m else (-1,)
+    m = re.fullmatch(r"(\d+)\.(\d+)\.(\d+)(?:\.(\d+))?", os.path.basename(path.rstrip("/")))   # 0.6.4.1 sorts after 0.6.4
+    return tuple(int(x) for x in m.groups() if x is not None) if m else (-1,)
 
 
 def list_answer(claude_dir=None):

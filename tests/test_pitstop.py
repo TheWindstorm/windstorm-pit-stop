@@ -1158,6 +1158,23 @@ def test_G3_12_a_dead_row_never_hides_the_live_one(tmp_path, monkeypatch):
     assert pc.registry_sessions()["s1"]["name"] == "Dead" and pc.live_sessions()[0] == []   # kept, and not listed
 
 
+def test_G12_1_a_fix_release_folder_sorts_after_its_base(tmp_path):
+    """The launcher picks the highest installed version: a fix release's fourth number sorts after its base (0.10.0.1
+    after 0.10.0); a folder named with five numbers is not a version and never the highest."""
+    import importlib.util
+    spec = importlib.util.spec_from_file_location("launcher", os.path.join(ROOT, "scripts", "launcher.py"))
+    launcher = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(launcher)
+    cache = tmp_path / "plugins" / "cache" / "thewindstorm" / "windstorm-pit-stop"
+    for v in ("0.10.0", "0.10.0.1", "0.10.0.1.1"):
+        (cache / v / "scripts").mkdir(parents=True)
+        (cache / v / "scripts" / "restart_at_break.py").write_text("")
+    (tmp_path / "plugins" / "installed_plugins.json").write_text(json.dumps({"plugins": {     # recorded path holds no helper
+        "windstorm-pit-stop@thewindstorm": [{"scope": "user", "installPath": str(tmp_path / "moved")}]}}))
+    got = launcher.plugin_root(str(tmp_path))
+    assert got is not None and os.path.basename(got) == "0.10.0.1", got
+
+
 def test_G12_1_launcher_finds_the_installed_plugin(tmp_path):
     import importlib.util
     spec = importlib.util.spec_from_file_location("launcher", os.path.join(ROOT, "scripts", "launcher.py"))
@@ -10007,3 +10024,147 @@ def test_G12_71_a_memory_index_an_older_pit_stop_wrote_in_the_code_page_is_writt
         code, out = run(*args)
         assert code == 1 and out.splitlines()[-1].startswith("Memory index: MEMORY.md is not UTF-8; nothing changed"), out
         assert sha(mi.read_bytes()) == sha(mixed) and [p.name for p in tmp_path.iterdir()] == ["MEMORY.md"], args
+
+
+def test_G2_45_a_native_session_shown_as_claude_gets_no_hand_step(tmp_path, monkeypatch, capsys):
+    """Row P198, the case seen on a Mac with five sessions (2026-12-15): each started as "claude" or through the link
+    ~/.local/bin/claude, and lsof names the versions file. Read native through the real reader: the needs-you page
+    gives no hand step and no "native install" sentence, and the helper's log has no skip for it; it goes on."""
+    import pitstop_common as pc_real
+    real_read, real_run = pc_real.running_build, subprocess.run
+    vers = tmp_path / "home" / ".local" / "share" / "claude" / "versions"
+    vers.mkdir(parents=True)
+    (vers / "2.1.340").write_text("")
+    (vers / "2.1.341").write_text("")
+    lib = tmp_path / "usr" / "lib" / "dyld"
+    lib.parent.mkdir(parents=True)
+    lib.write_text("")
+    link = tmp_path / "home" / ".local" / "bin" / "claude"
+    link.parent.mkdir(parents=True)
+    link.symlink_to(vers / "2.1.341")            # the link names the newest; the session runs 2.1.340
+    txt = lambda *paths: "p4242\n" + "".join(f"ftxt\nn{p}\n" for p in paths)
+    (tmp_path / "ny").mkdir()
+    pc, rab, ny = _needs(tmp_path / "ny", monkeypatch, {"allow_names": ["B"]})
+    now = time.time()
+    real_isdir = os.path.isdir
+    def on_a_mac():       # the reader's own module: a Mac, the process alive (each set-up below reloads that module)
+        monkeypatch.setitem(real_read.__globals__, "sys", _MacView())
+        monkeypatch.setitem(real_read.__globals__, "pid_state", lambda pid: "alive")
+        monkeypatch.setattr(os.path, "isdir", lambda p: False if p == "/proc/self" else real_isdir(p))   # no /proc
+    monkeypatch.setattr(pc, "running_build", real_read)
+    on_a_mac()
+    def mac(comm, lsof):        # ps and lsof answered; anything else (the made Python of the needs-you page) runs
+        def run(argv, **kw):
+            if argv[0] == "ps":
+                return subprocess.CompletedProcess(argv, 0, comm + "\n", "")
+            if argv[0] in (pc_real.__dict__.get("LSOF"), "lsof", "/usr/sbin/lsof"):
+                return subprocess.CompletedProcess(argv, 0, lsof, "")
+            return real_run(argv, **kw)
+        return run
+    for comm in ("claude", str(link)):
+        monkeypatch.setattr(pc_real.subprocess, "run", mac(comm, txt(lib, vers / "2.1.340")))
+        assert pc.running_build(4242) == ("native", "2.1.340"), comm
+        b_ = dict(_s("B", version="2.1.319", now=now), pid=4242)
+        d = ny.collect([b_], "2.1.322", now)
+        assert d["by_hand"] == [] and d["untold"] == [], (comm, d["by_hand"], d["untold"])
+        for view in (_PosixView(), _WinView()):
+            monkeypatch.setattr(ny, "sys", view)
+            text, head = ny.render(d, now), ny.headline(d)
+            assert "by hand" not in text and "native install" not in text, text
+            assert "by hand" not in head and "native install" not in head, head
+        rab2, typed2 = _live(tmp_path / ("rab2-" + os.path.basename(comm)), monkeypatch)
+        monkeypatch.setattr(rab2.pc, "running_build", real_read)
+        on_a_mac()
+        monkeypatch.setattr(pc_real.subprocess, "run", mac(comm, txt(lib, vers / "2.1.340")))
+        capsys.readouterr()
+        rab2.handle(dict(_sess(), pid=4242), "2.1.322", "pane", time.time(), {"restart": 0, "compact": 0})
+        out = capsys.readouterr().out
+        assert "native install" not in out and "by hand" not in out and " skip:" not in out, out   # it goes on to its steps
+
+
+class _MacView(_WinView):
+    """sys as a module sees it on macOS (platform only): the reader takes its macOS path (no /proc there)."""
+    platform = "darwin"
+
+
+def test_G2_45_a_build_read_not_from_the_program_file_is_not_other(tmp_path, monkeypatch, capsys):
+    """Row P198 (seen twice on Macs with Anthropic's native install, 2026-12-10): `ps -o comm=` gives what the session
+    was started by, not its program file: "claude" (started by its PATH name) or the link ~/.local/bin/claude. Read
+    as ('other', 'claude'), both lists said "not Anthropic's native install" and the helper never restarted it. The
+    link names the newest version, not the one running, so it is never followed. On macOS the program file is read
+    with lsof (txt), under a time limit; the rule for which txt entry: the one under a Claude versions folder, else the
+    first. Could not read: "could not tell which build", and nobody is told to restart it by hand."""
+    import pitstop_common as pc_real
+    real_run = subprocess.run
+    vers = tmp_path / "home" / ".local" / "share" / "claude" / "versions"
+    vers.mkdir(parents=True)
+    (vers / "2.1.340").write_text("")
+    lib = tmp_path / "usr" / "lib" / "dyld"
+    lib.parent.mkdir(parents=True)
+    lib.write_text("")
+    node = tmp_path / "usr" / "local" / "bin" / "node"
+    node.parent.mkdir(parents=True)
+    node.write_text("")
+    link = tmp_path / "home" / ".local" / "bin" / "claude"
+    link.parent.mkdir(parents=True)
+    link.symlink_to(vers / "2.1.341")            # the link already names the newest; the session runs 2.1.340
+    (vers / "2.1.341").write_text("")
+    calls = []
+
+    def runner(ps_comm, lsof):
+        def run(argv, **kw):
+            calls.append((list(argv), kw.get("timeout")))
+            if argv[0] == "ps":
+                return subprocess.CompletedProcess(argv, 0, ps_comm + "\n", "")
+            assert argv == [pc_real.LSOF, "-p", "4242", "-a", "-d", "txt", "-Fn"], argv
+            if isinstance(lsof, BaseException):
+                raise lsof
+            return subprocess.CompletedProcess(argv, 0 if lsof else 1, lsof, "")
+        return run
+    txt = lambda *paths: "p4242\n" + "".join(f"ftxt\nn{p}\n" for p in paths)
+    cases = [   # (ps comm, lsof answer) -> the reader's answer
+        ("claude", txt(vers / "2.1.340", lib), ("native", "2.1.340")),                  # started by its PATH name
+        (str(link), txt(lib, vers / "2.1.340"), ("native", "2.1.340")),                 # through the link; rule: versions entry
+        ("claude", txt(node, lib), ("other", "node")),                                  # the program file says so
+        ("claude", FileNotFoundError(2, "No such file"), ("untold", "lsof is not there")),
+        (str(link), subprocess.TimeoutExpired(["lsof"], pc_real.LSOF_LIMIT),
+         ("untold", f"lsof did not answer within {pc_real.LSOF_LIMIT} s")),
+        ("claude", "", ("untold", "lsof showed no program file")),                    # no permission: nothing listed
+    ]
+    monkeypatch.setattr(pc_real, "sys", _MacView())
+    monkeypatch.setattr(pc_real, "pid_state", lambda pid: "alive")
+    for comm, lsof, want in cases:
+        calls.clear()
+        monkeypatch.setattr(pc_real.subprocess, "run", runner(comm, lsof))
+        assert pc_real.running_build(4242) == want, (comm, lsof)
+        assert [t for a, t in calls if a[0] == pc_real.LSOF] == [pc_real.LSOF_LIMIT], calls
+    assert pc_real.LSOF == "/usr/sbin/lsof" and pc_real.LSOF_LIMIT == 5
+    assert pc_real.build_said("untold", "lsof is not there") == "could not tell which build it runs (lsof is not there)"
+
+    # the helper: nothing typed, the reason logged, no advice to restart by hand
+    rab, typed = _live(tmp_path / "rab", monkeypatch)
+    monkeypatch.setattr(rab.pc, "running_build", lambda pid: ("untold", "lsof is not there"))
+    capsys.readouterr()
+    counts = {"restart": 0, "compact": 0}
+    rab.handle(_sess(), "2.1.322", "pane", time.time(), counts)
+    out = capsys.readouterr().out
+    assert typed == [] and counts == {"restart": 0, "compact": 0}
+    assert "Lane One: 2.1.319->2.1.322 skip: could not tell which build it runs (lsof is not there); nothing typed" in out
+    assert "by hand" not in out and "native install" not in out, out
+
+    # the needs-you list: said, never under "Restart by hand", never "not Anthropic's native install"
+    (tmp_path / "ny").mkdir()
+    monkeypatch.setattr(pc_real.subprocess, "run", real_run)     # the made Python is started for real (run alone too)
+    pc, rab, ny = _needs(tmp_path / "ny", monkeypatch, {"allow_names": ["A"]})
+    now = time.time()
+    monkeypatch.setattr(pc, "running_build", lambda pid: ("untold", "lsof is not there"))
+    a_ = dict(_s("A", version="2.1.319", now=now), pid=101)
+    d = ny.collect([a_], "2.1.322", now)
+    assert d["by_hand"] == [] and d["untold"] == [("A", "2.1.319", "could not tell which build it runs (lsof is not there)")]
+    for view in (_PosixView(), _WinView()):
+        monkeypatch.setattr(ny, "sys", view)
+        text, head = ny.render(d, now), ny.headline(d)
+        assert "- A (on 2.1.319): could not tell which build it runs (lsof is not there)" in text, text
+        assert "by hand" not in text and "native install" not in text and "Nothing needs you" not in text, text
+        assert "1 whose build could not be told" in head and "by hand" not in head, head
+
