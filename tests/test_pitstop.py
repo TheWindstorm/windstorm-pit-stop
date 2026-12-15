@@ -1158,6 +1158,23 @@ def test_G3_12_a_dead_row_never_hides_the_live_one(tmp_path, monkeypatch):
     assert pc.registry_sessions()["s1"]["name"] == "Dead" and pc.live_sessions()[0] == []   # kept, and not listed
 
 
+def test_G12_1_a_fix_release_folder_sorts_after_its_base(tmp_path):
+    """The launcher picks the highest installed version: a fix release's fourth number sorts after its base (0.10.0.1
+    after 0.10.0); a folder named with five numbers is not a version and never the highest."""
+    import importlib.util
+    spec = importlib.util.spec_from_file_location("launcher", os.path.join(ROOT, "scripts", "launcher.py"))
+    launcher = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(launcher)
+    cache = tmp_path / "plugins" / "cache" / "thewindstorm" / "windstorm-pit-stop"
+    for v in ("0.10.0", "0.10.0.1", "0.10.0.1.1"):
+        (cache / v / "scripts").mkdir(parents=True)
+        (cache / v / "scripts" / "restart_at_break.py").write_text("")
+    (tmp_path / "plugins" / "installed_plugins.json").write_text(json.dumps({"plugins": {     # recorded path holds no helper
+        "windstorm-pit-stop@thewindstorm": [{"scope": "user", "installPath": str(tmp_path / "moved")}]}}))
+    got = launcher.plugin_root(str(tmp_path))
+    assert got is not None and os.path.basename(got) == "0.10.0.1", got
+
+
 def test_G12_1_launcher_finds_the_installed_plugin(tmp_path):
     import importlib.util
     spec = importlib.util.spec_from_file_location("launcher", os.path.join(ROOT, "scripts", "launcher.py"))
