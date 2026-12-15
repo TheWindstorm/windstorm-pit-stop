@@ -2721,7 +2721,7 @@
    "promise": "A build read from anything but the program file itself (no path, or a link) is never \"other\". On macOS the program file is read with lsof (txt, under a 5 s limit; rule: the entry under a Claude versions folder, else the first txt entry). Read: native with its version, or \"other\" only when the program file is another program. Not read (no lsof, the limit, no permission): \"could not tell which build\"; the status list says that and gives no advice to restart by hand, and the helper types nothing and logs why.",
    "test": "test_G2_45_a_build_read_not_from_the_program_file_is_not_other",
    "proven": "2026-12-10, a real Mac with the native install, read only, the reader at b3d77ec: 5 live sessions, each shown by ps only as the link ~/.local/bin/claude, all read ('native', <version>) with the version their session file names (3 on 2.1.340, 2 on 2.1.341; the link named 2.1.341). 2026-12-10, a stock Mac (macOS 13.7.8, Intel) with the native install 2.1.330, the reader at b3d77ec: a claude started by its PATH name (ps comm and args \"claude\", no path; lsof txt ~/.local/share/claude/versions/2.1.330) read ('native', '2.1.330'); before the cure the same read gave ('other', 'claude').",
-   "moved_why": "the Skills Boss's word of 14DEC26, after the owner saw the fault on a Mac",
+   "moved_why": "Moved on 2026-12-14 by the maintainer's reviewer, after the owner saw the fault on a Mac; first of 0.6.5.",
    "moved_by_person": "the maintainer"
   },
   {
