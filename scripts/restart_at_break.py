@@ -156,7 +156,7 @@ CFG = {"tmux_socket": None, "herdr": False, "allow_names": [], "deny_names": [],
        "claude_updates": "off", "claude_update_after": 7200, "claude_update_retry": 21600,
        "reload_plugins": False, "reload_only_names": [], "reload_warm": False, "reload_retry": 21600,
        "needs_you": True, "fleet_tune": True,
-       "mismatch_backoff": 1800, "mismatch_backoff_max": 43200}
+       "mismatch_backoff": 1800, "mismatch_backoff_max": 43200, "run_every_min": None}
 _DEFAULTS = dict(CFG)
 RESTART_JSON = os.path.join(pc.STATE_DIR, "restart.json")
 
@@ -230,7 +230,11 @@ NOTE_MAX = 560          # the longest note ever typed: Claude Code folds longer 
                         # block, the box then no longer shows our text, and the note is (safely) never sent
 KEY_NAME_MAX = 40       # letters of a session's name kept in its state key (the key is in a path that is typed)
 REARM_MAX_AGE = 7200    # a re-arm list older than this is history, not a session waiting to be told
-DIALOG = re.compile(r"Do you want|" + PROMPT + r" \d+\.|Enter to confirm|\(y/n\)")
+# G4.88 (row P220): Claude Code's account screen ("belongs to another account", its options under an indented cursor, a
+# foot in lower case) is a dialog by each of its signs; Enter there picks "Exit Claude Code". The slash-command
+# list's cursor row is indented too and is not a dialog.
+DIALOG = re.compile(r"Do you want|" + PROMPT + r" \d+\.|(?i:enter to confirm)|\(y/n\)|belongs to another account|"
+                    r"^[ \t]+" + PROMPT + r" (?!/)\S", re.M)
 SEARCH = re.compile(r"\s*search prompts:")   # Claude Code's search of earlier prompts (G4.66): its row under the box
 TRUST_WORDS = ("Yes, I trust this folder", "Do you trust the files in this folder")   # Claude Code's folder-trust question
 TRUST_SAID = "waiting at Claude Code's folder-trust question: the person's choice"     # G4.51 (row P101), word for word
@@ -261,6 +265,34 @@ TYPED = set()   # panes typed into during this run: never two commands into one 
 PLANNED = set()  # panes the restart path wants this run (a restart, a compaction, a note), typed or waiting its turn
 
 
+TMUX_LIMIT = 15     # seconds one tmux call may take before it is said as not answering (G4.43)
+TMUX_SILENT = []    # G4.43 (row P52): the tmux command that got no answer this run; then no other session is read
+NO_SERVER = ("no server running on", "Connection refused", "No such file or directory")   # tmux's words: not running
+
+
+class TmuxUnasked(subprocess.SubprocessError):
+    """G4.43 (row P52): tmux was found and asked, and answered with an error; the text is what it answered."""
+
+
+def tmux_said(e):
+    """G4.43 (row P52): what happened when the helper asked tmux, by what happened. None only when tmux was not found
+    (the PATH line is then true). Never "tmux is missing" for a tmux that was found, and never a tmux command as the
+    next step: a server that does not answer one command does not answer the next."""
+    server = CFG.get("tmux_socket") or "the default server"
+    if isinstance(e, subprocess.TimeoutExpired):
+        return f"tmux did not answer in {TMUX_LIMIT} s (its server: {server})"
+    if isinstance(e, TmuxUnasked):
+        return f"tmux could not be asked: it {e} (its server: {server})"
+    if isinstance(e, FileNotFoundError):
+        return None
+    return f"tmux could not be started ({type(e).__name__}: {str(e)[:80]})"
+
+
+class TmuxSilent(subprocess.TimeoutExpired):
+    """G4.92 (row P230): a tmux call not made at all, because an earlier call of this run got no answer. Handled as no
+    answer (whatever was marked stays marked, nothing is said as sent or cleared); never logged as an answer."""
+
+
 def tmux(*args):
     """Every call carries -u (rule 30, A NAME IS READ WHOLE): a tmux client with no UTF-8 language setting prints
     "_" for each non-ASCII letter of a NAME and for a TAB (tmux 3.4, seen), as the helper's own tmux child does
@@ -268,13 +300,81 @@ def tmux(*args):
     the screen from capture-pane came out whole from such a client on 3.4 (seen); -u is carried on every call all
     the same. It is on the helper's own calls only; nothing in tmux's server changes."""
     base = ["tmux", "-u"] + (["-L", CFG["tmux_socket"]] if CFG["tmux_socket"] else [])
-    return subprocess.run(base + list(args), capture_output=True, text=True, timeout=15)
+    # G4.85 (row P211): inside a tmux session plain tmux reaches the server named in $TMUX; the default server is
+    # asked without it, as the timer (outside tmux) asks it
+    env = None if CFG["tmux_socket"] else {k: v for k, v in os.environ.items() if k not in ("TMUX", "TMUX_PANE")}
+    if TMUX_SILENT:   # G4.92 (row P230): after a call with no answer, no further read or key in that run, in any step
+        raise TmuxSilent(base + list(args), 0)
+    try:
+        return subprocess.run(base + list(args), capture_output=True, text=True, timeout=TMUX_LIMIT, env=env)
+    except subprocess.TimeoutExpired:   # G4.43: kept for the run, so no other session is read or typed into
+        TMUX_SILENT.append(args[0] if args else "tmux")
+        raise
+
+
+KEY_LATE = 2   # seconds after the read of the box that decided it, past which a key is dropped, not pressed (G4.91)
+LATE_WORD = "pit-stop-key-dropped-as-late"
+
+
+class KeyLate(Exception):
+    """G4.91 (row P229): tmux answered, but too late after the box was read: the key was dropped, not pressed."""
+
+
+def tmux_key(target, key, read_at):
+    """G4.91 (row P229): press KEY (a key name, such as C-u or Enter) in TARGET only if tmux does it within about
+    KEY_LATE seconds of READ_AT, the time of the read of the box that decided it. A tmux server that answers nothing
+    for a while (stopped, or busy) keeps what it was handed and does it when it goes on, after the keys a person typed
+    meanwhile: a Ctrl-U then wipes their words, an Enter sends their half-typed words with our note (seen on tmux
+    3.4, 2026-12-13). So the key goes in inside if-shell, whose test the server runs when it runs the command; past
+    the deadline it presses nothing and prints LATE_WORD, read here as KeyLate. date counts whole seconds, so the
+    deadline is about KEY_LATE seconds, up to one more. The call's own TMUX_LIMIT stays as it is. Three answers:
+    pressed (returns), dropped as late (KeyLate), no answer (subprocess.TimeoutExpired)."""
+    deadline = int(read_at) + KEY_LATE
+    r = tmux("if-shell", f'[ "$(date +%s)" -le {deadline} ]', f"send-keys -t {target} {key}",
+             f"display-message -p {LATE_WORD}")
+    if LATE_WORD in (getattr(r, "stdout", "") or ""):
+        raise KeyLate(f"{key} dropped: tmux ran it more than about {KEY_LATE} s after the box was read")
+    return r
+
+
+def server_empty_said(n):
+    """G4.85 (row P211): the line for a tmux server that holds none of the N running sessions."""
+    return (f"the tmux server restart.json names ({CFG.get('tmux_socket') or 'the default server'}) holds none of the "
+            f"{n} running session(s), and no Herdr pane reaches them: nothing is restarted or typed. To mend it, set "
+            f"\"tmux_socket\" in {RESTART_JSON.replace(pc.HOME, '~', 1)} to the server they run in, by hand "
+            f"(/pit-stop setup --fleet names it)")
+
+
+def say_server_empty(sessions, tty_map, hmap, now):
+    """G4.85: once a day in the log (each dry run says it), when no running session has a pane the helper reaches."""
+    have = [s for s in sessions if s.get("pid")]
+    if not have or any(tty_map.get(pid_tty(s.get("pid")) or "") or hmap.get(s.get("sessionId") or "") for s in have):
+        return
+    stamp = os.path.join(BASE, "state", "no-session-in-server")
+    try:
+        if LIVE and now - os.path.getmtime(stamp) < 86400:
+            return
+    except OSError:
+        pass
+    log(server_empty_said(len(have)))
+    if LIVE:
+        try:
+            os.makedirs(os.path.dirname(stamp), exist_ok=True)
+            with open(stamp, "w"):
+                pass
+        except OSError:
+            pass
 
 
 def panes():
     """{terminal: pane id}. A pane is addressed by its id ("%N": the same text in every environment, one pane only),
     never by a session's name, which can come out changed and also matches by prefix (rule 30)."""
     r = tmux("list-panes", "-a", "-F", "#{pane_tty}\t#{pane_id}")
+    if getattr(r, "returncode", 0):   # G4.43 (row P52): an error is never read as no panes; a server not running is
+        err = (getattr(r, "stderr", "") or "").strip()
+        if not any(w in err for w in NO_SERVER):
+            first = (err.splitlines() or [""])[0][:160]
+            raise TmuxUnasked(f"answered exit {r.returncode}" + (f": \"{first}\"" if first else ""))
     return dict(l.split("\t") for l in r.stdout.splitlines() if "\t" in l)
 
 
@@ -417,6 +517,26 @@ def input_box_text(rows):
     return " ".join(out)[len(PROMPT):].strip()
 
 
+OURS_MIN = len("[AUTOMATEDpit-stop")   # letters (spaces aside) a beginning of our note needs to count as ours (G4.84)
+
+
+def is_ours(got, text, least=OURS_MIN):
+    """G4.84 (row P207): the box holds a note of ours alone only when its letters, spaces
+    aside, are the whole of TEXT or a beginning of it at least OURS_MIN letters long. A part of ours is always its
+    beginning: send-keys types in order, Ctrl-U takes lines off the end, and the box is read from its prompt row
+    down, so a long note that wraps shows its beginning first (no prompt row: "no input box found", left alone).
+    Letters found anywhere in the note are not enough: a person's "no" stands in "note". In doubt, not ours: a
+    note left is an annoyance, a person's draft taken is a loss. LEAST is 1 only inside clear_ours, right after the box
+    was read as ours: what Ctrl-U leaves of it is a shorter beginning of the same note."""
+    if got is None:
+        return False
+    g, t = "".join(got.split()), "".join(text.split())
+    return bool(g) and (g == t or (len(g) >= least and t.startswith(g)))
+
+
+SHORT_OURS = "a beginning of the helper's text, too short to tell from a person's typing"   # G4.90 (row P226)
+
+
 def same_text(a, b):
     """Equal once wrapping and spacing are ignored (the pane wraps long lines)."""
     return a is not None and "".join(a.split()) == "".join(b.split())
@@ -482,54 +602,263 @@ def type_line(target, text):
         log(f"{target}: input not empty or busy at send time; skipped")
         return False, "busy"
     TYPED.add(target)   # typed into (or would be, in a dry run) during this run
-    if not LIVE:
+    if not LIVE:   # G4.77 (row P172): a third answer, so no caller takes a dry run for typed
         log(f"DRY would type into {target}: {text[:90]}")
-        return True, ""
-    if is_herdr(target):
-        herdr("pane", "send-text", target[len(HERDR):], text)
-    else:
-        tmux("send-keys", "-t", target, "-l", text)
-    time.sleep(1)
-    # Someone may have typed in that second: press Enter only if the box holds
-    # EXACTLY our text; otherwise clear the line and skip.
-    got = input_box_text(screen(target, escapes=True))
+        return False, "dry"
+    try:
+        if is_herdr(target):
+            herdr("pane", "send-text", target[len(HERDR):], text)
+        else:
+            tmux("send-keys", "-t", target, "-l", text)
+        time.sleep(1)
+        # Someone may have typed in that second: press Enter only if the box holds
+        # EXACTLY our text; otherwise clear the line and skip.
+        read_at = time.time()   # G4.91: a key decided by this read is dropped if done more than about 2 s later
+        got = input_box_text(screen(target, escapes=True))
+    except subprocess.TimeoutExpired:
+        return stalled(target, text)
     if not same_text(got, text):
         read = "no input box found" if got is None else f"read {len(''.join(got.split()))} chars"
         why = f"input box did not match the typed text ({read}, typed {len(''.join(text.split()))})"
-        if clear_ours(target, text):
+        # G4.90 (row P226): no key on a box not read as ours. Nothing of ours to tell by yet (no box, an empty box, a
+        # beginning of ours too short to tell from a person's typing, drawn late on a slow machine): marked, so the
+        # next run reads it again, as after a stall. A person's text, alone or with ours: left, the person told.
+        if got is None or got == "" or (not is_ours(got, text) and is_ours(got, text, least=1)):
+            log(f"{target}: {why}; no key: nothing of the helper's to tell by yet; the next run reads it again")
+            mark_stalled(target, text, "mismatch", time.time())
+            return False, "mismatch"
+        if not is_ours(got, text):
+            log(f"{target}: {why}; the box holds text that is not the helper's: left as it is, no key, no Enter")
+            notify(f"pit-stop: {target}: after the helper typed, the input box holds text that is not the helper's, "
+                   f"so it pressed no key. Look before pressing Enter; Ctrl-U clears it, one line at a press.")
+            return False, "mismatch"
+        try:
+            cleared = clear_ours(target, text, read_at)
+        except subprocess.TimeoutExpired:
+            return stalled(target, text)
+        except KeyLate:   # G4.91: nothing said as cleared; the box is read again at the next run
+            log(f"{target}: {why}; the terminal answered late, so its Ctrl-U was dropped, not pressed; no Enter; "
+                f"the next run reads the box again")
+            mark_stalled(target, text, "late", time.time())
+            return False, "late"
+        if cleared and not same_text(got, text):   # only a beginning was there: the rest may be drawn later
+            mark_stalled(target, text, "mismatch", time.time())
+        if cleared:
             log(f"{target}: {why}; cleared it, skipped, no Enter")
         else:
             log(f"{target}: {why}; COULD NOT CLEAR it: text is left in the input box, no Enter; "
                 f"nothing more is typed there until the box is empty")
             notify(f"pit-stop: {target}: the input box may still hold text the helper typed (its check before "
-                   f"Enter failed and clearing did not empty it). Look before pressing Enter; Ctrl-U clears it.")
+                   f"Enter failed and clearing did not empty it). Look before pressing Enter; "
+                   f"Ctrl-U clears it, one line at a press.")
         return False, "mismatch"
-    if is_herdr(target):
-        herdr("pane", "send-keys", target[len(HERDR):], "enter")
-    else:
-        tmux("send-keys", "-t", target, "Enter")
+    try:
+        if is_herdr(target):
+            herdr("pane", "send-keys", target[len(HERDR):], "enter")
+        else:
+            tmux_key(target, "Enter", read_at)   # G4.91: dropped, not pressed, if tmux does it late
+    except subprocess.TimeoutExpired:   # G4.69: it may or may not have gone in; never said sent, never typed twice
+        log(f"{target}: no answer to the Enter; not known whether it went in")
+        mark_stalled(target, text, "enter", time.time())
+        return True, "unknown"   # True: never typed twice in this run; G4.91: tmux presses no Enter late, so the next
+        # run's read of the box decides (read_again); tell_rearm keeps the put-away list's name in the mark
+    except KeyLate:   # G4.91: tmux answered too late after the read: the Enter was dropped, so nothing was sent
+        log(f"{target}: the terminal answered late, so the Enter was dropped, not pressed; our text is left in the "
+            f"input box; the next run reads it again")
+        mark_stalled(target, text, "late", time.time())
+        return False, "late"
     return True, ""
 
+
+STALL_WAIT = 5   # seconds to wait after the terminal stopped answering, before its screen is read again (G4.69)
+
+
+def stalled(target, text):
+    """G4.69 (row P121): the terminal gave no answer while the helper typed TEXT, before its Enter. Our text may
+    still reach the box later, so the screen is read again: text of ours is cleared with no Enter; anything else,
+    or a screen that cannot be read, is left alone and the person is told. Never presses Enter. (False, "stall").
+    A box read empty here is marked (mark_stalled), as is a session whose Enter got no answer: the next run reads
+    its box again (read_again), so text of ours that lands later is cleared then and the person is told."""
+    head = f"{target}: the terminal stopped answering while the helper typed; no Enter"
+    got, read = None, "read again: "
+    if not is_herdr(target) and TMUX_SILENT:   # G4.92 (row P230): no read after a tmux call with no answer
+        mark_stalled(target, text, "unread", time.time())
+        read, seen = "", "its screen is not read again this run, after a tmux call with no answer; the next run reads it"
+    else:
+        time.sleep(STALL_WAIT)
+        read_at = time.time()   # G4.91: a Ctrl-U decided by this read is dropped if done more than about 2 s later
+        try:
+            got = input_box_text(screen(target, escapes=True))
+        except subprocess.TimeoutExpired:   # P121 (ruled 2026-12-13): marked, so the next run that can read it looks
+            mark_stalled(target, text, "unread", time.time())
+            seen = "its screen gives no answer either; the next run reads it again"
+        else:
+            seen = ("no input box found" if got is None else
+                    "the input box holds " + SHORT_OURS if is_ours(got, text, least=1) else   # G4.90: never "not the helper's"
+                    "the input box holds text that is not the helper's")
+    if got == "":
+        log(f"{head}; read again: the input box is empty, nothing of ours is left; the next run reads it again")
+        mark_stalled(target, text, "empty", time.time())
+        return False, "stall"
+    if is_ours(got, text):
+        try:
+            if clear_ours(target, text, read_at):
+                log(f"{head}; read again: our text was in the input box and is cleared")
+                return False, "stall"
+            seen = "our text is in the input box and clearing did not empty it"
+        except subprocess.TimeoutExpired:   # P121 (ruled 2026-12-13): marked, so the next run reads it again
+            mark_stalled(target, text, "unread", time.time())
+            seen = "it stopped answering again while our text was cleared; the next run reads it again"
+        except KeyLate:   # G4.91: the Ctrl-U was dropped as late, nothing cleared; the next run reads it again
+            mark_stalled(target, text, "late", time.time())
+            seen = ("our text is in the input box; the terminal answered late, so its Ctrl-U was dropped, not "
+                    "pressed; the next run reads it again")
+    log(f"{head}; {read}{seen}; left as it is")
+    what = "its text" if text.startswith("/") else "a note"   # G4.90 widened: "a note" only for a note
+    notify(f"pit-stop: {target}: the terminal stopped answering while the helper typed {what}, so it pressed no "
+           f"Enter; {seen}. Look at its input box before pressing Enter; Ctrl-U clears it, one line at a press.")
+    return False, "stall"
+
+
+def stall_dir():
+    return os.path.join(BASE, "state", "stalled")
+
+
+def mark_stalled(target, text, why, now, **extra):
+    """G4.69: mark TARGET for a second read at the next run (WHY: "enter", no answer to the Enter; "empty", the box
+    read empty after a stall; "unread", a box not read after a stall; "mismatch" (G4.90), a box not read as the
+    helper's after typing; "late" (G4.91), a key dropped as late), with the text typed, so only that text is ever
+    cleared. EXTRA (G4.91): "list" and "okf", the put-away list of jobs a note with no answer to its Enter named, and
+    the file it came from; "told", the person was told once."""
+    if not LIVE:
+        return
+    os.makedirs(stall_dir(), exist_ok=True)
+    with open(os.path.join(stall_dir(), re.sub(r"[^A-Za-z0-9_.-]", "_", target) + ".json"), "w") as f:
+        json.dump({"target": target, "text": text, "why": why, "at": now, **extra}, f)
+
+
+STALL_WHYS = ("enter", "empty", "unread", "late")   # "late" (G4.91): a key dropped as late
+
+
+def said_as(why, text):
+    """G4.90 (widened, the maintainer's ruling of 2026-12-13): the words for a mark at the next run: what happened, as
+    WHY says (a stall or a typing mismatch; nothing named for a mark with no why, from an older helper), and "note" only
+    for a note, "text" for a command such as /restart. Returns (what happened, the noun, the same with its article)."""
+    happened = ("after a stall" if why in STALL_WHYS else "after a typing mismatch" if why == "mismatch" else "")
+    return (happened, "text", "text") if text.startswith("/") else (happened, "note", "a note")
+
+
+def read_again(targets, now):
+    """G4.69 (row P121), at the start of a run: each session marked after a stall (or, G4.90, after a typing mismatch)
+    has its box read again, said as what happened (said_as). Text of ours alone, whole or in part, is cleared and
+    said as not sent; anything else is left as it is; in both the person is told. An empty box is said. A gone pane puts the mark away; a screen still giving no answer, or a dry run,
+    keeps it for the next run. TARGETS: the panes alive this run.
+    G4.91 (row P229): a mark after a note's Enter got no answer carries the list of jobs the note named, put away. The
+    read decides: our note still in the box is cleared and the list is back, so the note is typed again; an empty box
+    is taken as sent, and the list stays away (also where a person cleared the note themselves); anything else (other text, no box, a screen with no answer, a gone
+    pane) keeps the list where it is and tells the person once, with the file's name."""
+    try:
+        names = sorted(os.listdir(stall_dir()))
+    except OSError:
+        return
+    for n in names:
+        f = os.path.join(stall_dir(), n)
+        m = pc.read_json(f, None)
+        if not isinstance(m, dict) or not isinstance(m.get("target"), str) or not isinstance(m.get("text"), str):
+            log(f"a mark after a stall ({n}) could not be read; put away")
+            if LIVE:
+                os.remove(f)
+            continue
+        t, text, why = m["target"], m["text"], m.get("why")
+        happened, noun, a_noun = said_as(why, text)
+        after = (" " + happened) if happened else ""
+        jobs = m.get("list") if isinstance(m.get("list"), str) else None   # G4.91: a put-away list rides on the mark
+        kept = (f" The list of jobs it named is kept in {jobs}; the session was not told to start them again."
+                if jobs and os.path.isfile(jobs) else "")
+        if not LIVE:
+            log(f"DRY would read {t} again{after}")
+            continue
+        if t not in targets:
+            log(f"{t}: marked{after or ' for a second read'}, its pane is gone; the mark is put away"
+                + (f"; its list of jobs is kept in {jobs}" if kept else ""))
+            os.remove(f)
+            if kept:
+                notify(f"pit-stop: {t}: its pane is gone before the helper could tell whether its note went in.{kept}")
+            continue
+        if TMUX_SILENT:   # G4.92 (row P230): no read or key after a tmux call that got no answer; marks kept
+            log(f"tmux did not answer in {TMUX_LIMIT} s ({TMUX_SILENT[0]}): no other box is read again this run; "
+                f"its mark is kept for the next run")
+            return
+        head = f"{t}: read again{after}"
+        read_at = time.time()
+        try:
+            got = input_box_text(screen(t, escapes=True))
+        except subprocess.TimeoutExpired:
+            log(f"{head}: the terminal gives no answer; the next run reads it again")
+            if kept and not m.get("told"):   # G4.91: told once; the mark stays, so a later read still decides
+                mark_stalled(t, text, why, m.get("at", time.time()), **{k: m[k] for k in ("list", "okf") if k in m},
+                             told=True)
+                notify(f"pit-stop: {t}: the terminal gives no answer, so the helper cannot tell whether its note "
+                       f"went in.{kept}")
+            continue
+        os.remove(f)
+        if got == "":
+            log(f"{head}: the input box is empty" + (f"; the note is taken as sent, its list stays put away ({jobs})"
+                                                     if jobs else ""))
+            continue
+        if is_ours(got, text):
+            try:
+                cleared = clear_ours(t, text, read_at)
+            except (subprocess.TimeoutExpired, KeyLate) as e:   # P121 (ruled 2026-12-13), G4.91: marked again
+                mark_stalled(t, text, why, time.time(), **{k: m[k] for k in ("list", "okf", "told") if k in m})
+                happened_now = ("the terminal answered late, so its Ctrl-U was dropped, not pressed"
+                                if isinstance(e, KeyLate) else "the terminal stopped answering while it was cleared")
+                log(f"{head}: our {noun} was still in the box; {happened_now}; the next run reads it again")
+                notify(f"pit-stop: {t}: {a_noun} the helper typed is in the input box and {happened_now}; it was "
+                       f"not sent. Look at its input box before pressing Enter; Ctrl-U clears it, one line at a press.")
+                continue
+            if cleared:
+                back = ""
+                if kept and isinstance(m.get("okf"), str) and not os.path.exists(m["okf"]):
+                    os.replace(jobs, m["okf"])   # G4.91: not sent, so its list is back and the note goes again
+                    back, kept = "; its list of jobs is back, so the note is typed again", ""
+                log(f"{head}: our {noun} was still in the box: not sent; cleared it, no Enter{back}")
+                notify(f"pit-stop: {t}: {a_noun} the helper typed was still in the input box at its next run, so it "
+                       f"was not sent; the helper cleared it" + (" and types it again." if back else ".") + kept)
+                continue
+            seen = f"our {noun} was still in the box: not sent; clearing did not empty it"
+        else:
+            seen = ("no input box found" if got is None else
+                    "the input box holds " + SHORT_OURS if is_ours(got, text, least=1) else   # G4.90
+                    "the input box holds text that is not the helper's")
+        log(f"{head}: {seen}; left as it is" + (f"; its list of jobs is kept in {jobs}" if kept else ""))
+        lead = {"after a stall": "after the terminal stopped answering while the helper typed",
+                "after a typing mismatch": "after the helper typed and the input box did not hold its text"}.get(
+                    happened, "after the helper typed")
+        notify(f"pit-stop: {t}: {lead}, {seen}. Look at its "
+               f"input box before pressing Enter; Ctrl-U clears it, one line at a press.{kept}")
 
 CLEAR_TRIES = 6   # Ctrl-U presses at most, after a mismatch (each can take one wrapped line of a long note)
 
 
-def clear_ours(target, text):
+def clear_ours(target, text, read_at):
     """After a typing mismatch: press Ctrl-U, and keep pressing it only while what is
     left in the box is part of our own text, never someone else's. True when the box
-    ends empty. (0.1.4 pressed Ctrl-U once and never looked: a long note stayed.)"""
-    ours = "".join(text.split())
+    ends empty. (0.1.4 pressed Ctrl-U once and never looked: a long note stayed.)
+    READ_AT: the time of the read that found our text (G4.91); each later press goes by the read before it. A press
+    tmux does too late raises KeyLate (nothing said as cleared)."""
     for _ in range(CLEAR_TRIES):
         if is_herdr(target):
             herdr("pane", "send-keys", target[len(HERDR):], "ctrl+u")
         else:
-            tmux("send-keys", "-t", target, "C-u")
+            tmux_key(target, "C-u", read_at)   # G4.91: dropped, not pressed, if tmux does it late
         time.sleep(0.5)
+        read_at = time.time()
         left = input_box_text(screen(target, escapes=True))
         if left == "":
             return True
-        if left is None or "".join(left.split()) not in ours:
-            return False   # no box to read, or text that is not ours: leave it alone
+        if not is_ours(left, text, least=1):
+            return False   # no box to read, or text that is not a beginning of ours (G4.84): leave it alone
     return False
 
 
@@ -538,14 +867,29 @@ def mismatch_wait(n, cfg):
     return min(cfg["mismatch_backoff"] * 2 ** max(n - 1, 0), cfg["mismatch_backoff_max"])
 
 
+TYPED_WHY = {"mismatch": "the input box read back other text; Enter not pressed", "busy": "the session was busy",
+             "too-long": "too long for the input box", "stall": "the terminal stopped answering while it was typed",
+             "late": "the terminal answered late, so its key was dropped, not pressed"}
+
+
+def typed_said(note, sent, how):
+    """G4.77 (row P172): the one log line after a typed note, saying whether it went in."""
+    if how == "unknown":   # G4.69: the Enter got no answer
+        return f"{note}: not known whether it went in (no answer to the Enter)"
+    if how == "dry":
+        return f"{note}: not typed (dry run)"
+    return f"{note}: went in" if sent else f"{note}: did not go in ({TYPED_WHY.get(how, how or 'not sent')})"
+
+
 def note_typing(mmf, sent, why, now):
-    """Keep the mismatch count for one session: +1 on a mismatch, cleared on a send."""
+    """Keep the mismatch count for one session: +1 on a mismatch or (G4.91) a key dropped as late, cleared on a send.
+    A machine whose tmux always answers late then backs off as after mismatches, never typing every run."""
     if not LIVE:
         return
     if sent:
         if os.path.exists(mmf):
             os.remove(mmf)
-    elif why == "mismatch":
+    elif why in ("mismatch", "late"):
         n = (pc.read_json(mmf, {}) or {}).get("n", 0) + 1
         with open(mmf, "w") as f:
             json.dump({"n": n, "at": now}, f)
@@ -605,6 +949,235 @@ def utc_ts(s):
         return calendar.timegm(time.strptime(s[:19], "%Y-%m-%dT%H:%M:%S"))
     except Exception:
         return None
+
+
+LIMIT_TRANSCRIPTS = 20     # G4.82: at most this many transcripts are read for a usage-limit stop, the newest written
+LIMIT_TAIL = 1_000_000     # and of each only its last bytes: a session waiting out a limit has the stop near its end
+LIMIT_NAMES = {"five_hour": "5-hour limit", "seven_day": "weekly limit",
+               "seven_day_overage_included": "weekly limit for one model"}
+LIMIT_WAIT = re.compile(r"Usage limit reached|set to continue automatically|Stop and wait for limit to reset")
+REPLY_ROW = re.compile(r"^\s*[\u25cf\u23fa] ")    # a reply's first row on Claude Code's screen
+LIMIT_HOLD = None          # what usage_limit said this run when it was not "not at a limit": no session is restarted
+NO_LIMIT_READ = "could not tell whether the account is at a usage limit"
+
+
+def stop_reset(d):
+    """(reset, kind) of a usage-limit stop line: apiErrorParams.rate_limit_info, else quotaLimits (Claude Code 2.1.280
+    writes its reset only there, seen 2026-12-10), else (None, the kind if either names one)."""
+    a = (d.get("apiErrorParams") or {}).get("rate_limit_info") or {}
+    q = d.get("quotaLimits") or {}
+    for info in (a, q):
+        if isinstance(info, dict) and isinstance(info.get("resetsAt"), (int, float)):
+            return info["resetsAt"], info.get("rateLimitType")
+    return None, (a.get("rateLimitType") if isinstance(a, dict) else None) or (q.get("rateLimitType") if isinstance(q, dict) else None)
+
+
+def usage_limit(now):
+    """G4.82: the newest usage-limit stop in this machine's newest transcripts, in three answers: ("at a limit", said),
+    its reset still ahead; ("not at a limit", said); ("could not tell", said). A stop is the entry Claude Code
+    2.1.337, 2.1.340 and 2.1.341 were seen to write (2026-12-10): error "rate_limit" with its reset (epoch seconds) in
+    apiErrorParams.rate_limit_info, or in quotaLimits (2.1.280). A stop is cleared by any ordinary assistant reply later
+    by its timestamp in any transcript read here (the same Claude config folder: one login at a time; a session stuck
+    at its limit never writes again). Ordered by timestamps, never by file order; a line with no readable time is
+    skipped and counted in the reason. Reads at most LIMIT_TRANSCRIPTS files, the newest written, and of each its last
+    LIMIT_TAIL bytes."""
+    root = pc.PROJECTS
+    try:
+        dirs = [os.path.join(root, d) for d in os.listdir(root)]
+        files = [os.path.join(d, f) for d in dirs if os.path.isdir(d) for f in os.listdir(d) if f.endswith(".jsonl")]
+    except FileNotFoundError:
+        return "not at a limit", "no transcripts"
+    except OSError as e:
+        return "could not tell", f"{NO_LIMIT_READ} (its transcripts could not be listed: {type(e).__name__})"
+
+    def written(p):
+        try:
+            return os.path.getmtime(p)
+        except OSError:
+            return 0
+    stops, replied, untimed = [], None, 0
+    for p in sorted(files, key=written, reverse=True)[:LIMIT_TRANSCRIPTS]:
+        try:
+            with open(p, "rb") as f:
+                f.seek(0, 2)
+                f.seek(max(0, f.tell() - LIMIT_TAIL))
+                tail = f.read()
+        except OSError as e:
+            return "could not tell", f"{NO_LIMIT_READ} (a transcript could not be read: {type(e).__name__})"
+        newest_reply = None      # this file's newest ordinary reply: read from its end, one is enough
+        for line in reversed(tail.splitlines()):
+            stop = b'"rate_limit"' in line
+            if not stop and (newest_reply is not None or b'"assistant"' not in line):
+                continue
+            try:
+                d = json.loads(line)
+            except ValueError:
+                continue
+            if not isinstance(d, dict) or d.get("type") != "assistant":
+                continue
+            at = utc_ts(d.get("timestamp") or "")
+            if d.get("error") == "rate_limit":
+                if at is None:
+                    untimed += 1
+                    continue
+                reset, kind = stop_reset(d)
+                stops.append((at, reset, kind))
+            elif not (d.get("error") or d.get("isApiErrorMessage")) and newest_reply is None:
+                if at is None:
+                    untimed += 1
+                    continue
+                newest_reply = at
+        if newest_reply is not None and (replied is None or newest_reply > replied):
+            replied = newest_reply
+    skipped = f"; {untimed} line{'s' if untimed != 1 else ''} with no readable time skipped" if untimed else ""
+    if not stops:
+        return "not at a limit", "no usage-limit stop in the newest transcripts" + skipped
+    stops.sort(key=lambda x: x[0], reverse=True)
+    if replied is not None and replied > stops[0][0]:
+        return "not at a limit", "the account answered after its newest usage-limit stop" + skipped
+    if stops[0][1] is None:
+        return "could not tell", f"{NO_LIMIT_READ} (its newest stop gives no reset Pit Stop can read){skipped}"
+    ahead = [x for x in stops if x[1] is not None and x[1] > now and (replied is None or x[0] >= replied)]
+    if not ahead:
+        return "not at a limit", "the newest usage-limit stop has reset" + skipped
+    at, reset, kind = ahead[0]
+    name = LIMIT_NAMES.get(kind) or f"usage limit ({kind or 'kind not given'})"
+    return "at a limit", (f"the account is at its {name}, which resets {time.strftime('%Y-%m-%dT%H:%MZ', time.gmtime(reset))}"
+                          f" (Claude Code's own record of a stop, {int(max(0, now - at) // 60)} min ago){skipped}")
+
+
+def zone_name():
+    """This machine's time zone by its name (America/New_York), as Claude Code names it in a stop; else its short form."""
+    z = os.environ.get("TZ") or ""
+    if not z:
+        try:
+            z = os.path.realpath("/etc/localtime").split("zoneinfo/", 1)[1]
+        except (OSError, IndexError):
+            z = ""
+    return z.lstrip(":") or time.strftime("%Z")
+
+
+def local_said(epoch):
+    """A reset in this machine's local time with the zone's name, the way a stop says it: "Dec 10, 5am
+    (America/New_York)". Built from the number alone (G4.82: nothing a session says or shows is read out)."""
+    t = time.localtime(epoch)
+    hour = f"{t.tm_hour % 12 or 12}" + (f":{t.tm_min:02d}" if t.tm_min else "") + ("am" if t.tm_hour < 12 else "pm")
+    return f"{time.strftime('%b', t)} {t.tm_mday}, {hour} ({zone_name()})"
+
+
+SETTINGS_DIALOG = re.compile(r"Autocompact now defaults to \S+ tokens")
+SETTINGS_STEP = "open the session and answer it yourself"
+
+
+def settings_dialog(rows):
+    """G4.80 (row P176): the title of Claude Code's dialog whose Enter applies a change to the person's own settings
+    ("Autocompact now defaults to 400k tokens": Apply / Keep), as it stands on the screen, or None. Pure, for tests."""
+    for r in rows or []:
+        m = SETTINGS_DIALOG.search(ANSI.sub("", r))
+        if m:
+            return m.group(0)
+    return None
+
+
+def settings_dialog_said(title):
+    return (f"Claude Code's dialog \"{title}\" is on its screen, and Enter there applies a change to your settings; "
+            f"nothing typed: {SETTINGS_STEP}")
+
+
+def mark_settings_dialog(st_dir, key, name, title, now):
+    if LIVE:
+        pc.write_json_atomic(os.path.join(st_dir, key + ".dialog"), {"name": name, "title": title, "at": now})
+
+
+UNREAD = "unread"
+
+
+def dialog_seen(target):
+    """G4.80, three answers: ("on", title) when the screen shows the settings dialog, ("gone", None) when the screen
+    was read and does not, ("unread", why) when it could not be read (the read failed, or it came back empty: a
+    session's screen is never blank)."""
+    try:
+        rows = screen(target)
+    except (subprocess.SubprocessError, OSError) as e:
+        return UNREAD, type(e).__name__
+    if not rows:
+        return UNREAD, "an empty capture"
+    title = settings_dialog(rows)
+    return ("on", title) if title else ("gone", None)
+
+
+def dialog_now(st_dir, key, name, target, now, want):
+    """G4.80: read the screen when this run wants to type into it (want) or a dialog is on record. The dialog's title
+    when it is on screen; None when it is not (a record is removed: the needs-you line goes with the dialog); UNREAD
+    when a dialog is on record and the screen could not be read: the record stays, marked with when the read failed,
+    and nothing is typed (whether the dialog is still there is not known). With nothing on record, an unread screen
+    is None: the other reads of the screen decide as before."""
+    f = os.path.join(st_dir, key + ".dialog")
+    known = os.path.exists(f)
+    if not (want or known):
+        return None
+    seen, what = dialog_seen(target)
+    if seen == "on":
+        return what
+    if seen == UNREAD and known:
+        if LIVE:
+            d = pc.read_json(f, {}) or {}
+            d.update(unread_at=now, unread_why=what)
+            pc.write_json_atomic(f, d)
+        log(f"{name}: a settings dialog was on its screen; its screen could not be read now ({what}): not known "
+            "whether it is still there; nothing typed")
+        return UNREAD
+    if known and LIVE:
+        os.remove(f)                             # answered: the needs-you line goes with it
+    return None
+
+
+def lost_continue(path, now):
+    """G4.82 (c), three answers: ("lost", reset said in local time) when the session's newest entry (a prompt or a
+    reply) is a usage-limit stop whose resetsAt is still ahead: a restart now cancels the continue Claude Code set for
+    it; ("none", None) when it is not; ("unread", why) when the transcript cannot be read. Only resetsAt is used."""
+    try:
+        with open(path, "rb") as f:
+            f.seek(0, 2)
+            f.seek(max(0, f.tell() - LIMIT_TAIL))
+            tail = f.read()
+    except FileNotFoundError:
+        return "none", None
+    except OSError as e:
+        return "unread", type(e).__name__
+    for line in reversed(tail.splitlines()):
+        try:
+            d = json.loads(line)
+        except ValueError:
+            continue
+        if not isinstance(d, dict) or d.get("type") not in ("user", "assistant"):
+            continue
+        reset = stop_reset(d)[0]
+        if d.get("error") != "rate_limit" or not isinstance(reset, (int, float)) or reset <= now:
+            return "none", None
+        return "lost", local_said(reset)
+    return "none", None
+
+
+def lost_said(name, reset):
+    return f"{name} was restarted while it waited out a usage limit; its own continue at {reset} was lost"
+
+
+def limit_hold(now):
+    """What the run says when no session may be restarted for a usage limit, or None (G4.82)."""
+    try:
+        answer, said = usage_limit(now)
+    except Exception as e:   # noqa: BLE001 (a read that fails is "could not tell", never "not at a limit")
+        answer, said = "could not tell", f"{NO_LIMIT_READ} ({type(e).__name__})"
+    return None if answer == "not at a limit" else said
+
+
+def waiting_out_limit(rows):
+    """G4.82 (b): the screen shows the session waiting out a usage limit, or the usage-limit options dialog, with no
+    reply below that line (once it has gone on, the line no longer holds it). Pure, for tests."""
+    rows = [ANSI.sub("", r) for r in rows]
+    hits = [i for i, r in enumerate(rows) if LIMIT_WAIT.search(r)]
+    return bool(hits) and not any(REPLY_ROW.match(r) for r in rows[hits[-1] + 1:])
 
 
 def last_compact_age(path, tail_bytes=64_000_000, now=None):
@@ -789,6 +1362,87 @@ def ask_time(sid, typedf, now):
     return max(times) if times else None
 
 
+def stopped_at(s, now):
+    """When this session stopped its jobs for a restart (its re-arm list's time, written after its ask), or None.
+    Never raises: a session that cannot be read has not stopped."""
+    try:
+        sid = pc.safe_id(s.get("sessionId"))
+        if not s.get("name") or not sid:
+            return None
+        key = lane_key(s["name"], sid)
+        okf = os.path.join(BASE, "ok", key)
+        typedf = os.path.join(BASE, "state", key + ".asked")
+        consented, age, _ = consent_state(okf, ask_time(sid, typedf, now), now)
+        return now - age if consented else None
+    except Exception:
+        return None
+
+
+ROOM_WINDOW = 1800    # G4.79: an ask is left only for a session the helper can restart in the next 30 minutes
+AHEAD = {}            # session id -> how many sessions stand ahead of it in this run's walk order (set by main)
+
+
+def timer_interval(home=None):
+    """Minutes between runs, read from the timer setup writes (systemd's OnUnitActiveSec, launchd's StartInterval),
+    or None when no such timer can be read as one."""
+    home = home or pc.HOME
+    try:
+        with open(os.path.join(home, ".config", "systemd", "user", "pit-stop-restart.timer"), encoding="utf-8") as f:
+            m = re.search(r"^OnUnitActiveSec=(\d+)min\s*$", f.read(), re.M)
+        if m and int(m.group(1)) > 0:
+            return int(m.group(1))
+    except (OSError, UnicodeDecodeError, ValueError):
+        pass
+    try:
+        with open(os.path.join(home, "Library", "LaunchAgents", "ai.thewindstorm.pit-stop-restart.plist"),
+                  encoding="utf-8") as f:
+            m = re.search(r"<key>StartInterval</key>\s*<integer>(\d+)</integer>", f.read())
+        if m and int(m.group(1)) >= 60:
+            return int(m.group(1)) // 60
+    except (OSError, UnicodeDecodeError, ValueError):
+        pass
+    return None
+
+
+def run_room(cfg, timer_min):
+    """(how many restarts the helper can make in the next 30 minutes, the words for it). run_every_min in
+    restart.json, else the timer's own interval; both and different: the longer, both named; neither: one run only,
+    never a guess that counts more room than is known (G4.79)."""
+    per = cfg.get("max_per_run") or 1
+    c = cfg.get("run_every_min")
+    c = c if isinstance(c, (int, float)) and not isinstance(c, bool) and c > 0 else None
+    t = timer_min if isinstance(timer_min, (int, float)) and timer_min > 0 else None
+    if c is None and t is None:
+        return per, f"room for {per}: run interval not known: counting one run (max_per_run {per})"
+    every = max(x for x in (c, t) if x is not None)
+    runs = max(1, int(ROOM_WINDOW // (every * 60)))
+    said = (f"restart.json says {c:g} min, the timer {t:g} min: counting the longer" if c is not None and t is not None
+            and c != t else f"a run every {every:g} min")
+    return runs * per, f"room for {runs * per} in the next 30 min ({said}, max_per_run {per})"
+
+
+def ahead_of(order, newest):
+    """{session id: how many sessions behind NEWEST, and on the helper's list, stand before it in ORDER} (G4.79)."""
+    out, n = {}, 0
+    for s in order:
+        sid = pc.safe_id(s.get("sessionId"))
+        if sid:
+            out[sid] = n
+        if newest and s.get("version") and pc.vkey(s["version"]) < pc.vkey(newest) and \
+                allowed(s.get("name") or "", s.get("cwd") or "", CFG):
+            n += 1
+    return out
+
+
+def walk_order(sessions, now):
+    """G4.79: the sessions that stopped their jobs for a restart first, in the order they stopped, then by name;
+    then every other session by name. With max_per_run 1 a name order alone kept one that stopped waiting 22 runs."""
+    def key(s):
+        t = stopped_at(s, now)
+        return (0, t, s.get("name") or "") if t is not None else (1, 0, s.get("name") or "")
+    return sorted(sessions, key=key)
+
+
 def consent_state(okf, asked_at, now):
     """(consented, age, stale) for a session's re-arm list. The list counts only
     if it was written AFTER the session was asked; one with no ask on record, or
@@ -857,7 +1511,12 @@ def handle_ask(s, key, target, ver, newest, okf, l, now):
     first = float(first) if isinstance(first, (int, float)) and not isinstance(first, bool) else now
     if a and (a.get("newest") != newest or now - float(a.get("at") or 0) >= CFG["ask_again"]):
         a = None  # a newer version, or the last ask is old: ask afresh
+    room, room_said = run_room(CFG, timer_interval())
+    ahead = AHEAD.get(sid, 0)
     if a is None:
+        if ahead > room:   # G4.79: its jobs would stay down longer than the helper can reach it
+            log(f"{name}: {ver}->{newest} skip: ask not left: {ahead} session(s) stand ahead of it, {room_said}")
+            return
         if LIVE:
             pc.write_json_atomic(askf, {"newest": newest, "ver": ver, "okf": okf, "at": now, "delivered": None,
                                         "first": first, "days": escalate_days(first, now)})
@@ -866,6 +1525,9 @@ def handle_ask(s, key, target, ver, newest, okf, l, now):
     if a.get("delivered"):
         log(f"{name}: {ver}->{newest} skip: asked {'in a typed note' if a.get('by') == 'typed' else 'by its Stop hook'} {int(now - float(a['delivered']))}s ago; "
             f"its jobs still run (asks again after {CFG['ask_again']}s)")
+        return
+    if ahead > room:
+        log(f"{name}: {ver}->{newest} skip: ask not typed: {ahead} session(s) stand ahead of it, {room_said}")
         return
     hooked = os.path.exists(os.path.join(pc.SEEN, sid))
     if hooked and now - float(a.get("at") or now) < CFG["ask_fallback_after"]:
@@ -903,9 +1565,9 @@ def handle_ask(s, key, target, ver, newest, okf, l, now):
         if LIVE and not sent:
             unmark_ask(askf, now)
     note_typing(os.path.join(BASE, "state", key + ".mismatch"), sent, how, now)
-    if sent and hooked and LIVE:
-        log(f"{name}: {ver}->{newest} background jobs: no turn ended since the ask was left "
-            f"{int(now - float(a['at']))}s ago; typed it")
+    log(f"{name}: {ver}->{newest} " + (f"no turn ended since the ask was left {int(now - float(a['at']))}s ago; "
+                                        if hooked else "its hooks are not loaded; ")
+        + typed_said("the background-jobs question", sent, how))
     if sent and LIVE:
         stamp(typedf, now)
 
@@ -951,6 +1613,8 @@ def confirm_restart(s, newest, wait=150, target=None):
 
 
 NO_RESTART_STEP = "end it and start it again yourself"     # G4.64: the one step
+RESTART_NOTHING_NEWER = ("a /restart starts the native install's {v}, nothing newer; a new session starts the newer "
+                         "one: end it and start it again with claude --resume")     # G6.30 (row P138)
 REFUSALS = 4
 TRY_WAIT = 200          # seconds a try can be in flight (6 + confirm_restart's 150, and a margin)
 
@@ -1093,6 +1757,10 @@ def trust_sweep(now, tmux_panes=()):
         if tmux_panes and not is_herdr(target) and target not in tmux_panes:
             log(f"{who}: the pane it waited in at Claude Code's folder-trust question is closed; its record is put away")
         else:
+            if TMUX_SILENT:   # G4.92 (row P230): no read after a tmux call that got no answer; records kept
+                log(f"tmux did not answer in {TMUX_LIMIT} s ({TMUX_SILENT[0]}): no folder-trust record is read "
+                    f"this run; each is kept")
+                return
             try:
                 rows = screen(target)
             except Exception:
@@ -1123,6 +1791,13 @@ def archive(okf, word, now):
         os.replace(okf, f"{okf}.{word}-{int(now)}")
 
 
+# G4.78 (row P173): after a restart the helper cannot read which listed jobs stopped (a scheduled task was seen to
+# survive one), so the note never says a job is down, still running or survived: the session compares and starts
+# only what is missing.
+MISSING_ASK = ("The jobs on your list may have stopped: compare it with your own scheduled tasks (CronList) and "
+               "running background tasks, and start only what is missing")
+
+
 def rearm_note(head, jobs, tail, where, inline=True):
     """The "start your jobs again" note, never over NOTE_MAX and never with a
     cut list: the whole list in the note when it fits, else the name of the
@@ -1135,8 +1810,9 @@ def rearm_note(head, jobs, tail, where, inline=True):
     text = f"{head}: your list of {len(jobs)} is in the file {where} (read it){tail}"
     if len(text) <= NOTE_MAX:
         return text
-    return (f"[AUTOMATED pit-stop restart, not your user] Start again the background jobs you stopped: the list is "
-            f"in {where}. No reply needed.")   # a very long path: the short form (over the limit, type_line refuses it)
+    return (f"[AUTOMATED pit-stop restart, not your user] The jobs you listed before the restart may have stopped: "
+            f"compare the list in {where} with your scheduled tasks (CronList) and running background tasks, and start "
+            f"only what is missing. No reply needed.")   # a very long path: the short form (over the limit, type_line refuses it)
 
 
 def tell_rearm(target, okf, mmf, head, tail, now):
@@ -1145,13 +1821,16 @@ def tell_rearm(target, okf, mmf, head, tail, now):
     typing mismatch the next try names the file instead of carrying the list
     (a list can hold text the input box shows differently)."""
     if not input_empty(target) or screen_busy(target):
-        return False
+        return False, "box"
     text = rearm_note(head, rearm_list(okf), tail, f"{okf}.done-{int(now)}", inline=not os.path.exists(mmf))
     sent, how = type_line(target, text)
     note_typing(mmf, sent, how, now)
     if sent:
         archive(okf, "done", now)
-    return sent
+    if how == "unknown":   # G4.91 (row P229): no answer to the Enter, and tmux presses none late: the next run's read
+        # decides. The mark carries the put-away list, so it comes back if our note is still in the box
+        mark_stalled(target, text, "enter", time.time(), list=f"{okf}.done-{int(now)}", okf=okf)
+    return sent, how
 
 
 def reload_due(l, cfg):
@@ -1274,7 +1953,7 @@ def maybe_reload(s, target, now, counts, info):
         return
     mm = pc.read_json(mmf, {}) or {}
     if mm.get("n") and mismatch_wait(mm["n"], CFG) - (now - float(mm.get("at", 0))) > 0:
-        log(f"{name}: skip: reload due, but typed text did not match {mm['n']} time(s) in a row; backing off")
+        log(f"{name}: skip: reload due, but typing did not go through {mm['n']} time(s) in a row (the box read back other text, or a key was dropped as late); backing off")
         return
     if counts["reload"] >= CFG["max_per_run"]:
         if not LIVE:   # a live run stays quiet here: many sessions can be due at once, one line each per run adds up
@@ -1287,6 +1966,8 @@ def maybe_reload(s, target, now, counts, info):
     log(f"{name}: /reload-plugins: {why}" + ("" if LIVE else " (DRY)"))
     sent, how = type_line(target, "/reload-plugins")
     note_typing(mmf, sent, how, now)
+    if how == "dry":      # a dry run counts what it would type, so it shows what a live run would do
+        counts["reload"] += 1
     if not sent:
         return
     counts["reload"] += 1
@@ -1324,7 +2005,7 @@ def handle(s, newest, target, now, counts):
     if mm.get("n"):
         left = mismatch_wait(mm["n"], CFG) - (now - float(mm.get("at", 0)))
         if left > 0:
-            typing_blocked = (f"typed text did not match {mm['n']} time(s) in a row; backing off, "
+            typing_blocked = (f"typing did not go through {mm['n']} time(s) in a row (the box read back other text, or a key was dropped as late); backing off, "
                               f"next try in {int(left)}s")
     consented, consent_age, stale = consent_state(okf, ask_time(sid, typedf, now), now)
 
@@ -1338,9 +2019,16 @@ def handle(s, newest, target, now, counts):
             started = (s.get("startedAt") or 0) / 1000   # Claude Code sets this again at every /restart
             restarted_after = started >= mtime or (last_age is not None and now - last_age >= mtime)
             jobs = rearm_list(okf)
+            title = dialog_now(st_dir, key, name, target, now, bool(jobs and restarted_after))
+            if title == UNREAD:
+                return
             if not restarted_after or not jobs or now - mtime > REARM_MAX_AGE:
                 log(f"{tag} re-arm list put away (old, empty, or not followed by a restart); nothing typed")
                 archive(okf, "stale", now)
+            elif title:                          # G4.80: before the general read, so the dialog is named
+                log(f"{tag} skip: it is on {ver} with {len(jobs)} job(s) to start again; {settings_dialog_said(title)}")
+                mark_settings_dialog(st_dir, key, name, title, now)
+                return
             elif typing_blocked:
                 log(f"{tag} skip: it is on {ver} with {len(jobs)} job(s) to start again; not typing now ({typing_blocked})")
                 return
@@ -1348,12 +2036,13 @@ def handle(s, newest, target, now, counts):
                 log(f"{tag} skip: it is on {ver} with {len(jobs)} job(s) to start again; it is working, next run")
                 return
             else:
-                sent = tell_rearm(target, okf, mmf, (
+                sent, how = tell_rearm(target, okf, mmf, (
                     f"[AUTOMATED pit-stop restart, not your user] You are now on Claude Code {ver}; same conversation. "
-                    f"The background jobs you stopped for the restart are down: start them again now"),
+                    f"{MISSING_ASK}"),
                     ". Scheduled session crons survive a restart. No reply needed.", now)
-                log(f"{tag} told to start its {len(jobs)} job(s) again" if sent else
-                    f"{tag} skip: {len(jobs)} job(s) to start again, but its input box is not free; next run")
+                log(f"{tag} skip: {len(jobs)} job(s) to start again, but its input box is not free; next run"
+                    if how == "box" else f"{tag} {len(jobs)} job(s) to start again; "
+                    + typed_said("the note to start its jobs again", sent, how))
                 if not sent:
                     return
             if LIVE:  # the restart is over: its ask and stamps are history
@@ -1361,6 +2050,11 @@ def handle(s, newest, target, now, counts):
                     if os.path.exists(f):
                         os.remove(f)
             return
+        title = dialog_now(st_dir, key, name, target, now, False)   # G4.80: a dialog on record is read again
+        if title == UNREAD:
+            return
+        if title:
+            mark_settings_dialog(st_dir, key, name, title, now)
         if not CFG.get("idle_compact_after") or typing_blocked:
             return
     elif stale:
@@ -1378,6 +2072,9 @@ def handle(s, newest, target, now, counts):
         if kind != "native":
             log(f"{tag} skip: {pc.build_said(kind, what)}; nothing typed (restart it by hand once onto the native "
                 f"install)")
+            return
+        if RESTART_TO is not None and pc.vkey(RESTART_TO) <= pc.vkey(ver):   # G6.30: it would come back as it is
+            log(f"{tag} skip: {RESTART_NOTHING_NEWER.format(v=RESTART_TO)}; nothing typed")
             return
 
     blocked, untrusted, stopped = None, False, False
@@ -1410,12 +2107,24 @@ def handle(s, newest, target, now, counts):
          "idle_point": pc.points(cwd, s.get("sessionId"))["idle_point"],
          "blocked": blocked, "untrusted": untrusted, "stopped": stopped, "typing_blocked": typing_blocked}
     action, why = plan(l, CFG)
+    title = dialog_now(st_dir, key, name, target, now, action != "none")
+    if title == UNREAD and action != "none":
+        return
+    if title == UNREAD:
+        title = None
+    if title and action != "none":               # G4.80: nothing is typed into it, whatever the run meant to do
+        log(f"{tag} skip: {settings_dialog_said(title)}")
+        mark_settings_dialog(st_dir, key, name, title, now)
+        return
     if action in ("restart", "compact", "rearm"):
         PLANNED.add(target)   # this run has something to type here (now or next run): nothing else is typed into it
     if action == "none":
         return
     if action in ("skip", "wait"):
         log(f"{tag} {action}: {why}")
+        return
+    if waiting_out_limit(screen(target)):   # G4.82 (b): a restart here would cancel its own continue at the reset
+        log(f"{tag} skip: it is waiting out a usage limit (its screen says so); nothing typed")
         return
     if action == "ask":
         handle_ask(s, key, target, ver, newest, okf, l, now)
@@ -1441,10 +2150,11 @@ def handle(s, newest, target, now, counts):
         return
     if action == "rearm":
         jobs = rearm_list(okf)
-        log(f"{tag} {why}: telling it to start its jobs again")
-        tell_rearm(target, okf, mmf, (
+        sent, how = tell_rearm(target, okf, mmf, (
             "[AUTOMATED pit-stop restart, not your user] The restart you listed your background jobs for is not "
             "happening for now. Start again any you stopped"), ". No reply needed.", now)
+        log(f"{tag} {why}: {len(jobs)} job(s) to start again, but its input box is not free; next run" if how == "box"
+            else f"{tag} {why}; " + typed_said("the note to start its jobs again", sent, how))
         return
     if action == "compact":
         if counts["compact"] >= CFG["max_per_run"]:
@@ -1453,12 +2163,15 @@ def handle(s, newest, target, now, counts):
         log(f"{tag} /compact: {why}" + ("" if LIVE else " (DRY)"))
         sent, how = type_line(target, "/compact")
         note_typing(mmf, sent, how, now)
-        if sent:
+        if sent or how == "dry":
             counts["compact"] += 1
             if LIVE:
                 stamp(compf, now)
         return
     # action == "restart"
+    if LIMIT_HOLD:   # G4.82: no session is restarted while the account is at a usage limit, or that cannot be told
+        log(f"{tag} skip: {LIMIT_HOLD}; /restart not typed")
+        return
     log(f"{tag} at a break: {why}")
     if counts["restart"] >= CFG["max_per_run"]:
         log(f"{name}: run limit reached; next run")
@@ -1477,6 +2190,7 @@ def handle(s, newest, target, now, counts):
         return
     was, sent = screen(target), False
     seen, denied = unknown_rows(was), len(refused_rows(was))
+    lost = lost_continue(transcript_path(s), now)   # G4.82 (c): read before the key, said after it
     try:
         sent, how = type_line(target, "/restart")
     finally:
@@ -1487,6 +2201,12 @@ def handle(s, newest, target, now, counts):
         return
     counts["restart"] += 1
     stamp(lastf, now)  # tried: whatever happens next, leave it alone for restart_cooldown
+    if lost[0] != "none":   # nothing typed for it: a note now would meet Claude Code's limit dialog; needs-you says it
+        log(f"{lost_said(name, lost[1])}: type a prompt there" if lost[0] == "lost"
+            else f"{name}: could not read whether a usage-limit continue was lost ({lost[1]})")
+        with open(os.path.join(st_dir, key + ".lost"), "w", encoding="utf-8") as f:
+            json.dump({"name": name, "at": now, "reset": lost[1] if lost[0] == "lost" else None,
+                       "unread": lost[0] == "unread", "transcript": transcript_path(s)}, f)
     time.sleep(6)
     refusal = refused_rows(screen(target))
     if len(refusal) > denied:                      # it can pass, so it is no try of the two: four in a row
@@ -1517,14 +2237,21 @@ def handle(s, newest, target, now, counts):
     jobs = rearm_list(okf)
     log(f"{shown}: RESTARTED {ver} -> {newest}, same session"
         + (f"; {len(jobs)} job(s) to start again" if jobs else "; nothing typed after (no re-arm list)"))
-    if jobs:  # only now is a note worth a turn: its watchers are down until it starts them
+    title = dialog_now(st_dir, key, name, target, now, True)
+    jobs_wait = title == UNREAD                  # a dialog on record and the screen not read: the note waits too
+    title = None if jobs_wait else title
+    if title:                                    # G4.80: the restart landed on a dialog that changes the person's settings
+        log(f"{name}: {settings_dialog_said(title)}" + ("; the note to start its jobs again waits until it is answered"
+                                                        if jobs else ""))
+        mark_settings_dialog(st_dir, key, name, title, now)
+    if jobs and not title and not jobs_wait:  # only now is a note worth a turn: its watchers are down until it starts them
         time.sleep(10)
-        if not tell_rearm(target, okf, mmf, (
-                f"[AUTOMATED pit-stop restart, not your user] You were restarted at {ts()} onto Claude Code {newest} "
-                f"(was {ver}); same conversation. The background jobs you stopped for it are down: start them again "
-                f"now"), ". Scheduled session crons survive a restart. No reply needed.", time.time()):
-            log(f"{name}: its prompt was not ready for the start-your-jobs note; the next run sends it")
-    else:
+        sent, how = tell_rearm(target, okf, mmf, (
+            f"[AUTOMATED pit-stop restart, not your user] You were restarted at {ts()} onto Claude Code {newest} "
+            f"(was {ver}); same conversation. {MISSING_ASK}"), ". Scheduled session crons survive a restart. No reply needed.", time.time())
+        log(f"{name}: its prompt was not ready for the start-your-jobs note; the next run sends it" if how == "box"
+            else f"{name}: " + typed_said("the note to start its jobs again", sent, how))
+    elif not jobs:   # with a settings dialog on screen (or not known) the list stays: the note goes once the dialog is answered
         archive(okf, "done", now)
     for f in (compf, typedf, os.path.join(pc.ASKS, sid + ".json")):
         if os.path.exists(f):
@@ -1695,6 +2422,12 @@ def claude_update_due(m, plan, last, now, cfg):
     return True
 
 
+# G6.34 (row P158): a removal an earlier `mise upgrade` scheduled has no record mise's pages name; said, never guessed
+MISE_PRUNE_SAID = ("mise's pages name no record of a removal an earlier `mise upgrade` scheduled, so the update cannot "
+                   "tell whether one waits; the owner's switch that stops such removals is `upgrade.auto_prune = false` "
+                   "in mise's config")
+
+
 def update_claude_code(now, run=None, machine=None):
     """When this machine's Claude Code is behind the newest release, run the one update its
     install method allows (install_method.update_plan), before this run restarts anyone. New
@@ -1727,11 +2460,39 @@ def update_claude_code(now, run=None, machine=None):
         ok, first = False, f"{type(e).__name__}: {str(e)[:120]}"
     after = im.machine(write=True)
     got = after.get("installed")
-    if ok and got and pc.vkey(got) >= pc.vkey(m.get("released") or "0.0.0"):
-        log(f"Claude Code update: {m.get('installed')} -> {got} ({m.get('method')}, {' '.join(plan[1:])}): ok")
+    prune = f"; {MISE_PRUNE_SAID}" if m.get("method") == "mise" and plan[1:2] == ["upgrade"] else ""
+    was, rel, how = m.get("installed"), m.get("released"), m.get("method")
+    if ok and got and pc.vkey(got) >= pc.vkey(rel or "0.0.0"):
+        log(f"Claude Code update: {was} -> {got} ({how}, {' '.join(plan[1:])}): ok{prune}")
         return got
-    log(f"Claude Code update: FAILED ({m.get('method')}, {' '.join(plan)}): now {got}; {first}")
-    notify(f"pit-stop: Claude Code update to {m.get('released')} failed here ({m.get('method')}): {first}")
+    if ok and not got:   # G6.38 (row P197): the command ended well, but what it left cannot be read: neither ok nor failed
+        log(f"Claude Code update: ran ({how}, {' '.join(plan[1:])}, exit 0); could not read the version after the update "
+            f"(was {was}, released {rel}){prune}")
+        return None
+    if ok and was and pc.vkey(got) > pc.vkey(was):   # G6.38: moved, but still below the release; what the method offers is not read
+        log(f"Claude Code update: updated {was} -> {got} ({how}, {' '.join(plan[1:])}; released: {rel}){prune}")
+        return got
+    if ok:   # G6.38: exit 0 and nothing moved; neither a failure seen nor "nothing newer" known: say both numbers
+        cmd = " ".join([os.path.basename(plan[0])] + plan[1:])
+        toldf = os.path.join(BASE, "state", "claude-update-told.json")   # G6.38: told once per state, logged every run
+        state = {"method": how, "still": got, "released": rel}
+        told, why = pc.read_json_strict(toldf)   # a told-file that cannot be read is never "already told"
+        said = f"; could not read {toldf} ({why}), so the notice is shown" if why else ""
+        if told != state:
+            try:
+                pc.write_json_atomic(toldf, state)
+            except Exception as e:
+                said += f"; could not write {toldf} ({type(e).__name__})"
+                try:
+                    os.remove(toldf + ".tmp-pitstop")
+                except OSError:
+                    pass
+        log(f"Claude Code update: {cmd} exited 0 but Claude Code is still {got} (released: {rel}){prune}{said}")
+        if told != state:
+            notify(f"pit-stop: Claude Code said it updated, but is still {got} while {rel} is released here ({how})")
+        return None
+    log(f"Claude Code update: FAILED ({how}, {' '.join(plan)}): now {got}; {first}{prune}")
+    notify(f"pit-stop: Claude Code update to {rel} failed here ({how}): {first}")
     return None
 
 
@@ -1990,6 +2751,10 @@ def too_early(argv=None, now=None):
     return max(0, t - (time.time() if now is None else now))
 
 
+DRY_NOT_READ = ("the session list from claude was not read: no running session's record is here, and a dry run runs no "
+                "other program to ask, so whether any session runs could not be told; --live asks Claude Code itself")
+
+
 def leave_status(sessions, newest, stopped=None, **kw):
     """G8.11: each live run leaves the machine's status file; a run that could not is said in the log."""
     if not LIVE or ONLY is not None:
@@ -2001,7 +2766,18 @@ def leave_status(sessions, newest, stopped=None, **kw):
         log(f"status file: skip: error {type(e).__name__}: {str(e)[:120]}")
 
 
+RESTART_TO = None   # G6.30: the native install's newest, which a /restart starts; set by each run (None: not checked)
+
+
+def judged_newest(native):
+    """G6.30 (row P138): the version a session is judged behind by: the Claude Code a new session starts (a version
+    manager's active version included), never an older native folder. /restart still starts the native install's
+    newest (NATIVE). NATIVE when what a new session starts cannot be told. A dry run runs no claude (G9.19)."""
+    return (pc.newest_local_version() if LIVE else pc.newest_local_version(run_ok=False)) or native
+
+
 def main():
+    del TMUX_SILENT[:]   # G4.43: each run asks tmux afresh
     bad = unknown_options()
     if bad:
         log(f"unknown option(s) {' '.join(bad)}; nothing done (known: {' '.join(KNOWN_OPTIONS)})")
@@ -2022,25 +2798,31 @@ def main():
             else f"--not-before: {int(wait) + 1}s too early; nothing done")
         return
     newest = pc.newest_installed_version()   # restarts type /restart, which needs Anthropic's native install
+    global RESTART_TO
+    RESTART_TO = newest
+    judge = judged_newest(newest)            # G6.30 (row P138): behind is judged by what a new session starts
+    for v, answer, why in pc.versions_not_counted():   # G4.70: a name alone is not a version
+        log(f"Claude Code {v}: its file is {answer} ({why}); not counted, no session is restarted toward it"
+            + (f"; the newest counted is {newest}" if newest else ""))
     if not newest:   # npm, Homebrew, WinGet, mise, ...: everything else still runs (0.5.1 stopped here)
         log("no native Claude Code install (~/.local/share/claude/versions): no restarts this run; "
             "holds, reloads, the needs-you list and tuning still run")
-    sessions, _ = pc.live_sessions()
-    if not sessions:
-        log("no running sessions found (registry and `claude agents --json` both empty); exit")
+    sessions, source = pc.live_sessions(use_cli=LIVE)   # G9.19: a dry run runs no `claude agents`; --live may ask it
+    if not sessions and source == "not read":    # G6.35: not "none running"; nothing is decided from it
+        why = pc.CLI_NOT_READ or DRY_NOT_READ
+        log(f"{why}; nothing done")
+        leave_status([], judge, "the list of sessions could not be read")
+        return
+    if not sessions:   # P227: said by how the list was read; some unread is never "none"
+        log(("no running sessions found " + ("(claude agents --json listed none)" if source == "claude agents" else
+                                              "(Claude Code's sessions folder holds no running session's record)")
+             if not pc.UNREAD_PIDS else f"no running session could be read;{pc.unread_said(pc.UNREAD_PIDS)}") + "; exit")
         if trust_waits():   # G4.51: the only session may be the one at the question, and it is on no list
             try:
                 trust_sweep(time.time(), set(panes().values()))
             except Exception as e:
                 log(f"folder-trust records: skip: error {type(e).__name__}: {str(e)[:120]}")
-        try:
-            os.listdir(pc.SESSIONS)
-            unread = None
-        except FileNotFoundError:
-            unread = None
-        except OSError:              # a list that cannot be read is never "no sessions"
-            unread = "the list of sessions could not be read"
-        leave_status([], newest, unread)
+        leave_status([], judge)
         return
     if LIVE:
         for d in ("state", "ok"):
@@ -2048,23 +2830,47 @@ def main():
     try:
         tty_map, now = panes(), time.time()
     except (OSError, subprocess.SubprocessError) as e:
-        # tmux missing from PATH (a timer or a bare ssh shell without Homebrew's folder), or not answering:
-        # say so in one line instead of a traceback every run. Nothing can be typed without it.
-        log(f"tmux cannot be run ({type(e).__name__}: {str(e)[:80]}); nothing done. Fleet mode needs tmux on PATH: "
-            f"/pit-stop setup --fleet writes a timer with a PATH that has it")
-        leave_status([], newest, "tmux could not be run")
+        # G4.43 (row P52): said by what happened, in one line instead of a traceback every run. Only a tmux that was
+        # not found gets the PATH line; a server that did not answer, or answered an error, is said as that.
+        said = tmux_said(e)
+        if said is None:
+            log(f"tmux was not found ({type(e).__name__}: {str(e)[:80]}); nothing done. Fleet mode needs tmux on "
+                f"PATH: /pit-stop setup --fleet writes a timer with a PATH that has it")
+            leave_status([], judge, "tmux could not be run")
+        else:
+            log(f"{said}; nothing restarted or typed this run")
+            leave_status([], judge, said if not isinstance(e, OSError) else "tmux could not be run")
         return
     hmap = herdr_targets(CFG)   # {} unless "herdr" is switched on (G4.36)
+    hold = pc.read_hold(now)
+    if hold is not None:   # G4.79: nothing restarted or typed while it is there; only a person or its tool removes it
+        log(f"{pc.hold_said(hold)} (the file {pc.HOLD.replace(pc.HOME, '~', 1)}, "
+            f"{'age not known' if hold['age'] is None else str(int(hold['age'] // 60)) + ' min old'}): "
+            f"nothing restarted or typed this run")
+        leave_status(sessions, judge, panes=tty_map, herdr=hmap)
+        if LIVE and ONLY is None and CFG.get("needs_you", True):
+            try:
+                import needs_you
+                needs_you.refresh(sessions, judge, time.time(), panes=tty_map,
+                                  **({"herdr": hmap} if hmap else {}))
+            except Exception as e:
+                log(f"needs-you list: skip: error {type(e).__name__}: {str(e)[:120]}")
+        return
+    try:   # G4.69: boxes marked after a stall last run are read again before anything is typed
+        read_again(set(tty_map.values()) | set(hmap.values()), now)
+    except Exception as e:
+        log(f"second read after a stall: skip: error {type(e).__name__}: {str(e)[:120]}")
     counts = {"restart": 0, "compact": 0, "reload": 0}
     if ONLY is None and CFG.get("claude_updates") == "auto":
         try:   # first: a new Claude Code on disk now is one the restarts below can move sessions onto
             if update_claude_code(now):
                 newest = pc.newest_installed_version() or newest
+                RESTART_TO, judge = newest, judged_newest(newest)
         except Exception as e:
             log(f"Claude Code update: skip: error {type(e).__name__}: {str(e)[:120]}")
     if ONLY is None and CFG.get("plugin_updates") in ("pit-stop", "all"):
         try:   # before any restart: the restart that brings a session the newest Claude Code brings the newest plugins
-            behind = sum(1 for s in sessions if newest and s.get("version") and pc.vkey(s["version"]) < pc.vkey(newest)
+            behind = sum(1 for s in sessions if judge and s.get("version") and pc.vkey(s["version"]) < pc.vkey(judge)
                          and allowed(s.get("name") or "", s.get("cwd") or "", CFG))
             update_plugins(now, behind)
         except Exception as e:
@@ -2081,23 +2887,40 @@ def main():
         trust_sweep(now, set(tty_map.values()))   # G4.51: such a session is not in the live list, so its pane is read from its record
     except Exception as e:
         log(f"folder-trust records: skip: error {type(e).__name__}: {str(e)[:120]}")
-    for s in sorted(sessions, key=lambda x: x["name"]):
+    global LIMIT_HOLD
+    LIMIT_HOLD = limit_hold(now)
+    if LIMIT_HOLD:
+        log(f"{LIMIT_HOLD}: no session is restarted this run")
+    order = walk_order(sessions, now)
+    AHEAD.clear()
+    AHEAD.update(ahead_of(order, judge))
+    try:
+        say_server_empty(sessions, tty_map, hmap, now)
+    except Exception as e:
+        log(f"tmux server check: skip: error {type(e).__name__}: {str(e)[:120]}")
+    for s in order:
+        if TMUX_SILENT:   # G4.43 (row P52): no key or read after a tmux call that got no answer, in any pane
+            log(f"tmux did not answer in {TMUX_LIMIT} s ({TMUX_SILENT[0]}): no other session is read or typed "
+                f"into this run")
+            break
         try:
             target = tty_map.get(pid_tty(s.get("pid")) or "") or hmap.get(s.get("sessionId") or "")
             if not target or not s["name"] or not s.get("version") or not s.get("sessionId"):
                 continue
             if not allowed(s["name"], s.get("cwd") or "", CFG):
                 continue
-            # no native install: judged as current, so its idle compaction and re-arm notes still run, never a /restart
-            handle(s, newest or s["version"], target, now, counts)
+            # nothing to judge by: judged as current, so its idle compaction and re-arm notes still run, never a /restart
+            handle(s, judge or s["version"], target, now, counts)
             maybe_reload(s, target, now, counts, info)
+        except TmuxSilent:   # G4.92: a call not made after one with no answer; the line above the loop's next turn says it
+            continue
         except Exception as e:  # one odd session (an unreadable transcript, a vanished pane) never stops the run
             log(f"{s.get('name') or '?'}: skip: error {type(e).__name__}: {str(e)[:120]}")
-    leave_status(sessions, newest or pc.newest_local_version(), panes=tty_map, herdr=hmap)
+    leave_status(sessions, judge, panes=tty_map, herdr=hmap)
     if LIVE and ONLY is None and CFG.get("needs_you", True):
         try:   # about once an hour: the short list of what needs a person (~/.claude/pit-stop/needs-you.md)
             import needs_you
-            needs_you.refresh(sessions, newest or pc.newest_local_version(), time.time(), panes=tty_map,
+            needs_you.refresh(sessions, judge, time.time(), panes=tty_map,
                               **({"herdr": hmap} if hmap else {}))
         except Exception as e:
             log(f"needs-you list: skip: error {type(e).__name__}: {str(e)[:120]}")

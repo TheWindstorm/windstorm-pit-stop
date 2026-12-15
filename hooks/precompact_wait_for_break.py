@@ -10,7 +10,12 @@ on stdin.
                           again after the next step
 
 Rules:
-  - manual /compact                          -> always go ahead
+  - manual /compact                          -> always go ahead, at once
+  - an automatic one first waits for the transcript to stop growing (G1.23):
+    its size re-read every 50 ms, done at the first unchanged 200 ms or after
+    1 s in all; Claude Code can write the newest line while this hook runs.
+    The log line carries that time ("settle=...ms", and "settle: limit" when
+    the 1 s ended it); the limit is never a reason to go ahead.
   - at a BREAK                               -> go ahead. A break = the newest
     transcript entry is a new prompt, or Claude's turn ended with plain text.
   - MID-ACTION (newest entry is a tool call or a tool result, or thinking)
@@ -101,6 +106,7 @@ import datetime as dt
 import json
 import os
 import re
+import time
 sys.dont_write_bytecode = True   # rule 23: no __pycache__ beside the plugin's code (G12.9)
 os.umask(os.umask(0) | 0o022)   # rule 28: nothing we make has group or other write (G12.12)
 
@@ -161,6 +167,26 @@ def log(session, trigger, tokens, decision, why):
 
 
 UNREADABLE = 0  # tail lines json could not load, in the last tail read; the log line counts them (no text)
+SETTLE = None   # G1.23: how long the last automatic decision waited for the transcript to settle (ms, hit the limit)
+SETTLE_STEP, SETTLE_QUIET, SETTLE_LIMIT = 0.05, 0.2, 1.0
+
+
+def settle(path):
+    """G1.23 (row P131): Claude Code can write the newest line while this hook runs (seen 0.10 to 0.15 s after its
+    start). Wait for the transcript to stop growing: its size re-read every 50 ms, done at the first unchanged
+    200 ms or after 1 s in all. Returns (milliseconds waited, whether the limit ended it)."""
+    t0 = time.monotonic()
+    quiet_from, last = t0, os.path.getsize(path)
+    while True:
+        now = time.monotonic()
+        if now - quiet_from >= SETTLE_QUIET:
+            return round((now - t0) * 1000), False
+        if now - t0 >= SETTLE_LIMIT:
+            return round((now - t0) * 1000), True
+        time.sleep(max(0.0, min(SETTLE_STEP, SETTLE_LIMIT - (now - t0), SETTLE_QUIET - (now - quiet_from))))
+        size = os.path.getsize(path)
+        if size != last:
+            quiet_from, last = time.monotonic(), size
 
 
 def tail_messages(path):
@@ -345,13 +371,16 @@ def decide(payload):
     path = payload.get("transcript_path")
     if not path or not os.path.exists(path):
         return 0, trigger, None, "no-transcript"
+    global SETTLE
+    SETTLE = settle(path)   # then judged as before; the limit is logged, never a reason to allow
     msgs = tail_messages(path)
     if not msgs:
         return 0, trigger, None, "no-messages"
     tokens = context_tokens(msgs)
     if tokens is None:
         return 0, trigger, None, "no-usage"
-    last = msgs[-1]
+    said = [o for o in msgs if not o.get("isMeta")]   # G1.23: a line Claude Code adds itself (isMeta) is no prompt
+    last = said[-1] if said else msgs[-1]
     k = kinds(last)
     if last.get("type") == "user":
         mid = "tool_result" in k
@@ -372,7 +401,7 @@ def decide(payload):
     first = first_hold(payload, tokens)
     if (first is not None and ceiling > first and tokens >= first + (ceiling - first) * CHECKPOINT_AFTER
             and user_config().get("checkpoint_break", True) is not False):
-        cp = checkpoint(msgs)
+        cp = checkpoint(said or msgs)
         if cp:
             return 0, trigger, tokens, f"checkpoint:{cp}"
     return 2, trigger, tokens, f"{why} ceiling={ceiling}({src})"
@@ -394,7 +423,8 @@ def main():
     if code == 0:
         clear_hold(payload.get("session_id"))
     log(payload.get("session_id"), trigger, tokens, "HOLD" if code == 2 else "ALLOW",
-        why + (f" unreadable-lines={UNREADABLE}" if UNREADABLE else ""))
+        why + (f" unreadable-lines={UNREADABLE}" if UNREADABLE else "")
+        + (f" settle={SETTLE[0]}ms" + (" settle: limit" if SETTLE[1] else "") if SETTLE else ""))
     if code == 2:
         sys.stderr.write(f"pit-stop: holding auto-compact until a break (context ~{tokens} tokens)\n")
     elif trigger == "auto" and why.startswith(("break:", "ceiling", "checkpoint:")):
