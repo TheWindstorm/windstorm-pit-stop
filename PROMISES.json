@@ -2066,16 +2066,16 @@
   },
   {
    "id": "P153",
-   "seen": "2026-12-05, read in 0.6.4's hook command and its tests (G1.13, G1.19), not on a machine: on a person's Windows laptop whose only python is the Microsoft Store's app alias (python.exe and python3.exe, no py launcher), each hook finds no answering Python, exits 0, says nothing and makes nothing. Claude Code goes on, and nothing tells anyone that Pit Stop does nothing on that machine.",
-   "promise": "Where no Python answers a hook, the hook at a session's start says so once in each session that starts or is resumed, in one line written by the shell alone, with the one step that makes Pit Stop work there. Every other hook stays silent and exits 0.",
+   "seen": "2026-12-15, seen on a Windows 11 test account, in Git Bash (the shell the hooks run in), with v0.6.4's three hook commands run by hand as its hooks.json gives them, in a made home: where python3 and python on PATH were both the Microsoft Store's app alias (each exited 49 on `-I -c pass`), each hook exited 0 in about half a second, printed nothing and made nothing. Not read there: whether py stood on that PATH (0.6.5's commands try `py -3` too). Not seen: a Claude Code session started there. Before that, 2026-12-05, read in 0.6.4's hook command and its tests (G1.13, G1.19), not on a machine: on a person's Windows laptop whose only python is the Microsoft Store's app alias (python.exe and python3.exe, no py launcher), each hook finds no answering Python, exits 0, says nothing and makes nothing. Claude Code goes on, and nothing tells anyone that Pit Stop does nothing on that machine.",
+   "promise": "Where no Python answers a hook (on Windows: only the Microsoft Store's app alias), the hook at a session's start says so in one line, once in each session that starts or is resumed, written by the shell alone: it names Pit Stop, the cause (no Python that runs) and the one step that makes Pit Stop work there. It holds nothing and blocks nothing: every hook still exits 0, and every other hook stays silent and makes nothing.",
    "codon": "G1.22",
    "issue": 275,
    "owner": "maintainer",
    "first_ship_in": "0.6.5",
-   "ship_in": "0.6.6",
-   "test": "",
+   "ship_in": "0.6.5",
+   "test": "test_G1_22_where_no_python_answers_a_sessions_start_says_so",
    "proven": "",
-   "moved_why": "Moved by the maintainer's ruling 2026-12-10: kind MISS, and only a fault that loses something, runs something not asked for or says something false holds a release. The promise changed by the maintainer's ruling 2026-12-14: it said \"once ... and never again\". A line shown once ever is easily missed, and after it the person believes Pit Stop works; so it comes once a session until a Python answers.",
+   "moved_why": "Moved by the maintainer's ruling 2026-12-10: kind MISS, and only a fault that loses something, runs something not asked for or says something false holds a release. The promise changed by the maintainer's ruling 2026-12-14: it said \"once ... and never again\". A line shown once ever is easily missed, and after it the person believes Pit Stop works; so it comes once a session until a Python answers. Moved back to 0.6.5 by the maintainer's reviewer on 2026-12-15, kind FALSE: the family's Windows rule, given a part the evening of 2026-12-13, says silence is not enough, since a person then believes the skill works, and the README says Pit Stop works on Windows; the world was seen on a Windows test account the same day, and the cure is one branch of the shell command in hooks.json.",
    "moved_by_person": ""
   },
   {
