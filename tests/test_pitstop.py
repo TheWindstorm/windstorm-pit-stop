@@ -1279,6 +1279,23 @@ def test_G3_12_a_dead_row_never_hides_the_live_one(tmp_path, monkeypatch):
     assert pc.registry_sessions()["s1"]["name"] == "Dead" and pc.live_sessions()[0] == []   # kept, and not listed
 
 
+def test_G12_1_a_fix_release_folder_sorts_after_its_base(tmp_path):
+    """The launcher picks the highest installed version: a fix release's fourth number sorts after its base (0.10.0.1
+    after 0.10.0); a folder named with five numbers is not a version and never the highest."""
+    import importlib.util
+    spec = importlib.util.spec_from_file_location("launcher", os.path.join(ROOT, "scripts", "launcher.py"))
+    launcher = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(launcher)
+    cache = tmp_path / "plugins" / "cache" / "thewindstorm" / "windstorm-pit-stop"
+    for v in ("0.10.0", "0.10.0.1", "0.10.0.1.1"):
+        (cache / v / "scripts").mkdir(parents=True)
+        (cache / v / "scripts" / "restart_at_break.py").write_text("")
+    (tmp_path / "plugins" / "installed_plugins.json").write_text(json.dumps({"plugins": {     # recorded path holds no helper
+        "windstorm-pit-stop@thewindstorm": [{"scope": "user", "installPath": str(tmp_path / "moved")}]}}))
+    got = launcher.plugin_root(str(tmp_path))
+    assert got is not None and os.path.basename(got) == "0.10.0.1", got
+
+
 def test_G12_1_launcher_finds_the_installed_plugin(tmp_path):
     import importlib.util
     spec = importlib.util.spec_from_file_location("launcher", os.path.join(ROOT, "scripts", "launcher.py"))
@@ -11214,7 +11231,7 @@ def test_G12_73_the_readme_names_the_launcher_path_of_this_version():
     (seen 2026-12-10: v0.6.4's README said "after updating to 0.6.2" and gave the path .../0.6.2/scripts/setup.py)."""
     text = open(os.path.join(ROOT, "README.md"), encoding="utf-8").read()
     ver = json.load(open(os.path.join(ROOT, ".claude-plugin", "plugin.json"), encoding="utf-8"))["version"]
-    paths = re.findall(r"windstorm-pit-stop/(\d+\.\d+\.\d+)/scripts/setup\.py", text)
+    paths = re.findall(r"windstorm-pit-stop/(\d+\.\d+\.\d+(?:\.\d+)?)/scripts/setup\.py", text)
     assert paths, "the launcher step's setup path is not in the README"
     assert set(paths) == {ver}, (paths, ver)
     assert not re.search(r"after updating to \d+\.\d+", text), "the launcher step names a version to update to"
@@ -12760,6 +12777,62 @@ def test_G6_38_an_update_below_the_released_version_is_not_said_as_failed(tmp_pa
         assert told == ["pit-stop: Claude Code said it updated, but is still 2.1.333 while 2.1.342 is released here (mise)"], (bad, told)
         assert "could not read" in line and "claude-update-told.json" in line and got is None, (bad, line)
         assert not os.path.exists(toldf + ".tmp-pitstop"), bad
+
+
+def test_G2_45_a_native_session_shown_as_claude_gets_no_hand_step(tmp_path, monkeypatch, capsys):
+    """Row P198, the case seen on a Mac with five sessions (2026-12-15): each started as "claude" or through the link
+    ~/.local/bin/claude, and lsof names the versions file. Read native through the real reader: the needs-you page
+    gives no hand step and no "native install" sentence, and the helper's log has no skip for it; it goes on."""
+    import pitstop_common as pc_real
+    real_read, real_run = pc_real.running_build, subprocess.run
+    vers = tmp_path / "home" / ".local" / "share" / "claude" / "versions"
+    vers.mkdir(parents=True)
+    (vers / "2.1.340").write_text("")
+    (vers / "2.1.341").write_text("")
+    lib = tmp_path / "usr" / "lib" / "dyld"
+    lib.parent.mkdir(parents=True)
+    lib.write_text("")
+    link = tmp_path / "home" / ".local" / "bin" / "claude"
+    link.parent.mkdir(parents=True)
+    link.symlink_to(vers / "2.1.341")            # the link names the newest; the session runs 2.1.340
+    txt = lambda *paths: "p4242\n" + "".join(f"ftxt\nn{p}\n" for p in paths)
+    (tmp_path / "ny").mkdir()
+    pc, rab, ny = _needs(tmp_path / "ny", monkeypatch, {"allow_names": ["B"]})
+    now = time.time()
+    real_isdir = os.path.isdir
+    def on_a_mac():       # the reader's own module: a Mac, the process alive (each set-up below reloads that module)
+        monkeypatch.setitem(real_read.__globals__, "sys", _MacView())
+        monkeypatch.setitem(real_read.__globals__, "pid_state", lambda pid: "alive")
+        monkeypatch.setattr(os.path, "isdir", lambda p: False if p == "/proc/self" else real_isdir(p))   # no /proc
+    monkeypatch.setattr(pc, "running_build", real_read)
+    on_a_mac()
+    def mac(comm, lsof):        # ps and lsof answered; anything else (the made Python of the needs-you page) runs
+        def run(argv, **kw):
+            if argv[0] == "ps":
+                return subprocess.CompletedProcess(argv, 0, comm + "\n", "")
+            if argv[0] in (pc_real.__dict__.get("LSOF"), "lsof", "/usr/sbin/lsof"):
+                return subprocess.CompletedProcess(argv, 0, lsof, "")
+            return real_run(argv, **kw)
+        return run
+    for comm in ("claude", str(link)):
+        monkeypatch.setattr(pc_real.subprocess, "run", mac(comm, txt(lib, vers / "2.1.340")))
+        assert pc.running_build(4242) == ("native", "2.1.340"), comm
+        b_ = dict(_s("B", version="2.1.319", now=now), pid=4242)
+        d = ny.collect([b_], "2.1.322", now)
+        assert d["by_hand"] == [] and d["untold"] == [], (comm, d["by_hand"], d["untold"])
+        for view in (_PosixView(), _WinView()):
+            monkeypatch.setattr(ny, "sys", view)
+            text, head = ny.render(d, now), ny.headline(d)
+            assert "by hand" not in text and "native install" not in text, text
+            assert "by hand" not in head and "native install" not in head, head
+        rab2, typed2 = _live(tmp_path / ("rab2-" + os.path.basename(comm)), monkeypatch)
+        monkeypatch.setattr(rab2.pc, "running_build", real_read)
+        on_a_mac()
+        monkeypatch.setattr(pc_real.subprocess, "run", mac(comm, txt(lib, vers / "2.1.340")))
+        capsys.readouterr()
+        rab2.handle(dict(_sess(), pid=4242), "2.1.322", "pane", time.time(), {"restart": 0, "compact": 0})
+        out = capsys.readouterr().out
+        assert "native install" not in out and "by hand" not in out and " skip:" not in out, out   # it goes on to its steps
 
 
 class _MacView(_WinView):

@@ -119,7 +119,7 @@ def own_entry_problems(entries, version, tag_sha):
 
 
 def changelog_release(text):
-    m = re.search(r"^## (\d+\.\d+\.\d+) ", text, re.M)
+    m = re.search(r"^## (\d+\.\d+\.\d+(?:\.\d+)?) ", text, re.M)   # a fix release may carry a fourth number
     return m.group(1) if m else None
 
 
@@ -163,6 +163,19 @@ def _repo(tmp_path, ver):
     subprocess.run(g + ["commit", "-qm", "one"], check=True)
     subprocess.run(g + ["tag", f"v{ver}"], check=True)
     return r, g
+
+
+def test_G7_10_a_fix_release_changelog_heading_has_a_fourth_number():
+    """A fix release X.Y.Z.n (0.6.4.1): its CHANGELOG heading is read as its version."""
+    assert changelog_release("## 0.6.4.1 (2026-12-15)\n## 0.6.4 (2026-12-09)\n") == "0.6.4.1"
+
+
+def test_G7_10_a_fix_release_tag_sorts_after_its_base(tmp_path):
+    """A fix release's tag v X.Y.Z.n sorts after vX.Y.Z; five numbers are not a release tag."""
+    r, g = _repo(tmp_path, "1.0.1")
+    for t in ("v1.0.1.1", "v1.0.1.1.1"):
+        subprocess.run(g + ["tag", t], check=True)
+    assert release_check.newest_tag(str(r)) == "v1.0.1.1"
 
 
 def test_G7_10_one_version_in_every_place_and_new_code_gets_a_new_one(tmp_path):

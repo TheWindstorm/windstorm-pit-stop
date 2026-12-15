@@ -31,7 +31,7 @@ def version():
     due in 0.0.0, and none would be shipped without proof)."""
     with open(os.path.join(ROOT, ".claude-plugin", "plugin.json"), encoding="utf-8") as f:
         now = v(json.load(f)["version"])
-    if len(now) != 3 or now <= (0, 0, 0):
+    if len(now) not in (3, 4) or now <= (0, 0, 0):   # a fix release may carry a fourth number (0.6.4.1)
         raise ValueError("plugin.json names no version the gate can judge by")
     return now
 
@@ -99,12 +99,18 @@ def owed(r):
     return str(r.get("proof_owed") or "").strip()
 
 
+def proof_cut(now):
+    """Rows shipped before this version are asked for proof. A fix release X.Y.Z.n carries only the rows due in it on
+    top of X.Y.Z, so its cut is X.Y.Z: X.Y.Z's own rows are asked in the version after X.Y.Z, as before."""
+    return now[:3] if len(now) == 4 else now
+
+
 def proof_problems(rows, now):
     """The version after a row's needs its 'proven' line and nothing in 'proof_owed' (G19.8, row P41); neither is asked
     of a filed row. The one function that decides whether a shipped row is proven."""
     out = []
     for r in rows:
-        if v(r["ship_in"]) >= now or is_filed(r):
+        if v(r["ship_in"]) >= proof_cut(now) or is_filed(r):
             continue
         if not r.get("proven"):
             out.append(f"{r['id']} shipped in {r['ship_in']} and no real machine has proven it yet"
@@ -113,6 +119,20 @@ def proof_problems(rows, now):
             out.append(f"{r['id']} shipped in {r['ship_in']} and is proven only in part; still owed on a real machine: "
                        f"{owed(r)}")
     return out
+
+
+def base_rows_not_asked(rows, now):
+    """A fix release's base rows with no proof yet: not asked now, counted so the gate can say how many."""
+    if len(now) != 4:
+        return []
+    return [r for r in rows if v(r["ship_in"]) == now[:3] and not is_filed(r) and not r.get("proven")]
+
+
+def not_asked_said(rows, now):
+    if len(now) != 4:
+        return None
+    n = len(base_rows_not_asked(rows, now))
+    return f"{'.'.join(map(str, now[:3]))}'s own {n} rows: their proof is not asked in {'.'.join(map(str, now))}"
 
 
 def test_PROMISES_every_row_is_whole_and_its_codon_is_in_the_plan():
@@ -137,7 +157,11 @@ def test_PROMISES_no_version_ships_while_a_promise_due_in_it_is_not_built():
 
 
 def test_PROMISES_the_version_after_needs_proof_on_a_real_machine():
-    problems = proof_problems(load()["rows"], version())
+    rows, now = load()["rows"], version()
+    said = not_asked_said(rows, now)
+    if said:
+        print(said)          # a fix release: how many of its base's own rows wait for the version after the base
+    problems = proof_problems(rows, now)
     assert not problems, problems
 
 
@@ -210,3 +234,28 @@ def test_PROMISES_a_date_moves_only_with_a_reason_and_a_persons_row_only_by_thei
             assert r.get("moved_why"), f"{r['id']}: its date moved with no reason written"
             if r["owner"] == "person":
                 assert r.get("moved_by_person"), f"{r['id']}: only the person who saw it can move its date"
+
+
+def test_PROMISES_a_fix_release_has_a_fourth_number(tmp_path, monkeypatch):
+    """A fix release (X.Y.Z.n, e.g. 0.6.4.1) is a version the gate can judge by; five numbers are not."""
+    monkeypatch.setitem(globals(), "ROOT", str(tmp_path))
+    (tmp_path / ".claude-plugin").mkdir()
+    (tmp_path / ".claude-plugin" / "plugin.json").write_text('{"version": "0.6.4.1"}')
+    assert version() == (0, 6, 4, 1)
+    (tmp_path / ".claude-plugin" / "plugin.json").write_text('{"version": "0.6.4.1.1"}')
+    with pytest.raises(ValueError):
+        version()
+
+
+def test_PROMISES_a_fix_release_asks_proof_only_of_rows_before_its_base(capsys):
+    """X.Y.Z.n carries only the rows due in it on top of X.Y.Z: a proven line is asked of rows shipped before X.Y.Z,
+    not of X.Y.Z's own rows (they wait for the version after X.Y.Z, as before). The gate says how many it did not ask."""
+    base = dict(id="P0", seen="s", promise="p", codon="G0.0", owner="maintainer", first_ship_in="0.0.1", test="t", proven="")
+    rows = [dict(base, id="PA", ship_in="0.6.3"), dict(base, id="PB", ship_in="0.6.4"), dict(base, id="PC", ship_in="0.6.4"),
+            dict(base, id="PD", ship_in="0.6.4", proven="seen"), dict(base, id="PE", ship_in="0.6.4.1")]
+    assert [p.split()[0] for p in proof_problems(rows, (0, 6, 4, 1))] == ["PA"]
+    assert [r["id"] for r in base_rows_not_asked(rows, (0, 6, 4, 1))] == ["PB", "PC"]
+    assert base_rows_not_asked(rows, (0, 6, 5)) == []
+    assert [p.split()[0] for p in proof_problems(rows, (0, 6, 5))] == ["PA", "PB", "PC", "PE"]
+    assert not_asked_said(rows, (0, 6, 4, 1)) == "0.6.4's own 2 rows: their proof is not asked in 0.6.4.1"
+    assert not_asked_said(rows, (0, 6, 5)) is None

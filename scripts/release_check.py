@@ -72,7 +72,7 @@ import subprocess
 sys.dont_write_bytecode = True   # rule 23: no __pycache__ beside the plugin's code (G12.9)
 os.umask(os.umask(0) | 0o022)   # rule 28: nothing we make has group or other write (G12.12)
 
-TAG = re.compile(r"^v(\d+)\.(\d+)\.(\d+)$")
+TAG = re.compile(r"^v(\d+)\.(\d+)\.(\d+)(?:\.(\d+))?$")   # a fix release may carry a fourth number (0.6.4.1)
 WATCHED = ("hooks/", "scripts/", "skills/")
 PLAIN_REMOTE = re.compile(r"^[A-Za-z0-9_][A-Za-z0-9._-]*$")   # a remote name a printed line may carry
 
@@ -86,7 +86,7 @@ def git(repo, *args):
 
 def newest_tag(repo):
     tags = [t for t in git(repo, "tag", "--list", "v*").split() if TAG.match(t)]
-    return max(tags, key=lambda t: tuple(int(x) for x in TAG.match(t).groups())) if tags else None
+    return max(tags, key=lambda t: tuple(int(x) for x in TAG.match(t).groups() if x is not None)) if tags else None
 
 
 def check(repo):
