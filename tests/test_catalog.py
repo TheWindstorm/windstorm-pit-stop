@@ -60,6 +60,13 @@ def need_github():
         pytest.skip("no git, or no road to github.com from this machine")
 
 
+def need_git():
+    """The release tools are git's: outside CI a machine with no git on its PATH (a Windows seat of ours, rule 52) lists
+    these as not run here. In CI they must run."""
+    if not shutil.which("git") and not _gate.in_ci(os.environ):
+        pytest.skip("no git, or no road to github.com from this machine")
+
+
 def tag_commit(url, tag):
     """The commit a tag names on its remote (an annotated tag's ^{} line wins), or None when there is no such tag."""
     out = subprocess.run(["git", "ls-remote", url, f"refs/tags/{tag}", f"refs/tags/{tag}^{{}}"], capture_output=True,
@@ -180,6 +187,7 @@ def test_G7_10_a_fix_release_changelog_heading_has_a_fourth_number():
 
 def test_G7_10_a_fix_release_tag_sorts_after_its_base(tmp_path):
     """A fix release's tag v X.Y.Z.n sorts after vX.Y.Z; five numbers are not a release tag."""
+    need_git()
     r, g = _repo(tmp_path, "1.0.1")
     for t in ("v1.0.1.1", "v1.0.1.1.1"):
         subprocess.run(g + ["tag", t], check=True)
@@ -233,6 +241,7 @@ def test_G7_12_a_released_trees_own_suite_is_never_red_by_design(tmp_path, monke
     holds the tag v9.9.9 on one commit. They pass before the tag and on the tagged commit itself, fail one commit
     later while the catalog entry still names the old release, pass once it pins the tag, and for a tree whose
     commit git cannot read they are not run here outside CI and fail in CI."""
+    need_git()
     root, remote = tmp_path / "tree", tmp_path / "remote.git"
     subprocess.run(["git", "init", "-q", "--bare", str(remote)], check=True)
     for d in (".claude-plugin", "scripts"):
@@ -297,6 +306,7 @@ def test_G7_14_a_red_suite_with_the_tag_at_its_head_pushes_no_tag(tmp_path, case
     names what stopped it. A remote that refuses the tag's push: the tag stays here, the line names the one step to
     finish, and that step, run once the remote takes it, pushes the tag. The control, green with its line: the tag is
     made and pushed."""
+    need_git()
     remote, r = tmp_path / "remote.git", tmp_path / "repo"
     g = ["git", "-C", str(r), "-c", "user.name=t", "-c", "user.email=t@localhost"]
     subprocess.run(["git", "init", "-q", "--bare", str(remote)], check=True)

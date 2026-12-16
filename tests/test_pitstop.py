@@ -65,6 +65,19 @@ def _link(target, link):
         _winapi.CreateJunction(os.path.realpath(target), str(link))
 
 
+def _shown_link(target, link):
+    """LINK names TARGET for a reader that never opens it: ps shows the link's path and lsof names the file the process
+    runs, so only the name counts. A symbolic link where the account may make one; on a Windows account without that
+    right (WinError 1314) a file stands at the link's path."""
+    try:
+        os.symlink(str(target), str(link))
+    except OSError as e:
+        if getattr(e, "winerror", None) != 1314:
+            raise
+        with open(str(link), "w", encoding="utf-8") as f:
+            f.write("")
+
+
 _WIN_CLAUDE = {}
 
 
@@ -882,6 +895,10 @@ def test_G1_14_a_hook_whose_plugin_folder_is_gone_lets_claude_code_go_on(tmp_pat
         assert (r.returncode, r.stdout) == (0, ""), (event, r.returncode, r.stderr)
     # the old command (0.1.4 to 0.3.3) held it: python exits 2 on a missing script
     old = 'P=python3; python3 -I -c pass </dev/null >/dev/null 2>&1 || P=python; exec "$P" -I "${CLAUDE_PLUGIN_ROOT}/hooks/precompact_wait_for_break.py"'
+    real = tmp_path / "realbin"   # the old command needs a Python that answers: a real python3 alone in its own folder
+    real.mkdir()
+    _runnable(sys.executable, real / "python3")
+    env["PATH"] = str(real) + os.pathsep + os.environ["PATH"]
     assert subprocess.run([sh, "-c", old], input="{}", capture_output=True, text=True, encoding="utf-8", env=env).returncode == 2
 
 
@@ -1629,7 +1646,11 @@ def test_G1_12_every_hook_command_uses_the_python_probe_and_the_stop_command_pas
     asks.mkdir(parents=True)
     (asks / "s.json").write_text(json.dumps({"newest": "2.1.322", "ver": "2.1.319", "okf": str(tmp_path / "cfg" / "pit-stop" / "restart" / "ok" / "s-12345678"),
                                               "at": 1, "delivered": None}))
-    env = dict(os.environ, CLAUDE_CONFIG_DIR=str(tmp_path / "cfg"), CLAUDE_PLUGIN_ROOT=_hook_path(ROOT), HOME=str(tmp_path / "home"))
+    real = tmp_path / "realbin"   # a Python answers: a real python3 alone in its own folder (a seat has none on PATH, rule 52)
+    real.mkdir()
+    _runnable(sys.executable, real / "python3")
+    env = dict(os.environ, CLAUDE_CONFIG_DIR=str(tmp_path / "cfg"), CLAUDE_PLUGIN_ROOT=_hook_path(ROOT), HOME=str(tmp_path / "home"),
+               PATH=str(real) + os.pathsep + os.environ["PATH"])
     r = subprocess.run([sh, "-c", hooks["Stop"][0]["hooks"][0]["command"]], input=json.dumps({"session_id": "s"}),
                        capture_output=True, text=True, encoding="utf-8", env=env)
     assert r.returncode == 2 and r.stdout == "" and "background jobs" in r.stderr
@@ -3350,6 +3371,7 @@ def _judged(rab, sessions):
 
 def test_G8_1_needs_you_lists_who_waits_who_is_stuck_and_why(tmp_path, monkeypatch):
     pc, rab, ny = _needs(tmp_path, monkeypatch, {"allow_names": ["A", "B", "C", "D", "E"]})
+    monkeypatch.setattr(ny, "_HOOK_PY", {os.environ.get("PATH", ""): True})   # this world: a Python answers the hooks (G1.21's own tests ask the probe)
     now = time.time()
     os.utime(os.path.join(pc.VERSIONS, "2.1.322"), (now - 3 * 86400, now - 3 * 86400))   # newest installed 3 days ago
     sessions = [_s("A", now=now),                                                    # fine
@@ -3379,6 +3401,7 @@ def test_G8_1_needs_you_lists_who_waits_who_is_stuck_and_why(tmp_path, monkeypat
 
 def test_G8_5_needs_you_file_is_written_hourly_and_the_person_is_told_once_per_change(tmp_path, monkeypatch):
     pc, rab, ny = _needs(tmp_path, monkeypatch)
+    monkeypatch.setattr(ny, "_HOOK_PY", {os.environ.get("PATH", ""): True})   # this world: a Python answers the hooks (G1.21's own tests ask the probe)
     told = []
     monkeypatch.setattr(rab, "notify", lambda msg: told.append(msg))
     monkeypatch.setattr(rab, "LIVE", True)
@@ -3397,6 +3420,7 @@ def test_G8_5_needs_you_file_is_written_hourly_and_the_person_is_told_once_per_c
 
 def test_G8_3_needs_you_counts_sessions_whose_hooks_are_missing_or_wrong(tmp_path, monkeypatch):
     pc, rab, ny = _needs(tmp_path, monkeypatch)
+    monkeypatch.setattr(ny, "_HOOK_PY", {os.environ.get("PATH", ""): True})   # this world: a Python answers the hooks (G1.21's own tests ask the probe)
     now = time.time()
     old = _plugin_dir(tmp_path / "cfg", "0.1.4", when=now - 7200)                    # generation 1
     new = _plugin_dir(tmp_path / "cfg", "0.3.0", generation=2, when=now - 3600)
@@ -12864,7 +12888,7 @@ def test_G2_45_a_native_session_shown_as_claude_gets_no_hand_step(tmp_path, monk
     lib.write_text("")
     link = tmp_path / "home" / ".local" / "bin" / "claude"
     link.parent.mkdir(parents=True)
-    link.symlink_to(vers / "2.1.341")            # the link names the newest; the session runs 2.1.340
+    _shown_link(vers / "2.1.341", link)            # the link names the newest; the session runs 2.1.340
     txt = lambda *paths: "p4242\n" + "".join(f"ftxt\nn{p}\n" for p in paths)
     (tmp_path / "ny").mkdir()
     pc, rab, ny = _needs(tmp_path / "ny", monkeypatch, {"allow_names": ["B"]})
@@ -12929,7 +12953,7 @@ def test_G2_45_a_build_read_not_from_the_program_file_is_not_other(tmp_path, mon
     node.write_text("")
     link = tmp_path / "home" / ".local" / "bin" / "claude"
     link.parent.mkdir(parents=True)
-    link.symlink_to(vers / "2.1.341")            # the link already names the newest; the session runs 2.1.340
+    _shown_link(vers / "2.1.341", link)            # the link already names the newest; the session runs 2.1.340
     (vers / "2.1.341").write_text("")
     calls = []
 
@@ -14274,7 +14298,7 @@ def test_G4_90_a_mismatch_presses_no_key_on_a_box_it_has_not_read(tmp_path, monk
     assert "Ctrl-U clears it, one line at a press" in words, words
     r = run("after-words", note, note + " hi")
     assert "Ctrl-U clears it, one line at a press" in r["told"][0], r["told"]
-    src = open(os.path.join(ROOT, "scripts", "restart_at_break.py")).read()
+    src = open(os.path.join(ROOT, "scripts", "restart_at_break.py"), encoding="utf-8").read()
     assert src.count("Ctrl-U clears it") == src.count("Ctrl-U clears it, one line at a press") >= 5, "Ctrl-U wording"
 
 
