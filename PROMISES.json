@@ -1473,7 +1473,7 @@
    "first_ship_in": "0.6.4",
    "ship_in": "0.6.4",
    "seen": "2026-12-01, in a container with Python 2.7.18 as `python` and no `python3`: each hook's command ended with exit 2 (an unknown option), which holds a compaction and keeps a turn from ending. Released 0.6.3 does the same. Seen in a container only.",
-   "promise": "Where no Python 3 answers, each hook exits 0, says nothing and makes nothing, so Claude Code goes on.",
+   "promise": "Where no Python 3 answers, each hook exits 0 and makes nothing, so Claude Code goes on. It says nothing, but for the one line a session's start prints (G1.22, row P153).",
    "test": "test_G1_19_a_hook_goes_on_where_no_python_3_answers",
    "proven": "2026-12-10, on a stock Ubuntu 24.04 guest (a throwaway VM; a second sitting), Pit Stop 0.6.4 installed from the public catalog and checked file by file against tag 2fa6557, Claude Code 2.1.332 and 2.1.341 not signed in, sessions in tmux: with only a real Python 2.7.18 on the PATH (built from python.org's source, its signature checked with gpg against the release manager's key) and no python3, a resumed session drew its box and showed no hook text; Python was called once, as the floor probe, which Python 2 refused (exit 2), and no SessionStart stamp was made; resumed again on the account's own PATH, the stamp was made. Only the SessionStart hook fired in this sitting.",
    "moved_why": "",

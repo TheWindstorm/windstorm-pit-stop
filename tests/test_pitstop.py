@@ -839,8 +839,9 @@ def test_G1_14_a_hook_whose_plugin_folder_is_gone_lets_claude_code_go_on(tmp_pat
 
 def test_G1_19_a_hook_goes_on_where_no_python_3_answers(tmp_path):
     """Released 0.6.3: where python3 does not answer and python is Python 2, "-I" is an unknown option and each hook
-    exits 2, which holds a compaction and keeps a turn from ending. Neither answering, the hook exits 0, says nothing
-    and makes nothing; a python that answers is run, and its own exit 2 comes through."""
+    exits 2, which holds a compaction and keeps a turn from ending. Neither answering, the hook exits 0 and makes
+    nothing, and says nothing but G1.22's one line at a session's start or resume (row P153); a python that answers is
+    run, and its own exit 2 comes through."""
     import shutil
     from _hookshell import posix_sh
     sh = posix_sh()
@@ -859,14 +860,78 @@ def test_G1_19_a_hook_goes_on_where_no_python_3_answers(tmp_path):
             with open(d / n, "w", newline="\n") as f:      # never \r\n on Windows: Git Bash would read "/bin/sh\r"
                 f.write(body)
             (d / n).chmod(0o755)
-        for event in ("PreCompact", "Stop", "SessionStart"):
+        for event, group in [(e, g) for e in ("PreCompact", "Stop", "SessionStart") for g in hooks[e]]:
             env = _child_env({"HOME": str(home), "CLAUDE_CONFIG_DIR": str(home / "cfg"), "CLAUDE_PLUGIN_ROOT": _hook_path(ROOT), "PATH": str(d),
                    "TMUX_TMPDIR": os.environ["TMUX_TMPDIR"]})
-            r = subprocess.run([sh, "-c", hooks[event][0]["hooks"][0]["command"]], input="{}",
+            r = subprocess.run([sh, "-c", group["hooks"][0]["command"]], input="{}",
                                capture_output=True, text=True, encoding="utf-8", env=env)
-            assert (r.returncode, r.stdout, r.stderr) == (0, "", ""), (name, event, r)
+            said = G1_22_LINE + "\n" if (event, group.get("matcher")) == ("SessionStart", "startup|resume") else ""
+            assert (r.returncode, r.stdout, r.stderr) == (0, said, ""), (name, event, r)
             assert os.listdir(home) == [], (name, event)
 
+
+
+# G1.22 (row P153): the one line a session's start prints where no Python answers, written by the shell alone. The
+# same bytes as Pit Board's line but for the name (both agreed 2026-12-14; its line sum with "Pit Board" 3c0df1edafd7fc7c).
+G1_22_WORDS = ('Pit Stop: waiting for Python: it found no Python 3 it can run, so this plugin does nothing yet. '
+               'Your next step: say "install Python for Pit Stop" here')
+G1_22_LINE = json.dumps({"systemMessage": G1_22_WORDS, "hookSpecificOutput": {
+    "hookEventName": "SessionStart", "additionalContext": G1_22_WORDS}}, separators=(",", ":"))
+
+
+def test_G1_22_where_no_python_answers_a_sessions_start_says_so(tmp_path):
+    """Row P153. Where no Python answers a hook (neither python3, python nor py -3; on Windows, the Store's app alias
+    alone), the SessionStart hook for a start or a resume prints one JSON line, from the shell alone, that names Pit
+    Stop, the cause and the one step, and exits 0; for /clear and a compaction it stays silent, as every other hook
+    does, and none makes anything. Where a Python 3 answers, that Python runs and the line is never printed."""
+    import hashlib
+    import shutil
+    from _hookshell import posix_sh
+    sh = posix_sh()
+    if sh is None and (os.name == "nt" or not shutil.which("sh")):
+        pytest.skip("needs a POSIX sh")
+    line = G1_22_LINE
+    assert line.isascii() and "'" not in line and len(line.encode()) == 401
+    assert hashlib.sha256(line.encode()).hexdigest()[:16] == "51f230b936c0a459"
+    assert hashlib.sha256(line.replace("Pit Stop", "Pit Board").encode()).hexdigest()[:16] == "3c0df1edafd7fc7c"
+    hooks = json.load(open(os.path.join(ROOT, "hooks", "hooks.json"), encoding="utf-8"))["hooks"]
+    starts = {g.get("matcher"): g["hooks"][0]["command"] for g in hooks["SessionStart"]}
+    assert set(starts) == {"startup|resume", "clear|compact"}, starts
+    two = "#!/bin/sh\ncase $1 in -I) echo 'Unknown option: -I' >&2; exit 2;; esac\nexit 0\n"
+    alias = "#!/bin/sh\necho 'Python was not found; run without arguments to install from the Microsoft Store' >&2\nexit 49\n"
+    worlds = {"neither": {}, "python 2 alone": {"python": two},
+              "the store alias alone": {"python3": alias, "python": alias, "py": alias}}
+    home = tmp_path / "home"
+    home.mkdir()
+
+    def run(d, cmd):
+        env = _child_env({"HOME": str(home), "CLAUDE_CONFIG_DIR": str(home / "cfg"), "CLAUDE_PLUGIN_ROOT": _hook_path(ROOT),
+                          "PATH": str(d), "TMUX_TMPDIR": os.environ["TMUX_TMPDIR"]})
+        return subprocess.run([sh, "-c", cmd], input="{}", capture_output=True, text=True, encoding="utf-8", env=env)
+
+    def world(name, files):
+        d = tmp_path / name.replace(" ", "-")
+        d.mkdir()
+        for n, body in files.items():
+            with open(d / n, "w", newline="\n") as f:
+                f.write(body)
+            (d / n).chmod(0o755)
+        return d
+    for name, files in worlds.items():
+        d = world(name, files)
+        r = run(d, starts["startup|resume"])
+        assert (r.returncode, r.stdout, r.stderr) == (0, line + "\n", ""), (name, r)
+        said = json.loads(r.stdout)
+        assert said["systemMessage"] == said["hookSpecificOutput"]["additionalContext"] == G1_22_WORDS
+        for event, cmd in [("SessionStart clear|compact", starts["clear|compact"])] + [
+                (e, g["hooks"][0]["command"]) for e in ("PreCompact", "Stop") for g in hooks[e]]:
+            r = run(d, cmd)
+            assert (r.returncode, r.stdout, r.stderr) == (0, "", ""), (name, event, r)
+        assert os.listdir(home) == [], name
+    ran = tmp_path / "ran"
+    d = world("python 3 answers", {"python3": f"#!/bin/sh\n[ \"$2\" = -c ] && exit 0\necho \"$@\" >> '{ran}'\nexit 0\n"})
+    r = run(d, starts["startup|resume"])
+    assert (r.returncode, r.stdout) == (0, "") and "session_start.py" in ran.read_text(), r
 
 
 MANAGER_OFF = "export PYTHON_MANAGER_AUTOMATIC_INSTALL=0; "
