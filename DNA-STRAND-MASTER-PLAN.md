@@ -911,6 +911,14 @@ The `/pit-stop` skill's frontmatter avoids what strict YAML parsers reject (G12.
 
 **G12.79 Undo speaks of a folder the tune changed only when one was (open).** `scripts/setup.py --undo` prints the line that a folder the daily tune changed is not put back only when setup or the daily tune changed a folder here, and names those folders; with none changed it prints no such line. Proof: `test_G12_79_undo_speaks_of_a_tuned_folder_only_when_one_was_changed`.
 
+**G12.80 Undo gives the person's file back as it was (open).** Setup records the sum of the bytes it wrote to a folder's `.claude/settings.local.json` or config.json and the backup it made first. Where both still match, `--undo` writes the backup back byte for byte and says "as it was before setup"; a file setup made is removed, with an empty `.claude` folder it made. Otherwise it puts back the two keys and names the backup. Row P244. Proof: `test_G12_80_undo_gives_the_persons_file_back_byte_for_byte`.
+
+**G12.81 Undo removes only the files that carry Pit Stop's mark (open).** Each file undo may remove in `~/.claude/pit-stop/` carries Pit Stop's mark: a JSON key, or a look stamp's first line. `--undo` removes only a file it reads and finds marked; one with no mark is kept and named, except a record from before 0.6.6 that undo just read and used, removed and said. An unreadable one is kept, named with its error. Row P245. Proof: `test_G12_81_undo_removes_only_files_with_pit_stops_mark`.
+
+**G12.82 A session renamed from a prompt stays left out (open).** `/pit-stop leave-out` keeps the session's id and folder with its name in restart.json; the restart helper matches deny_names and allow_names by any of the three, and the needs-you list names an entry that matches no running session. Row P253. Proof: `test_G12_82_a_left_out_session_stays_out_when_it_is_renamed_from_a_prompt`.
+
+**G12.83 A session Pit Stop restarts keeps its name (open).** Before a restart the helper records the session's name from Claude Code's session record (never the pane title); at the session's next idle after the restart it types /rename with that name and reads the name and its source back; a mismatch is named in the needs-you list. Built only after /rename is seen holding on 2.1.351. Row P254. Proof: `test_G12_83_a_session_pit_stop_restarts_keeps_its_name`.
+
 ### G13 Self-update for everyone (open)
 
 Every install, not only fleet mode, moves to a new Pit Stop release by itself and tells the person once.
