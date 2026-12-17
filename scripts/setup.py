@@ -481,7 +481,8 @@ def schedule_read(run_cmd=None, cron_none_said=False):
     is none; no crontab program is none; anything else is unread, unless the person said, by running setup with
     --crontab-has-no-pit-stop-line, that their crontab has no Pit Stop line (a line READ here still wins)."""
     hits, unread, said = [], [], ""
-    for f in glob.glob(os.path.join(UNIT_DIR, "*.service")) + glob.glob(os.path.join(pc.HOME, "Library", "LaunchAgents", "*.plist")):
+    units = [] if platform.system() == "Darwin" else glob.glob(os.path.join(UNIT_DIR, "*.service"))   # G12.76
+    for f in units + glob.glob(os.path.join(pc.HOME, "Library", "LaunchAgents", "*.plist")):
         try:
             with open(f, errors="replace") as fh:
                 t = fh.read()
@@ -527,6 +528,14 @@ def foreign(line):
     """LINE, which holds a value Pit Stop did not write, made safe by one_line, with what was changed said."""
     shown, bent = one_line(line)
     return shown + (" (a character shown as \\x and its code)" if bent else "")
+
+
+def mac_systemd_files():
+    """G12.76 (row P196): on a Mac, the systemd unit files under ~/.config/systemd/user (carried over from Linux, say).
+    macOS does not run them, so they are named, never read as what runs the helper; elsewhere, none."""
+    if platform.system() != "Darwin":
+        return []
+    return sorted(glob.glob(os.path.join(UNIT_DIR, "*.service")) + glob.glob(os.path.join(UNIT_DIR, "*.timer")))
 
 
 def already_scheduled():
@@ -2323,6 +2332,8 @@ def fleet_writes(a, sessions, servers, best, closed, read=True):
             note(UNDO, "restart_json", {"path": rj, "sha256": sha(rj)})
     hits, unread, said = schedule_read(cron_none_said=a.crontab_has_no_pit_stop_line)
     placed = True
+    for f in mac_systemd_files():     # G12.76: named, never taken for what runs the helper here
+        print(foreign(f"   {f.replace(pc.HOME, '~')}: a systemd unit file, which macOS does not run: left as it is"))
     if hits:
         print("6. timer: something already schedules the restart helper; nothing changed:")
         for h in hits:

@@ -873,7 +873,7 @@ The `/pit-stop` skill's frontmatter avoids what strict YAML parsers reject (G12.
 
 **G12.75 A group that could not be read is not said as writers (open).** `exposure()` in `scripts/setup.py` gives three answers for each folder: another account can write it, none can, or not known because a group's members could not be read (that group named). Row P195. Proof: `test_G12_75_an_unread_group_is_not_said_as_writers`.
 
-**G12.76 A systemd file in a Mac home does not stop setup (open).** On a Mac, setup reads launchd and crontab for what runs the helper; a systemd unit file found under ~/.config/systemd/user is named as one macOS does not run, and setup still writes its launch agent. Row P196. Proof: `test_G12_76_a_systemd_file_in_a_mac_home_does_not_stop_setup`.
+**G12.76 A systemd file in a Mac home does not stop setup.** On a Mac, setup reads launchd and crontab for what runs the helper; a systemd unit file found under ~/.config/systemd/user is named as one macOS does not run, and setup still writes its launch agent. Row P196. Proof: `test_G12_76_a_systemd_file_in_a_mac_home_does_not_stop_setup`.
 
 **G12.77 "No such unit" is an answer on every systemd (open).** `manager_silent()` in `scripts/setup.py` (G12.61's check, row P122) counts the user service manager as answering when it says its timer does not exist, in either form: `not-found` (systemd 253 and later) or exit 1 with "No such file or directory" (systemd 252 and earlier), so a first fleet setup on Ubuntu 22.04, Debian 12 or RHEL 9 makes its timer. Only no answer stops it. Row P208. Proof: `test_G12_77_no_such_unit_is_an_answer_on_every_systemd`.
 

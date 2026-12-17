@@ -12056,6 +12056,39 @@ def test_G12_61_fleet_setup_asks_before_its_first_write(tmp_path, monkeypatch, c
     assert tb == "" and "4. launcher" in out and os.path.exists(str(h["bin_"])), out
 
 
+def test_G12_76_a_systemd_file_in_a_mac_home_does_not_stop_setup(tmp_path, monkeypatch, capsys):
+    """Row P196. Read 2026-12-10 in the rows code: setup looked for systemd unit files under ~/.config/systemd/user on
+    every system, so on a Mac a home holding such a file (carried over from Linux) that names the helper read as
+    "something already schedules the restart helper": no launch agent was written, and the line pointed at launchctl
+    for a systemd timer. On a Mac setup reads only launchd and crontab for what runs the helper; the systemd file is
+    named as one macOS does not run, and step 6 goes on to the launch agent."""
+    if sys.platform == "win32":
+        return
+    h, go = _fleet_home(tmp_path / "mac", monkeypatch, capsys)
+    su = h["su"]
+    os.makedirs(su.UNIT_DIR, exist_ok=True)
+    unit = os.path.join(su.UNIT_DIR, "pit-stop-restart.service")
+    with open(unit, "w") as f:
+        f.write("[Service]\nExecStart=/usr/bin/python3 -I /home/x/.claude/pit-stop/bin/pit-stop-restart --live\n"
+                "# restart_at_break.py\n")
+    monkeypatch.setattr(su.platform, "system", lambda: "Darwin")
+    monkeypatch.setattr(su, "PLIST", str(tmp_path / "mac" / "LaunchAgents" / "ai.thewindstorm.pit-stop-restart.plist"))
+    no_cron = subprocess.CompletedProcess(["crontab", "-l"], 1, "", "no crontab for x\n")
+    monkeypatch.setattr(su, "run", lambda cmd, timeout=30, env=None: h["ran"].append(cmd) or (
+        no_cron if cmd[:2] == ["crontab", "-l"] else subprocess.CompletedProcess(cmd, 113, "", "Bad request.\n")
+        if cmd[:2] == ["launchctl", "print"] else None))
+    hits, unread, _ = su.schedule_read()
+    assert unit not in hits and unit not in unread, (hits, unread)
+    assert su.already_scheduled() == [], su.already_scheduled()
+    rc, out, tb = go("--fleet")
+    assert tb == "", tb
+    assert "something already schedules the restart helper" not in out, out
+    assert "pit-stop-restart.service" in out and "macOS does not run" in out, out
+    assert "launchctl print gui/" not in out or ".timer" not in out, out
+    assert "ai.thewindstorm.pit-stop-restart.plist (launchd" in out.split("6. timer:", 1)[1], out   # the agent is planned
+
+
+
 def _timer_world_252(on=True):
     """systemd 252 and earlier, as systemd 249 answered on a stock Ubuntu 22.04 guest (seen 2026-12-11): for a unit
     it does not know, is-enabled prints nothing on stdout, "Failed to get unit file state for UNIT: No such file or
