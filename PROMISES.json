@@ -3367,6 +3367,20 @@
    "proven": "",
    "moved_why": "",
    "moved_by_person": ""
+  },
+  {
+   "id": "P252",
+   "codon": "G7.20",
+   "issue": 337,
+   "owner": "maintainer",
+   "first_ship_in": "0.6.6",
+   "ship_in": "0.6.6",
+   "seen": "2026-12-17, reading the release gate (`tests/test_promises.py`) at the tags v0.6.4 and v0.6.4.1 and at the rows heads after them: row P75's release notes in 0.6.4 call it built (\"built: G7.12, row P75\"), and its test is in both tags. Its ship_in was later moved, on the rows heads, to 0.6.6 and then to 0.6.7, and its proven line is still empty. The gate asks a row's proven line only when its ship_in is before the version judged, so 0.6.5's gate would not ask P75's, and no version asks it while the date keeps moving. A release's notes say it shipped; the row's date says it has not.",
+   "promise": "A row a release's notes call built keeps that release as its ship_in; a later move changes only when its proof is due, never what shipped. The proof gate asks it in the first version after the release whose notes called it built, whatever ship_in says later (a fix release's base rows are asked as now, in the version after the base).",
+   "test": "test_G7_20_a_row_the_notes_called_built_is_asked_its_proof_whatever_its_ship_in",
+   "proven": "",
+   "moved_why": "",
+   "moved_by_person": ""
   }
  ],
  "declined": []

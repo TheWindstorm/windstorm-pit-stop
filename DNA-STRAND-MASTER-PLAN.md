@@ -625,6 +625,8 @@ Pit Stop switches on Claude Code's own updates for the marketplace it came from,
 
 **G7.19 A session started before a plugin update is told (open).** Status and the checkup compare each running session's start time with the update time of each user-scope plugin in `plugins/installed_plugins.json` and say how many sessions started before an update, which plugins, and the one step (/reload-plugins in that session, or its next restart); a time that could not be read is said so, never current. Nothing is typed. Row P228. Proof: `test_G7_19_a_session_started_before_a_plugin_update_is_named`.
 
+**G7.20 What the notes called built is asked its proof (open).** The proof gate reads which released section of `CHANGELOG.md` calls each row built; such a row keeps that release as its ship_in, and its proven line is asked in the first version after it, whatever ship_in says later (a fix release's base rows as now). Row P252. Proof: `test_G7_20_a_row_the_notes_called_built_is_asked_its_proof_whatever_its_ship_in`.
+
 ### G8 Needs-you list
 
 Pit Stop keeps a short list, `~/.claude/pit-stop/needs-you.md`, of what only a person can fix (sessions waiting on a prompt, sessions it cannot update and why, sessions without its hooks, this machine's Claude Code held behind), and tells the person when a new name appears.
