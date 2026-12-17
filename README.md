@@ -121,6 +121,8 @@ Claude can run the two terminal commands below for you. Then type `/reload-plugi
 
 On Windows, step 1 needs Git: Claude Code fetches the catalog with git. If it says git was not found, install Git for Windows from git-scm.com (your own install), then do step 1 again.
 
+On Windows, Pit Stop's hooks need Git for Windows too. Claude Code runs a plugin's hooks in Git Bash, and where Git Bash is not installed, in PowerShell, which cannot read Pit Stop's hook lines, so none of them runs. Without it you lose the hold that keeps an automatic compaction from cutting into a task, the line at the end of a turn that tells you what needs you, and the daily tune a session starts. The one step: install Git for Windows from git-scm.com, then start a new Claude Code session. Hook lines that also run in PowerShell are due in 0.6.6.
+
 If Git is installed and step 1 still says that 'git' was not found, Git is not on the PATH. In a PowerShell window, type `$env:Path += ';C:\Program Files\Git\cmd'`, then steps 1 and 2 as their terminal lines in that same window; if your Git is in another folder, type the folder that holds `git.exe`. That lasts for that window only, and a later update of the catalog needs Git too: to keep it, look in Windows' Environment Variables and add that folder to the PATH there.
 
 **Step 2.** When step 1 has finished, copy this line, paste it and press Enter. It installs Pit Stop. If Claude Code asks you to confirm, say yes.
