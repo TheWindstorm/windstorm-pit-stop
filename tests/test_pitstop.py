@@ -10833,6 +10833,35 @@ def test_G12_66_on_windows_setups_plan_runs_to_its_end(monkeypatch, capsys):
     assert code == 0 and "Traceback" not in out and "has no attribute" not in out, out
 
 
+@pytest.mark.parametrize("kind", ["systemd", "launchd", "launchd-not-setups"])
+def test_G12_67_on_windows_undo_runs_to_its_end_without_a_unix_account_call(tmp_path, monkeypatch, capsys, kind):
+    """Row P143 (read 2026-12-04 in the code of 0.6.4's release head): on Windows, an undo that finds Pit Stop-marked
+    systemd unit files (a home copied from Linux) or a launch agent (from a Mac) built its run-again line and the
+    agent's job name with os.getuid(), which Windows does not have, and stopped there with an AttributeError. On
+    Windows undo names each such file by path, says it does not switch it off there, calls no Unix account function
+    and no systemctl or launchctl, and runs to its end."""
+    import pitstop_common as pc
+    w = _off_world(tmp_path, monkeypatch, "Linux" if kind == "systemd" else "Darwin")
+    su = w["su"]
+    if kind == "launchd-not-setups":
+        w["files"][0].write_text("a person's own launch agent\n")              # same name, not setup's
+    monkeypatch.delattr(su.os, "getuid", raising=False)
+    monkeypatch.setattr(su.sys, "platform", "win32")
+    monkeypatch.setattr(su.platform, "system", lambda: "Windows")
+    ran = []
+    monkeypatch.setattr(su, "run", lambda cmd, *a, **k: ran.append(cmd))   # None: what run() gives where no such program is
+    rc, out = _off_undo(w, monkeypatch, capsys)
+    assert rc == 0 and "Traceback" not in out and "has no attribute" not in out and "NOT taken off" not in out, out
+    assert not [c for c in ran if c and c[0] in ("systemctl", "launchctl")], ran
+    step = [x for x in out.splitlines() if x.startswith("1. timer: ")]
+    assert len(step) == 1, out
+    for f in w["files"]:
+        assert str(f).replace(pc.HOME, "~") in step[0] and f.exists(), (f, out)    # named by path, left as it is
+    assert "Windows does not run" in step[0] and "does not switch it off here" in step[0], step[0]
+    assert "gui/" not in out and "/run/user/" not in out, out                       # no account number anywhere
+    assert [x for x in out.splitlines() if x.startswith("5. folders")], out          # to its end
+
+
 def test_G4_86_the_version_last_checked_is_never_called_the_newest(tmp_path, monkeypatch, capsys):
     """Row P214 (seen 2026-12-11 on a Windows 11 test account, head 4ca5c1e): setup's plan printed "Newest on the
     latest channel: 2.1.346" and, a few lines under it, "Claude Code (2.1.337, the newest we read) does not offer

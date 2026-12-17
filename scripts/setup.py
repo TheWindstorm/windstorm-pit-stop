@@ -1828,7 +1828,13 @@ def undo(ledger=None, run_cmd=None, word=False):
     # 1. timer and launcher: only files setup wrote (its record, or Pit Stop's mark); others are named and left (G12.11)
     svc, tmr = os.path.join(UNIT_DIR, "pit-stop-restart.service"), os.path.join(UNIT_DIR, "pit-stop-restart.timer")
     units = [f for f in (svc, tmr) if os.path.exists(f)]
-    if units and all(ours(f, ledger) for f in units):
+    found = units + ([PLIST] if os.path.exists(PLIST) else [])
+    if found and sys.platform == "win32":   # G12.67 (row P143): a home copied from Linux or a Mac; no Unix account call
+        kinds = " and ".join(k for k, there in (("systemd (Linux)", units), ("launchd (a Mac)", PLIST in found)) if there)
+        out.append(f"1. timer: {', '.join(home(f) for f in found)}: a timer for {kinds}; Windows does not run it, "
+                   f"so undo does not switch it off here and leaves {'these files' if len(found) > 1 else 'the file'} "
+                   f"as {'they are' if len(found) > 1 else 'it is'}")
+    elif units and all(ours(f, ledger) for f in units):
         why = timer_off(run_cmd)
         if why and not (word and isinstance(why, NoAnswer)):
             return out + not_off(why)
