@@ -10847,7 +10847,6 @@ def test_G12_67_on_windows_undo_runs_to_its_end_without_a_unix_account_call(tmp_
         w["files"][0].write_text("a person's own launch agent\n")              # same name, not setup's
     monkeypatch.delattr(su.os, "getuid", raising=False)
     monkeypatch.setattr(su.sys, "platform", "win32")
-    monkeypatch.setattr(su.platform, "system", lambda: "Windows")
     ran = []
     monkeypatch.setattr(su, "run", lambda cmd, *a, **k: ran.append(cmd))   # None: what run() gives where no such program is
     rc, out = _off_undo(w, monkeypatch, capsys)
@@ -12071,7 +12070,7 @@ def test_G12_76_a_systemd_file_in_a_mac_home_does_not_stop_setup(tmp_path, monke
     with open(unit, "w") as f:
         f.write("[Service]\nExecStart=/usr/bin/python3 -I /home/x/.claude/pit-stop/bin/pit-stop-restart --live\n"
                 "# restart_at_break.py\n")
-    monkeypatch.setattr(su.platform, "system", lambda: "Darwin")
+    monkeypatch.setattr(su, "on_mac", lambda: True)
     monkeypatch.setattr(su, "PLIST", str(tmp_path / "mac" / "LaunchAgents" / "ai.thewindstorm.pit-stop-restart.plist"))
     no_cron = subprocess.CompletedProcess(["crontab", "-l"], 1, "", "no crontab for x\n")
     monkeypatch.setattr(su, "run", lambda cmd, timeout=30, env=None: h["ran"].append(cmd) or (
