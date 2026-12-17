@@ -7737,6 +7737,34 @@ def test_G3_16_a_backup_never_overwrites_an_earlier_backup(tmp_path, monkeypatch
     assert applied in kept                    # and the one undo made of the applied file
 
 
+
+def test_G3_16_a_later_backup_in_one_second_is_kept_and_sorted_after_the_first(tmp_path, monkeypatch):
+    """Row P213: backups made in one second are <name>.bak-pitstop-<second>, -2, -3 ...; none is written over, prune
+    keeps the newest by second and then by that number (-10 after -9), and only those names are ours."""
+    import time as _t
+    import pitstop_common as pc
+    s = tmp_path / "settings.json"
+    real_gmtime, held = _t.gmtime, _t.time()
+    monkeypatch.setattr(_t, "gmtime", lambda secs=None: real_gmtime(held if secs is None else secs))
+    made = []
+    for i in range(11):
+        s.write_text(str(i))
+        made.append(pc.backup(str(s)))
+    assert len(set(made)) == 11                                           # eleven names, none written over
+    assert [open(b).read() for b in made] == [str(i) for i in range(11)]
+    stamp = made[0].rpartition(".bak-pitstop-")[2]
+    assert [os.path.basename(b) for b in made[1:3]] == [f"settings.json.bak-pitstop-{stamp}-2", f"settings.json.bak-pitstop-{stamp}-3"]
+    assert sorted(made, key=pc.backup_order) == made                      # -10 sorts after -9, the first before -2
+    theirs = [tmp_path / f"settings.json.bak-pitstop-{stamp}-{x}" for x in ("0", "01", "x", "2.old")]
+    for f in theirs:
+        f.write_text("the person's")
+    pc.prune_backups(str(s), keep=3)
+    assert all(f.exists() for f in theirs)                                # not ours: never removed
+    assert sorted(glob.glob(str(s) + ".bak-pitstop-*"), key=pc.backup_order)[-3:] == made[-3:]
+    assert not any(os.path.exists(b) for b in made[:-3])
+    assert pc.state_name_is_ours(f"config.json.bak-pitstop-{stamp}-2")
+    assert not any(pc.state_name_is_ours(f"config.json.bak-pitstop-{stamp}-{x}") for x in ("0", "01", "x"))
+
 def test_G1_16_readme_says_claude_code_asks_before_the_window():
     with open(os.path.join(ROOT, "README.md"), encoding="utf-8") as f:
         rows = [l for l in f if l.startswith("| **Window** |")]

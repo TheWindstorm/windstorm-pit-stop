@@ -86,7 +86,8 @@ ASKS = os.path.join(STATE_DIR, "asks")             # background-jobs asks waitin
 SEEN = os.path.join(STATE_DIR, "seen")             # sessions whose Stop hook has run (the plugin is loaded there)
 HOLD = os.path.join(STATE_DIR, "restart", "hold")  # G4.79: a restart hold, written by a person or another tool
 # Every name Pit Stop itself writes at the top of STATE_DIR (G12.10). A test holds it against the code. A log
-# rotates to "<name>.1"; a settings copy is "<name>.bak-pitstop-<UTC time>". Anything else there is not ours.
+# rotates to "<name>.1"; a settings copy is "<name>.bak-pitstop-<UTC time>" (a later one in that second
+# adds -2, -3 ..., G3.16). Anything else there is not ours.
 STATE_NAMES = frozenset({"asks", "autotune.log", "bin", "checkup", "claude-path.json", "config.json", "folders",
                          "holds", "lanes", "machine-behind.json", "needs-you.md", "nudged", "precompact.log", "released.json",
                          "restart", "restart.json", "seen", "setup-undo.json", "started", "status.json", "stop.log", "tuned"})
@@ -127,7 +128,7 @@ def state_name_is_ours(name):
     base, dot, tail = name.rpartition(".")
     if dot and tail == "1" and base in STATE_NAMES:
         return True
-    m = re.fullmatch(r"(.+)\.bak-pitstop-\d{8}T\d{6}Z", name)
+    m = re.fullmatch(r"(.+)\.bak-pitstop-" + BAK_TAIL, name)
     return bool(m and m.group(1) in STATE_NAMES)
 
 # Claude Code's own idle compaction (settings key idleCompaction, on by default)
@@ -336,15 +337,35 @@ def write_person_json(path, data, new_mode=0o600):
     write_person_text(path, json.dumps(data, indent=2) + "\n", new_mode)
 
 
+BAK_TAIL = r"\d{8}T\d{6}Z(?:-[1-9][0-9]*)?"   # G3.16: <UTC second>, and -2, -3 ... for a later backup in that second
+
+
+def backup_order(name):
+    """G3.16: the sort key of a backup's name, oldest first: its UTC second, then its number in that second (none = 1)."""
+    stamp, dash, n = name.rpartition(".bak-pitstop-")[2].partition("-")
+    return stamp, int(n) if dash and n.isdigit() else 1
+
+
 def backup(path):
-    """Copy a file next to itself as <name>.bak-pitstop-<UTC time>; returns the backup path."""
+    """Copy a file next to itself as <name>.bak-pitstop-<UTC time>; returns the backup path. G3.16 (row P213): a name
+    already there is never written over: a later backup in the same second is <name>.bak-pitstop-<UTC time>-2, -3 ..."""
     if not os.path.exists(path):
         return None
     stamp = time.strftime("%Y%m%dT%H%M%SZ", time.gmtime())
-    dst = f"{path}.bak-pitstop-{stamp}"
     mode = os.stat(path).st_mode & 0o755          # the original's mode without group or other write (G12.12)
-    with open(path, "rb") as a, os.fdopen(os.open(dst, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, mode), "wb") as b:
-        b.write(a.read())
+    with open(path, "rb") as a:
+        data = a.read()
+    n = 1
+    while True:
+        dst = f"{path}.bak-pitstop-{stamp}" + (f"-{n}" if n > 1 else "")
+        try:
+            fd = os.open(dst, os.O_WRONLY | os.O_CREAT | os.O_EXCL, mode)
+        except FileExistsError:
+            n += 1
+            continue
+        break
+    with os.fdopen(fd, "wb") as b:
+        b.write(data)
     os.chmod(dst, mode)
     return dst
 
@@ -1389,11 +1410,11 @@ def append_log(path, msg, max_bytes=5_000_000):
 
 def prune_backups(path, keep=3):
     """Keep only the newest KEEP <path>.bak-pitstop-<UTC time> files (the daily tune would pile them up).
-    Only names exactly as backup() writes them (YYYYMMDDTHHMMSSZ) are counted or removed: a file of the
+    Only names exactly as backup() writes them (YYYYMMDDTHHMMSSZ, and -2, -3 ... after it, G3.16) are counted or removed: a file of the
     person's that merely starts the same way is not ours (rule 23, G3.10)."""
-    mine = re.compile(re.escape(os.path.basename(path)) + r"\.bak-pitstop-\d{8}T\d{6}Z")
-    old = sorted(f for f in glob.glob(glob.escape(path) + ".bak-pitstop-*")
-                 if mine.fullmatch(os.path.basename(f)))[:-keep]
+    mine = re.compile(re.escape(os.path.basename(path)) + r"\.bak-pitstop-" + BAK_TAIL)
+    old = sorted((f for f in glob.glob(glob.escape(path) + ".bak-pitstop-*")
+                  if mine.fullmatch(os.path.basename(f))), key=backup_order)[:-keep]
     for f in old:
         try:
             os.remove(f)

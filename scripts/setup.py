@@ -1981,7 +1981,7 @@ def undo(ledger=None, run_cmd=None, word=False):
     if mk:
         prior = mk.get("entry")
     elif isinstance(now_entry, dict) and now_entry.get("autoUpdate") is True and not ledger_there:   # G12.42 (row P63)
-        for b in sorted(glob.glob(glob.escape(settings_path) + ".bak-pitstop-*"), reverse=True):
+        for b in sorted(glob.glob(glob.escape(settings_path) + ".bak-pitstop-*"), key=pc.backup_order, reverse=True):   # G3.16
             old = pc.read_json(b, {})
             ent = (old.get("extraKnownMarketplaces") or {}).get(name) if isinstance(old, dict) and isinstance(
                 old.get("extraKnownMarketplaces"), dict) else None
@@ -2118,7 +2118,7 @@ def undo(ledger=None, run_cmd=None, word=False):
         for d in (pc.read_json(os.path.join(pc.FOLDERS, x), None) for x in tuned)
         if isinstance(d, dict) and isinstance(d.get("folder"), str)})
     kept = [b for p in places for b in sorted(glob.glob(glob.escape(p) + ".bak-pitstop-*"))
-            if re.fullmatch(r"\d{8}T\d{6}Z", b[len(p) + len(".bak-pitstop-"):])]
+            if re.fullmatch(pc.BAK_TAIL, b[len(p) + len(".bak-pitstop-"):])]   # G3.16: -2, -3 ... too
     for b in kept:
         out.append(foreign(f"   backup Pit Stop made, left in place: {home(b)}"))
     # G12.57: the daily tune keeps no record for undo, so a folder only it wrote keeps Pit Stop's two keys; said, never hidden
