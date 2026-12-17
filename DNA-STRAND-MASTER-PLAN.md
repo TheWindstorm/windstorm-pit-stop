@@ -467,6 +467,12 @@ The helper `scripts/restart_at_break.py` types `/compact`, `/restart` or a short
 
 **G4.94 The by-hand restart line names the native program by its path (open).** Where the helper's skip line or the needs-you list says to restart a session by hand because its program is not the native install, the line names the native program as read there (`~/.local/bin/claude` on Linux and macOS, `%USERPROFILE%\.local\bin\claude.exe` with `--resume` on Windows) and says a plain `claude` may start the other install; with none read, it says so. Row P235. Proof: `test_G4_94_the_by_hand_line_names_the_native_program_by_its_path`.
 
+**G4.95 A guard holds a run, never the timer (open).** Each guard the restart helper ships (an unanswered account dialog, a usage limit, load, a terminal not answering) is read at each run's start; a held run changes nothing and logs the guard, since when, and what ends it, once at its start and once when it clears. No path but undo stops the timer or launch agent. Row P246. Proof: `test_G4_95_a_guard_holds_a_run_and_never_stops_the_timer`.
+
+**G4.96 Every ready session moves in one run (open).** At a true break the restart helper restarts each ready session in one run, one at a time, each back at its prompt before the next; before each it reads the 1-minute load and how long tmux takes, and stops at the load line, at 2 s, or when the run's time budget is spent, logging which. `max_per_run` is a ceiling. Row P248. Proof: `test_G4_96_every_ready_session_moves_in_one_run`.
+
+**G4.97 A cold session with jobs is asked once per version (open).** A behind session with background jobs, idle past `cold_idle`, is typed the question about its jobs once for each newest version, whatever its context, under G4.50's other checks; the log names the cost (one cold read, in tokens). Only the session's yes stops its jobs; the helper ends none. Row P250. Proof: `test_G4_97_a_cold_session_with_jobs_is_asked_once_per_version`.
+
 ### G5 Hook reload
 
 With `reload_plugins: true` in `restart.json`, the helper types `/reload-plugins` (no turn starts) into a session whose Pit Stop hooks are missing or of the wrong hook generation, at a break, and confirms it from the screen.
@@ -659,9 +665,13 @@ Pit Stop keeps a short list, `~/.claude/pit-stop/needs-you.md`, of what only a p
 
 **G8.18 Reasons say when they were read (open).** `scripts/needs_you.py` and status: when the restart helper's timer or launch agent is not running, or its last run is older than twice its interval, the first line is `The restart helper has not run since <time>: nothing below is current`, and each listed reason carries the time it was read. Row P168. Proof: `test_G8_18_reasons_say_when_they_were_read`.
 
-**G8.19 A held helper says who, why and when (open).** Status and the checkup say first that the restart helper's timer or launch agent is stopped and since when; a hold record any guard can write (who, why, since, read-again time) is said with it, and past its read-again time with the helper still stopped, the hold is said overdue. Pit Stop starts nothing on it. Row P169. Proof: `test_G8_19_a_held_helper_says_who_why_and_when`.
+**G8.19 A held helper says who, why and when (open).** Taken into G8.21. Status and the checkup say first that the restart helper's timer or launch agent is stopped and since when; a hold record any guard can write (who, why, since, read-again time) is said with it, and past its read-again time with the helper still stopped, the hold is said overdue. Pit Stop starts nothing on it. Row P169, proven by G8.21's test. Proof: `test_G8_19_is_proven_by_G8_21s_test`.
 
-**G8.20 What only a person can act on is told (open).** `refresh()` in `scripts/needs_you.py` starts a notice for every list a person must act on, the six left out included, and tells a name again daily while it stands; with no notify_command, `hooks/stop_pit_stop.py` gives it as one line for the person in fleet mode too, and says when the helper has not run for a day or nothing here moves a day-behind Claude Code. Row P221. Proof: `test_G8_20_every_list_a_person_must_act_on_is_told_and_told_again`.
+**G8.20 What only a person can act on is told (open).** `refresh()` in `scripts/needs_you.py` starts a notice for every list a person must act on, the six left out included, and tells a name again daily while it stands; with no notify_command, `hooks/stop_pit_stop.py` gives it as one line for the person in fleet mode too, and says when nothing here moves a day-behind Claude Code; each is told on G8.21's road. Row P221. Proof: `test_G8_20_every_list_a_person_must_act_on_is_told_and_told_again`.
+
+**G8.21 A stopped helper is said where the person looks (open).** The service manager reads it (systemd, launchd; Windows "not read here yet"), hourly at most from hooks: disabled at once, enabled but idle at 2 h, running but not run at max(2 h, 3 periods). First in status and checkup with since when and the holding guard; one Pit Board ask, read before add, withdrawn when clear; else "not on your Pit Board: <why>". Rows P247, P169. Proof: `test_G8_21_a_stopped_helper_is_said_first_and_on_the_pit_board`.
+
+**G8.22 The done line names each idle session not on the newest (open).** After an hour of quiet once the newest Claude Code was read (six runs, no turn ending), status says: every idle session is on the newest, or each one is named with its reason, jobs included (each job's age and time since its last output). A session still named at two hours becomes one Pit Board ask, on G8.21's road. Row P251. Proof: `test_G8_22_the_done_line_names_each_idle_session_not_on_the_newest`.
 
 ### G9 Checkup
 
