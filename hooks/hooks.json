@@ -6,7 +6,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "F=\"${CLAUDE_PLUGIN_ROOT}/hooks/precompact_wait_for_break.py\"; [ -f \"$F\" ] || exit 0; P=python3; python3 -I -c pass </dev/null >/dev/null 2>&1 || { P=python; python -I -c pass </dev/null >/dev/null 2>&1 || exit 0; }; exec \"$P\" -I \"$F\"",
+            "command": "export PYTHON_MANAGER_AUTOMATIC_INSTALL=0; F=\"${CLAUDE_PLUGIN_ROOT}/hooks/precompact_wait_for_break.py\"; [ -f \"$F\" ] || exit 0; P=python3; python3 -I -c pass </dev/null >/dev/null 2>&1 || { P=python; python -I -c pass </dev/null >/dev/null 2>&1 || { P=\"py -3\"; py -3 -I -c pass </dev/null >/dev/null 2>&1 || exit 0; }; }; exec $P -I \"$F\"",
             "timeout": 10
           }
         ]
@@ -17,7 +17,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "F=\"${CLAUDE_PLUGIN_ROOT}/hooks/stop_pit_stop.py\"; [ -f \"$F\" ] || exit 0; P=python3; python3 -I -c pass </dev/null >/dev/null 2>&1 || { P=python; python -I -c pass </dev/null >/dev/null 2>&1 || exit 0; }; exec \"$P\" -I \"$F\"",
+            "command": "export PYTHON_MANAGER_AUTOMATIC_INSTALL=0; F=\"${CLAUDE_PLUGIN_ROOT}/hooks/stop_pit_stop.py\"; [ -f \"$F\" ] || exit 0; P=python3; python3 -I -c pass </dev/null >/dev/null 2>&1 || { P=python; python -I -c pass </dev/null >/dev/null 2>&1 || { P=\"py -3\"; py -3 -I -c pass </dev/null >/dev/null 2>&1 || exit 0; }; }; exec $P -I \"$F\"",
             "timeout": 10
           }
         ]
@@ -28,7 +28,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "F=\"${CLAUDE_PLUGIN_ROOT}/hooks/session_start.py\"; [ -f \"$F\" ] || exit 0; P=python3; python3 -I -c pass </dev/null >/dev/null 2>&1 || { P=python; python -I -c pass </dev/null >/dev/null 2>&1 || exit 0; }; exec \"$P\" -I \"$F\"",
+            "command": "export PYTHON_MANAGER_AUTOMATIC_INSTALL=0; F=\"${CLAUDE_PLUGIN_ROOT}/hooks/session_start.py\"; [ -f \"$F\" ] || exit 0; P=python3; python3 -I -c pass </dev/null >/dev/null 2>&1 || { P=python; python -I -c pass </dev/null >/dev/null 2>&1 || { P=\"py -3\"; py -3 -I -c pass </dev/null >/dev/null 2>&1 || exit 0; }; }; exec $P -I \"$F\"",
             "timeout": 10
           }
         ]
