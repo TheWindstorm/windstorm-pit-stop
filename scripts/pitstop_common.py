@@ -867,9 +867,34 @@ def running_build(pid):
     if deleted or not os.path.exists(path):
         return "gone", path
     base = os.path.basename(path)
-    if NATIVE_VERSIONS in path.replace(os.sep, "/") and re.fullmatch(r"\d+\.\d+\.\d+", base):
+    slashed = path.replace(os.sep, "/")
+    if NATIVE_VERSIONS in slashed and re.fullmatch(r"\d+\.\d+\.\d+", base):
         return "native", base
+    if NATIVE_VERSIONS in slashed:   # G2.50: a program inside the versions folder (macOS bundles from 2.1.350)
+        return bundle_version(path)
     return "other", base or path
+
+
+def bundle_version(path):
+    """G2.50, row P249: from Claude Code 2.1.350 on macOS, versions/<v> is a link into
+    versions/bundles/<v>@<id>/claude.app/Contents/MacOS/claude, and the process runs that file. ("native", v) by a
+    versions/<v> link whose real path is the program file, else by the bundle folder's name "<v>@<id>"; else
+    ("untold", why): never "other" for a file in the versions folder."""
+    slashed = path.replace(os.sep, "/")
+    root = slashed[: slashed.index(NATIVE_VERSIONS) + len(NATIVE_VERSIONS)]
+    try:
+        real = os.path.realpath(path)
+        for name in sorted(os.listdir(root)):
+            p = os.path.join(root, name)
+            if re.fullmatch(r"\d+\.\d+\.\d+", name) and os.path.islink(p) and os.path.realpath(p) == real:
+                return "native", name
+    except OSError:
+        pass
+    rest = slashed[len(root):].split("/")
+    m = re.fullmatch(r"(\d+\.\d+\.\d+)@[^/]+", rest[1]) if len(rest) > 1 and rest[0] == "bundles" else None
+    if m:
+        return "native", m.group(1)
+    return "untold", f"its program file is in Claude Code's versions folder in a layout not read here ({'/'.join(rest)})"
 
 
 def build_said(kind, what):

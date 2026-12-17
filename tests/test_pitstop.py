@@ -12929,6 +12929,64 @@ def test_G2_45_a_native_session_shown_as_claude_gets_no_hand_step(tmp_path, monk
         assert "native install" not in out and "by hand" not in out and " skip:" not in out, out   # it goes on to its steps
 
 
+def test_G2_50_a_mac_bundle_program_reads_native(tmp_path, monkeypatch, capsys):
+    """Row P249 (seen live on a Mac, 2026-12-16/17): from Claude Code 2.1.350 on macOS, versions/<v> is a link into
+    versions/bundles/<v>@<id>/claude.app/Contents/MacOS/claude, and lsof gives that bundle path. Its last part is
+    "claude", not a version, so the session was read ('other', 'claude'): "not Anthropic's native install", nothing typed.
+    Read native <v>: by a versions/<v> link whose real path is the program file, else by the bundle folder's name. A
+    program file in the versions folder matched by neither is "could not tell which build", never "other"."""
+    import pitstop_common as pc_real
+    vers = tmp_path / "home" / ".local" / "share" / "claude" / "versions"
+    exe = vers / "bundles" / "2.1.351@f4f43b9b4fde.cca970ba" / "claude.app" / "Contents" / "MacOS" / "claude"
+    exe.parent.mkdir(parents=True)
+    exe.write_text("")
+    (vers / "2.1.351").symlink_to(exe.relative_to(vers))      # the layout as Claude Code writes it: a relative link
+    (vers / "2.1.345").write_text("")                          # an older plain version file beside it
+    named = vers / "bundles" / "2.1.350@ff56aec63292.c6e8064f" / "claude.app" / "Contents" / "MacOS" / "claude"
+    named.parent.mkdir(parents=True)
+    named.write_text("")                                       # its versions/2.1.350 link already removed
+    odd = vers / "bundles" / "nightly" / "claude.app" / "Contents" / "MacOS" / "claude"
+    odd.parent.mkdir(parents=True)
+    odd.write_text("")                                         # a bundle no link and no name tells
+    lib = tmp_path / "usr" / "lib" / "dyld"
+    lib.parent.mkdir(parents=True)
+    lib.write_text("")
+    txt = lambda *paths: "p4242\n" + "".join(f"ftxt\nn{p}\n" for p in paths)
+    def runner(lsof):
+        def run(argv, **kw):
+            if argv[0] == "ps":
+                return subprocess.CompletedProcess(argv, 0, "claude\n", "")
+            return subprocess.CompletedProcess(argv, 0, lsof, "")
+        return run
+    with monkeypatch.context() as m:
+        m.setattr(pc_real, "sys", _MacView())
+        m.setattr(pc_real, "pid_state", lambda pid: "alive")
+        for lsof, want in [
+            (txt(lib, exe), ("native", "2.1.351")),            # matched by the versions/2.1.351 link
+            (txt(named, lib), ("native", "2.1.350")),          # matched by the bundle folder's name
+            (txt(vers / "2.1.345"), ("native", "2.1.345")),    # the plain layout still reads as before
+        ]:
+            m.setattr(pc_real.subprocess, "run", runner(lsof))
+            assert pc_real.running_build(4242) == want, lsof
+        m.setattr(pc_real.subprocess, "run", runner(txt(odd)))
+        kind, what = pc_real.running_build(4242)
+        assert kind == "untold" and "versions folder" in what and "other" != kind, (kind, what)
+        assert "not Anthropic's native install" not in pc_real.build_said(kind, what)
+
+    # the helper, through the real reader: a bundle session that is behind is not skipped as "not native"
+    real_read = pc_real.running_build
+    rab, typed = _live(tmp_path / "rab", monkeypatch)
+    monkeypatch.setattr(rab.pc, "running_build", real_read)
+    monkeypatch.setitem(real_read.__globals__, "sys", _MacView())
+    monkeypatch.setitem(real_read.__globals__, "pid_state", lambda pid: "alive")
+    monkeypatch.setattr(pc_real.subprocess, "run", runner(txt(lib, exe)))
+    assert rab.pc.running_build(4242) == ("native", "2.1.351")
+    capsys.readouterr()
+    rab.handle(dict(_sess(), pid=4242), "2.1.352", "pane", time.time(), {"restart": 0, "compact": 0})
+    out = capsys.readouterr().out
+    assert "native install" not in out and "by hand" not in out, out
+
+
 class _MacView(_WinView):
     """sys as a module sees it on macOS (platform only): the reader takes its macOS path (no /proc there)."""
     platform = "darwin"

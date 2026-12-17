@@ -3156,6 +3156,20 @@
    "proven": "",
    "moved_why": "",
    "moved_by_person": ""
+  },
+  {
+   "id": "P249",
+   "codon": "G2.50",
+   "issue": 331,
+   "owner": "maintainer",
+   "first_ship_in": "0.6.5",
+   "ship_in": "0.6.5",
+   "seen": "2026-12-16 and 2026-12-17, on a Mac with Anthropic's native install. From Claude Code 2.1.350, `~/.local/share/claude/versions/2.1.350` and `2.1.351` are links into `versions/bundles/<version>@<id>/claude.app/Contents/MacOS/claude`, and lsof gives that bundle path as the running program (four sessions read so). Its last part is \"claude\", not a version, so `running_build()` (G2.45) answers ('other', 'claude'): the helper logs \"skip: it runs claude, not Anthropic's native install; nothing typed\" (59 times on one session in 5 hours) and `/pit-stop status` lists it to restart by hand. Both say something false, and once a newer version ships no session on a bundle is restarted. The same code is in v0.6.4.1 and the 0.6.5 head. Linux is not hit (its versions files are plain files).",
+   "promise": "A program file inside Claude Code's versions folder is never \"other\". It is native with the version of the `versions/<version>` link whose real path is that file, else the version in its bundle folder's name (`bundles/<version>@<id>/`). A program file there matched by neither is \"could not tell which build\", with no restart-by-hand advice, and the helper types nothing and logs why.",
+   "test": "test_G2_50_a_mac_bundle_program_reads_native",
+   "proven": "",
+   "moved_why": "",
+   "moved_by_person": ""
   }
  ],
  "declined": []

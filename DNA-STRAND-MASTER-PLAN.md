@@ -234,6 +234,8 @@ An automatic compaction is held by a PreCompact hook until the session reaches a
 
 **G2.49 Each python3 line says it is for Linux and macOS, and Windows is told a missing script still installs a Python.** Every python3 line in the README and INSTALL-FOR-AGENTS.md says it is for Linux and macOS; every Windows form, and SKILL.md's `<python>`, keeps the install manager's setting first. Both tell Windows a `python3` or `python` line installs a Python even when its script is missing or it names none, and PowerShell leaves `~` unexpanded. Row P219. Proof: `test_G2_49_each_python3_line_is_for_linux_and_macos_and_windows_is_told_a_missing_script_installs_a_python`.
 
+**G2.50 A program inside Claude Code's versions folder is never "other".** From Claude Code 2.1.350 on macOS, `versions/<v>` links into `versions/bundles/<v>@<id>/claude.app/Contents/MacOS/claude`, the file the process runs. `bundle_version()` in `scripts/pitstop_common.py` reads it native by the link whose real path it is, else by the bundle folder's name; neither: "could not tell which build". Row P249. Proof: `test_G2_50_a_mac_bundle_program_reads_native`.
+
 ### G3 Shared readers
 One shared module, `scripts/pitstop_common.py`, plus the hook generation file, reads Claude Code's transcripts, session listings, plugin records and Pit Stop's own state the same way for every part of the plugin.
 
