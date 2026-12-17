@@ -133,9 +133,11 @@ An automatic compaction is held by a PreCompact hook until the session reaches a
 
 **G1.25 No hook lets the install manager install a runtime, and every hook finds py.** Every hook command opens with `export PYTHON_MANAGER_AUTOMATIC_INSTALL=0;`, then tries `python3`, `python`, then `py -3` (python.org's Install Now puts only `py` on PATH); the status's probe passes the same variable and tries the same names in that order. Seen 2026-12-11. Before the tag: a manager-only seat shows nothing installed, and an Install Now desktop shows SessionStart under `py`. Row P217. Proof: `test_G1_25_no_hook_lets_the_install_manager_install_a_runtime`.
 
-**G1.26 Each hook line runs in sh and in PowerShell 5.1 (open).** Each `hooks/hooks.json` command is one line sh and Windows PowerShell 5.1 each parse whole, doing the hook's work in both. CI parses each with powershell.exe's parser (zero errors) and runs it there with the plugin root set, and by sh on Linux and macOS; a stock Windows VM with no Git shows each hook run before the tag. Row P225. Proof: `test_G1_26_each_hook_line_parses_and_runs_in_sh_and_powershell`.
+**G1.26 Each hook line runs in sh and in PowerShell 5.1 (open).** Each `hooks/hooks.json` command is one line sh and Windows PowerShell 5.1 parse whole, its PowerShell part starting with ";" after "#>". CI runs each in powershell.exe with the plugin root set and reads its effect, a planted first statement included; sh runs it on Linux and macOS. A stock Windows VM with no Git shows each hook run, and its time, before the tag. Row P225. Proof: `test_G1_26_each_hook_line_parses_and_runs_in_sh_and_powershell`.
 
 **G1.27 The PreCompact hook says when it could not read the transcript (open).** Where the PreCompact hook cannot read the session's transcript, it allows the compaction, because a hook never holds on what it cannot read. Its log line says "could not be read" with the error, never "no-transcript". A transcript that is not there (FileNotFoundError) is logged as missing, and any other OSError as could not be read: two different words. Row P241. Proof: `test_G1_27_precompact_says_when_it_could_not_read_the_transcript`.
+
+**G1.28 The PowerShell tool's git commit is a checkpoint too (open).** In hooks/precompact_wait_for_break.py the checkpoint reads the command of a finished PowerShell tool_use as it reads Bash's: "git commit" or "git push" that did not fail is a break. Row P259. Proof: `test_G1_28_a_git_commit_through_the_powershell_tool_is_a_checkpoint`.
 
 ### G2 Refresh point tuned per folder
 `/pit-stop optimize` and a daily background tune read a folder's own session history and set its idle point, window and hook ceiling, moving one step at a time and checking each move before the next.
@@ -472,6 +474,10 @@ The helper `scripts/restart_at_break.py` types `/compact`, `/restart` or a short
 **G4.96 Every ready session moves in one run (open).** At a true break the restart helper restarts each ready session in one run, one at a time, each back at its prompt before the next; before each it reads the 1-minute load and how long tmux takes, and stops at the load line, at 2 s, or when the run's time budget is spent, logging which. `max_per_run` is a ceiling. Row P248. Proof: `test_G4_96_every_ready_session_moves_in_one_run`.
 
 **G4.97 A cold session with jobs is asked once per version (open).** A behind session with background jobs, idle past `cold_idle`, is typed the question about its jobs once for each newest version, whatever its context, under G4.50's other checks; the log names the cost (one cold read, in tokens). Only the session's yes stops its jobs; the helper ends none. Row P250. Proof: `test_G4_97_a_cold_session_with_jobs_is_asked_once_per_version`.
+
+**G4.98 A session on the account screen is waiting for you (open).** needs_you reads each session's screen for G4.88's account-screen signs and lists such a session under Waiting for you whatever its record's status, timed from the first run that saw it, from two hours; where no screen can be read it says "could not read its screen". It types nothing there. Row P255. Proof: `test_G4_98_a_session_on_the_account_screen_is_waiting_for_you`.
+
+**G4.99 An old needs-you list says the helper has not run (open).** needs-you.md carries the time it was written; /pit-stop status and every line that shows the list say "not refreshed since <time>: the helper has not run" when it is older than two hours, so an old list never reads as "Nothing needs you". With G4.95. Row P256. Proof: `test_G4_99_a_needs_you_list_older_than_two_hours_says_the_helper_has_not_run`.
 
 ### G5 Hook reload
 
