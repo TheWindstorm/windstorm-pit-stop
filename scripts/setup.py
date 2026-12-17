@@ -2545,14 +2545,17 @@ def main():
     root, why = ln.find(pc.CLAUDE_DIR)
     if not root and why != "unreadable":
         there = already_scheduled()     # it skips a file it cannot read: Pit Stop's own names are added by path
+        mac_units = mac_systemd_files()   # G12.76: on a Mac named as such below, never read as an earlier install
         there += [f for f in (os.path.join(UNIT_DIR, "pit-stop-restart.service"), PLIST)
-                  if os.path.lexists(f) and f not in there]
+                  if os.path.lexists(f) and f not in there and f not in mac_units]
         print(f"  check: the launcher a timer runs would run nothing: {ln.SAY[why]}.")
         print(f"  Fleet mode is NOT set up: nothing of it was made or changed. Install Pit Stop from its marketplace "
               f"(claude plugin install windstorm-pit-stop@{own_marketplace()[0] or 'thewindstorm'}), then this setup again.")
         for h in there:
             print(foreign(f"  Left as it is, from an earlier install: "
                           f"{'your crontab' if h == 'crontab' else h.replace(pc.HOME, '~')}: " + LEFT_SAYS[what_it_runs(h)]))
+        for f in mac_units:
+            print(foreign(f"  {f.replace(pc.HOME, '~')}: a systemd unit file, which macOS does not run: left as it is"))
         return 1 if a.apply else 0
     servers = tmux_servers()
     ttys = {session_tty(s.get("pid")) for s in sessions} - {None}

@@ -12086,6 +12086,14 @@ def test_G12_76_a_systemd_file_in_a_mac_home_does_not_stop_setup(tmp_path, monke
     assert "pit-stop-restart.service" in out and "macOS does not run" in out, out
     assert "launchctl print gui/" not in out or ".timer" not in out, out
     assert "ai.thewindstorm.pit-stop-restart.plist (launchd" in out.split("6. timer:", 1)[1], out   # the agent is planned
+    # the no-plugin road (seen 2026-12-17 on a Mac, macOS 27.2.1: "Left as it is, from an earlier install: ...service:
+    # it names a version folder directly"): the same file is named as one macOS does not run there too, never dropped
+    os.remove(os.path.join(str(h["cd"]), "plugins", "installed_plugins.json"))
+    rc, out, tb = go("--fleet")
+    assert tb == "" and rc == 0, (rc, tb)
+    assert "the launcher a timer runs would run nothing" in out, out
+    assert f"{unit}: a systemd unit file, which macOS does not run: left as it is" in out, out
+    assert "from an earlier install: " + unit not in out, out
 
 
 
