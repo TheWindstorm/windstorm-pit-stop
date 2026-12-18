@@ -6468,6 +6468,86 @@ def test_G12_54_a_settings_file_keeps_its_mode_and_a_link_stays_a_link(tmp_path,
     assert "The file keeps the mode it has" in readme and "The file and its backups end without" not in readme
 
 
+def _plant_unreadable(monkeypatch, paths, err):
+    """G12.80: the paths answer a stat with ERR and an open with OSError 22, as a folder behind a junction Windows
+    does not trust answered on a Windows 11 seat (WinError 448). lstat is left alone. Returns the undo."""
+    import builtins
+    want = {os.path.abspath(os.fspath(p)) for p in paths}
+    hit = lambda p: isinstance(p, (str, os.PathLike)) and os.path.abspath(os.fspath(p)) in want
+    real = {"stat": os.stat, "open": os.open, "bopen": builtins.open}
+
+    def stat(p, *a, **k):
+        if hit(p):
+            raise err
+        return real["stat"](p, *a, **k)
+
+    def osopen(p, *a, **k):
+        if hit(p):
+            raise OSError(22, "Invalid argument", os.fspath(p))
+        return real["open"](p, *a, **k)
+
+    def bopen(p, *a, **k):
+        if hit(p):
+            raise OSError(22, "Invalid argument", os.fspath(p))
+        return real["bopen"](p, *a, **k)
+    monkeypatch.setattr(os, "stat", stat)
+    monkeypatch.setattr(os, "open", osopen)
+    monkeypatch.setattr(builtins, "open", bopen)
+
+    def undo():
+        monkeypatch.setattr(os, "stat", real["stat"])
+        monkeypatch.setattr(os, "open", real["open"])
+        monkeypatch.setattr(builtins, "open", real["bopen"])
+    return undo
+
+
+@pytest.mark.parametrize("err", [PermissionError(13, "Permission denied"),
+                                 OSError(22, "The path cannot be traversed because it contains an untrusted mount "
+                                         "point", None, 448)], ids=["PermissionError", "WinError448"])
+def test_G12_80_a_settings_file_that_could_not_be_read_is_never_written(tmp_path, monkeypatch, capsys, err):
+    """Row P265 (read in code 2026-12-18; WinError 448 seen once on one Windows 11 seat): a settings file that could
+    not be read was taken as one not there (os.path.exists says False on any error), so setup --apply wrote
+    settings.json holding one key and backed up nothing. Through setup --apply (settings.json, config.json, a tuned
+    folder's settings.local.json), --no-auto-tune and --undo: nothing written, no backup, "could not be read" said,
+    and no line says a setting is off or gone."""
+    h = _undo_home(tmp_path, monkeypatch)
+    sp, cfg, local = str(h["sp"]), str(h["st"] / "config.json"), h["local"]
+    files = (sp, cfg, local)
+
+    def snap():
+        return {p: open(p, "rb").read() for p in files}, sorted(
+            x for p in files for x in glob.glob(glob.escape(p) + ".bak-pitstop-*"))
+
+    def run(*words):
+        undo = _plant_unreadable(monkeypatch, files, err)
+        try:
+            return _setup_out(h, monkeypatch, capsys, *words)
+        finally:
+            undo()
+    before = snap()
+    out = run("--apply")                                            # setup's road, tuning ON: config.json written
+    assert snap() == before, out
+    for p in files:
+        assert f"NOT changed: {p} could not be read (" in out, (p, out)
+    assert not glob.glob(os.path.join(glob.escape(os.path.dirname(sp)), "*.tmp-pitstop")), out
+    out = run("--apply", "--no-auto-tune")
+    assert snap() == before, out
+    assert "config.json could not be read" in out and "daily tuning is off" not in out, out
+    # undo after a real setup: the three files could not be read, so nothing is put back or said to be gone
+    _setup_out(h, monkeypatch, capsys, "--apply", "--no-auto-tune")
+    before = snap()
+    out = run("--undo")
+    assert snap() == before, out
+    assert f"3. config.json: NOT changed: {cfg} could not be read (" in out, out
+    assert f": NOT changed: {sp} could not be read (" in out and "4. marketplace entry" in out, out
+    assert f"NOT changed: {local} could not be read (" in out, out
+    for word in ("nothing setup changed", "gone from", "its settings file is gone", "not set in this folder now"):
+        assert word not in out, (word, out)
+    # a file that is really not there is still made as before
+    os.remove(cfg)
+    _setup_out(h, monkeypatch, capsys, "--apply")
+    assert json.loads(open(cfg).read()).get("auto_tune") is True
+
 
 def test_G12_33_undo_names_by_path_everything_it_leaves(tmp_path, monkeypatch, capsys):
     """Row P46 (seen 2026-11-25 on a stock guest): undo's last line says what stayed is named above, and the backups

@@ -3226,6 +3226,20 @@
    "proven": "",
    "moved_why": "",
    "moved_by_person": ""
+  },
+  {
+   "id": "P265",
+   "codon": "G12.80",
+   "issue": "346",
+   "owner": "maintainer",
+   "first_ship_in": "0.6.5",
+   "ship_in": "0.6.5",
+   "seen": "2026-12-18, read in the code of 0.6.4.1 and of the 0.6.5 head, not seen to happen: before it backs up or writes a settings file, setup asks `os.path.exists()` whether the file is there, and `exists()` says False on any error. On one Windows 11 test seat, seen once, a folder reached through a junction answered its reads with WinError 448 (\"untrusted mount point\"), and opening a file in it gave OSError 22; a Windows 10 seat read its junctions without error. In that case `setup --apply` would take `settings.json` as not there, skip its backup and write it holding only the marketplace entry; Pit Stop's `config.json`, a folder's `settings.local.json` and the undo's put-back took the same road, and `--no-auto-tune` and the undo said a setting was off or gone.",
+   "promise": "Before Pit Stop backs up or writes a settings file (Claude Code's `settings.json`, a folder's `settings.local.json`, or Pit Stop's own `config.json`), it reads that file with three answers: not there, read, or could not be read. Only FileNotFoundError means not there. For any other error from the file system, Pit Stop writes nothing and backs up nothing, and says \"NOT changed: <path> could not be read (<error>)\"; and no line says a setting is off or gone when its file could not be read.",
+   "test": "test_G12_80_a_settings_file_that_could_not_be_read_is_never_written",
+   "proven": "",
+   "moved_why": "",
+   "moved_by_person": ""
   }
  ],
  "declined": []

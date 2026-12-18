@@ -1619,9 +1619,9 @@ def self_update(apply, settings_path=None, claude_dir=None, ledger=None):
     stop = pc.person_file_stop(settings_path)
     if stop:
         return f"NOT changed: {stop}"
-    cfg, err = pc.read_json_strict(settings_path) if os.path.exists(settings_path) else ({}, None)
+    cfg, err = pc.read_json_strict(settings_path)     # G12.80 (row P265): could not be read is never "not there"
     if err or not isinstance(cfg, dict):
-        return f"NOT changed: {settings_path} does not read as a JSON object ({err or 'not an object'})"
+        return f"NOT changed: {pc.not_read_said(settings_path, err)}"
     extra = cfg.get("extraKnownMarketplaces")
     entry = extra.get(name) if isinstance(extra, dict) else None
     if isinstance(entry, dict) and entry.get("autoUpdate") is True:
@@ -1635,7 +1635,7 @@ def self_update(apply, settings_path=None, claude_dir=None, ledger=None):
     if apply:
         note(ledger, "marketplace", {"settings": settings_path, "name": name,
                                      "entry": entry if isinstance(entry, dict) else None})
-        if os.path.exists(settings_path):
+        if pc.file_there(settings_path) is True:
             pc.backup(settings_path)
         new = dict(entry) if isinstance(entry, dict) else {"source": src}
         new["autoUpdate"] = True
@@ -1654,9 +1654,18 @@ def whose_setting(name):
 
 def folder_points(folder):
     """The two compaction points as FOLDER's settings.local.json has them now: {env name: value or None}."""
-    d = pc.read_json(os.path.join(folder, ".claude", "settings.local.json"), {})
+    return folder_read(folder)[0]
+
+
+def folder_read(folder):
+    """(points, None) as folder_points, or (None, "NOT changed: <path> could not be read (<error>)") when the file
+    could not be read (G12.80, row P265): then nothing is recorded, written or said to be unset."""
+    path = os.path.join(folder, ".claude", "settings.local.json")
+    d, err = pc.read_json_strict(path)
+    if isinstance(err, pc.Unread):
+        return None, f"NOT changed: {pc.not_read_said(path, err)}"
     env = d.get("env") if isinstance(d, dict) and isinstance(d.get("env"), dict) else {}
-    return {k: env.get(k) for k in (pc.WINDOW_ENV, pc.IDLE_ENV)}
+    return {k: env.get(k) for k in (pc.WINDOW_ENV, pc.IDLE_ENV)}, None
 
 
 def _put_back(path, change):
@@ -1667,7 +1676,7 @@ def _put_back(path, change):
         return f"NOT changed: {stop}"
     data, err = pc.read_json_strict(path)
     if err or not isinstance(data, dict):
-        return f"NOT changed: {path} does not read as a JSON object ({err or 'not an object'})"
+        return f"NOT changed: {pc.not_read_said(path, err)}"
     pc.backup(path)
     change(data)
     (pc.write_json_atomic if path == pc.CONFIG else lambda p, d, m: pc.write_person_json(p, d))(
@@ -1960,7 +1969,10 @@ def undo(ledger=None, run_cmd=None, word=False):
         rest, err = pc.read_json_strict(pc.CONFIG)
         if not err and isinstance(rest, dict):
             put_cfg(rest)
-    if made_cfg and (sha(pc.CONFIG) == cf.get("set") or rest == {}):
+    cfg_there = pc.file_there(pc.CONFIG)
+    if isinstance(cfg_there, pc.Unread):                   # G12.80 (row P265): never "nothing setup changed"
+        out.append(f"3. config.json: NOT changed: {pc.not_read_said(pc.CONFIG, cfg_there)}")
+    elif made_cfg and (sha(pc.CONFIG) == cf.get("set") or rest == {}):
         os.remove(pc.CONFIG)                               # setup made it and nothing of yours is in it (G12.17)
         out.append(f"3. config.json: removed {home(pc.CONFIG)} (setup made it; nothing of yours was in it)")
     elif cfg_changes and os.path.exists(pc.CONFIG):
@@ -1974,7 +1986,7 @@ def undo(ledger=None, run_cmd=None, word=False):
     mk = rec.get("marketplace") if isinstance(rec.get("marketplace"), dict) else None
     settings_path = (mk or {}).get("settings") or SETTINGS
     name = (mk or {}).get("name") or own_marketplace()[0]
-    cur, _ = pc.read_json_strict(settings_path) if os.path.exists(settings_path) else (None, None)
+    cur, cur_err = pc.read_json_strict(settings_path)    # G12.80 (row P265): could not be read is never "gone"
     extra = cur.get("extraKnownMarketplaces") if isinstance(cur, dict) else None
     now_entry = extra.get(name) if isinstance(extra, dict) and name else None
     prior, found = None, bool(mk)
@@ -1988,7 +2000,9 @@ def undo(ledger=None, run_cmd=None, word=False):
             if not (isinstance(ent, dict) and ent.get("autoUpdate") is True):
                 prior, found = (ent if isinstance(ent, dict) else None), True
                 break
-    if mk and name and not isinstance(now_entry, dict):
+    if isinstance(cur_err, pc.Unread):
+        out.append(f"4. marketplace entry{' ' + name if name else ''}: NOT changed: {pc.not_read_said(settings_path, cur_err)}")
+    elif mk and name and not isinstance(now_entry, dict):
         # G13.5 (row P179): setup's record holds its change, and the entry is gone: said, never "nothing setup changed"
         out.append(f"4. marketplace entry {name}: gone from {home(settings_path)}; nothing was put back")
     elif not name or not isinstance(now_entry, dict):
@@ -2039,7 +2053,10 @@ def undo(ledger=None, run_cmd=None, word=False):
         prof = pc.read_json(pc.folder_profile_path(f), {})
         mine = ({pc.WINDOW_ENV: str(prof.get("window")), pc.IDLE_ENV: str(prof.get("idle_point"))}
                 if isinstance(prof, dict) and prof.get("window") else box.get("set"))
-        now_pts = folder_points(f)
+        now_pts, unread = folder_read(f)
+        if unread:                                         # G12.80 (row P265): never "not set" or "gone"
+            out.append(foreign(f"5. {home(f)}: {unread}"))
+            continue
         if isinstance(mine, dict) and any(str(now_pts.get(k)) != str(mine.get(k)) for k in (pc.WINDOW_ENV, pc.IDLE_ENV)):
             said = ["not set in this folder now" if now_pts.get(k) is None else now_pts.get(k)   # G13.7: never None
                     for k in (pc.WINDOW_ENV, pc.IDLE_ENV)]
@@ -2058,7 +2075,7 @@ def undo(ledger=None, run_cmd=None, word=False):
                     env[k] = pts[k]
             if not env:
                 d.pop("env", None)
-        why = _put_back(sp, put_pts) if os.path.exists(sp) else "its settings file is gone"
+        why = "its settings file is gone" if pc.file_there(sp) is False else _put_back(sp, put_pts)
         out.append(foreign(f"5. {home(f)}: " + (why or "window and idle point put back as before setup (backed up first)")))
     tuned = sorted(x for x in os.listdir(pc.FOLDERS) if x.endswith(".json")) if os.path.isdir(pc.FOLDERS) else []
     if tuned:
@@ -2468,7 +2485,9 @@ def main():
     print("   " + TAKE_BACK_SAID)     # G2.44 (row P184): the way back to the person's own /autocompact choice, in its order
     if a.apply and (a.budget or not a.no_auto_tune):
         cfg, err = pc.read_json_strict(pc.CONFIG)
-        if err or not isinstance(cfg, dict):
+        if isinstance(err, pc.Unread):                     # G12.80 (row P265)
+            print(f"   NOT changed: {pc.not_read_said(pc.CONFIG, err)}")
+        elif err or not isinstance(cfg, dict):
             print(f"   NOT written: {pc.CONFIG} does not read as a JSON object ({err or 'not an object'}); fix it and run again")
         else:
             if not a.no_auto_tune:
@@ -2519,8 +2538,12 @@ def main():
                      else "")
                   + ")")
             if a.apply:
+                before, unread = folder_read(d)
+                if unread:                                 # G12.80 (row P265): nothing recorded, backed up or written
+                    print(f"     {unread}")
+                    continue
                 try:
-                    note(UNDO, "folders", {"before": folder_points(d)}, sub=os.path.abspath(d))
+                    note(UNDO, "folders", {"before": before}, sub=os.path.abspath(d))
                     s, _, _ = op.apply(d, rec, m)
                     wrote(UNDO, "folders", folder_points(d), sub=os.path.abspath(d))
                     pc.prune_backups(s)

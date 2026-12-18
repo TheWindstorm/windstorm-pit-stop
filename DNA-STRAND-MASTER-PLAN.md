@@ -888,6 +888,8 @@ The `/pit-stop` skill's frontmatter avoids what strict YAML parsers reject (G12.
 
 **G12.79 Undo speaks of a folder the tune changed only when one was (open).** `scripts/setup.py --undo` prints the line that a folder the daily tune changed is not put back only when setup or the daily tune changed a folder here, and names those folders; with none changed it prints no such line. Proof: `test_G12_79_undo_speaks_of_a_tuned_folder_only_when_one_was_changed`.
 
+**G12.80 A settings file that could not be read is never written (open).** `read_json_strict()` in `scripts/pitstop_common.py` reads with three answers through `file_there()`: only FileNotFoundError is not there; any other OSError is `Unread`, and `self_update()`, `_put_back()`, setup's `config.json` write, `folder_read()` and `optimize.apply()` then write and back up nothing and print "NOT changed: <path> could not be read (<error>)"; the `--no-auto-tune` line and undo steps 3, 4 and 5 never say off or gone. Row P265. Proof: `test_G12_80_a_settings_file_that_could_not_be_read_is_never_written`.
+
 ### G13 Self-update for everyone (open)
 
 Every install, not only fleet mode, moves to a new Pit Stop release by itself and tells the person once.

@@ -249,15 +249,53 @@ def tool_uses(entry):
     return [x for x in c if isinstance(x, dict) and x.get("type") == "tool_use"]
 
 
+class Unread(str):
+    """G12.80 (row P265): why a file could not be read: an error of the file system other than FileNotFoundError
+    (on Windows, WinError 448 from a junction it does not trust; a folder that cannot be searched). Never "not there"."""
+
+
+def os_why(e):
+    """An OSError in a few words: its kind, number and message (and Windows' own error number when it has one)."""
+    win = getattr(e, "winerror", None)
+    return (f"{type(e).__name__} {e.errno}: {e.strerror or e}" if e.errno is not None else f"{type(e).__name__}: {e}") \
+        + (f", WinError {win}" if win else "")
+
+
+def file_there(path):
+    """G12.80 (row P265): True, False, or Unread(why). Only FileNotFoundError means the file is not there:
+    os.path.exists() says False on ANY error, so a file that could not be read would be taken as one not there."""
+    try:
+        os.stat(path)
+        return True
+    except FileNotFoundError:
+        return False
+    except OSError as e:
+        return Unread(os_why(e))
+
+
+def not_read_said(path, why):
+    """The words for a file read_json_strict gave WHY for: could not be read (G12.80), or does not read as JSON."""
+    return (f"{path} could not be read ({why})" if isinstance(why, Unread)
+            else f"{path} does not read as a JSON object ({why or 'not an object'})")
+
+
 def read_json_strict(path):
-    """(data, None) for a file that parses, ({}, None) when it does not exist,
-    (None, reason) when it exists but cannot be read as JSON: callers that are
-    about to REWRITE the file must refuse then, or they would drop its contents."""
-    if not os.path.exists(path):
+    """(data, None) for a file that parses, ({}, None) when it is not there (FileNotFoundError only),
+    (None, reason) when it is there but cannot be read as JSON, and (None, Unread(why)) when it could not be read
+    at all (G12.80): callers that are about to back up or REWRITE the file must refuse then, or they would drop
+    its contents."""
+    there = file_there(path)
+    if there is False:
         return {}, None
+    if isinstance(there, Unread):
+        return None, there
     try:
         with open(path, encoding="utf-8") as f:   # G12.69: UTF-8 on every system, never Windows' code page
             return json.load(f), None
+    except FileNotFoundError:                     # gone since the stat: not there
+        return {}, None
+    except OSError as e:
+        return None, Unread(os_why(e))
     except Exception as e:
         return None, f"{type(e).__name__}: {str(e)[:80]}"
 

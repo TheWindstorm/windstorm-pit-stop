@@ -600,6 +600,8 @@ def apply(project, rec, metrics, lanes=None):
     if stop:
         raise SystemExit(f"refusing: {stop}; not changed")
     data, err = pc.read_json_strict(s)
+    if isinstance(err, pc.Unread):   # G12.80 (row P265): could not be read is never "not there"
+        raise SystemExit(f"NOT changed: {pc.not_read_said(s, err)}")
     if err:  # never rewrite a file we could not read: that would drop everything else in it
         raise SystemExit(f"refusing: {s} does not read as JSON ({err}); fix it or apply by hand")
     if not isinstance(data, dict):
