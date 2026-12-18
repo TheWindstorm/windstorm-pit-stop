@@ -15076,3 +15076,56 @@ def test_G4_92_no_read_or_key_after_a_call_with_no_answer_before_the_session_loo
     with pytest.raises(rab.TmuxSilent):
         rab.screen("%0")
     assert len(w.calls()) == 1, w.calls()
+
+
+def test_G4_93_a_restart_left_unsent_in_the_box_is_cleared_and_nothing_else_is(tmp_path, monkeypatch):
+    """Row P263 (read in the code of 0.6.4.1 and before: after a /restart that was not confirmed, the helper never read
+    the box again, so a "/restart" whose Enter was lost stayed there, and the next Enter anyone pressed sent it at an
+    hour nobody chose). After "RESTART NOT CONFIRMED" the box is read with its styles: our own "/restart" in the normal
+    colour is cleared by clear_ours' rule and both lines are logged; dim text (Claude Code's suggestion, read in code,
+    not seen in a signed-in session) reads as no text and is not touched; any other text is never touched, and the
+    log and the notice say the box holds text the helper did not leave."""
+    import time
+    border = "─" * 40
+    cases = {
+        "typed": "\x1b[39m❯\u00a0/restart",
+        "dim-suggestion": "\x1b[39m❯\u00a0\x1b[7m/\x1b[0m\x1b[2mrestart\x1b[0m",
+        "dim-only": "\x1b[39m❯\u00a0\x1b[2m/restart\x1b[0m",
+        "other": "\x1b[39m❯\u00a0/restart and my draft",
+        "draft": "\x1b[39m❯\u00a0my own draft",
+    }
+    for case, row in cases.items():
+        rab, typed = _live(tmp_path / case, monkeypatch, ctx=60_000, idle=400, confirm=False)
+        box, keys, told = [row], [], []
+
+        def fake_screen(t, escapes=False):
+            r = box[0]
+            return [border, r if escapes else rab.ANSI.sub("", r), border]
+
+        def fake_tmux(*a, **k):
+            keys.append(a)
+            if a[:1] == ("send-keys",) and "C-u" in a:
+                box[0] = "\x1b[39m❯\u00a0"
+            return subprocess.CompletedProcess(a, 0, "", "")
+        monkeypatch.setattr(rab, "screen", fake_screen)
+        monkeypatch.setattr(rab, "tmux", _keyed(fake_tmux))
+        monkeypatch.setattr(rab, "notify", lambda m: told.append(m))
+        now, counts = time.time(), {"restart": 0, "compact": 0}
+        rab.handle(_sess(), "2.1.322", "%7", now, counts)
+        log = open(rab.LOG).read()
+        pressed = [k for k in keys if "C-u" in k or "Enter" in k]
+        assert typed == ["/restart"] and "RESTART NOT CONFIRMED on 2.1.322" in log, (case, log)
+        if case == "typed":
+            assert pressed and all("C-u" in k for k in pressed), (case, keys)
+            assert "Lane One: its /restart was still in the input box: not sent; cleared it, no Enter" in log, log
+            assert log.index("RESTART NOT CONFIRMED") < log.index("its /restart was still in the input box")
+            assert len(told) == 1 and "the helper cleared it" in told[0], told
+        elif case.startswith("dim"):
+            assert not pressed, (case, keys)
+            assert "Lane One: its input box is empty" in log, (case, log)
+            assert len(told) == 1 and "cleared" not in told[0], told
+        else:
+            assert not pressed, (case, keys)
+            assert "Lane One: the box holds text the helper did not leave; left as it is" in log, (case, log)
+            assert len(told) == 1 and "the box holds text the helper did not leave" in told[0], told
+            assert box[0] == row                                   # never touched

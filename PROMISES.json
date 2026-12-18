@@ -3212,6 +3212,20 @@
    "proven": "",
    "moved_why": "",
    "moved_by_person": ""
+  },
+  {
+   "id": "P263",
+   "codon": "G4.93",
+   "issue": "",
+   "owner": "maintainer",
+   "first_ship_in": "0.6.5",
+   "ship_in": "0.6.5",
+   "seen": "2026-12-18, read in the code of 0.6.4.1 and earlier (`handle()` in `scripts/restart_at_break.py`), not seen to happen: after the helper typed `/restart` and pressed Enter, it read the screen for a refusal and waited for the session to come back on the newest version. When that was not confirmed it logged \"RESTART NOT CONFIRMED\" and sent a notice, but it never read the input box again. So a `/restart` whose Enter was lost could stay in the box, and the next Enter anyone pressed there (a person, a notice, another tool) would send it at an hour nobody chose, perhaps after the session had started its jobs again. On a Linux machine, the same week, a `/restart` was seen sitting unsent in three idle input boxes; the helper's log shows it typed none of them.",
+   "promise": "After a `/restart` the helper typed is not confirmed, it reads the input box again: its own `/restart`, still there in the normal colour, is cleared and never sent, and the log says both. Any other text is never touched, and the log and the notice say the box holds text the helper did not leave.",
+   "test": "test_G4_93_a_restart_left_unsent_in_the_box_is_cleared_and_nothing_else_is",
+   "proven": "",
+   "moved_why": "",
+   "moved_by_person": ""
   }
  ],
  "declined": []

@@ -862,6 +862,43 @@ def clear_ours(target, text, read_at):
     return False
 
 
+RESTART = "/restart"
+
+
+def clear_left_restart(target):
+    """G4.93 (row P263): after a /restart the helper typed was not confirmed, the input box is read once more, with its
+    styles. Our own "/restart" still there in the normal colour means its Enter was lost: it is cleared by
+    clear_ours' rule, never sent, so no later Enter (a person's, a notice's) sends it at an hour nobody chose. Any
+    other text is never touched. Dim text is Claude Code's own suggestion, which input_box_text reads as no text (read
+    in code; not seen in a signed-in session). Returns (the log's words, the notice's words or None)."""
+    if TMUX_SILENT:
+        return ("tmux gave no answer earlier this run, so its input box is not read again",
+                "tmux gave no answer, so the helper did not read whether /restart is still in its input box; "
+                "look before pressing Enter there")
+    read_at = time.time()
+    try:
+        got = input_box_text(screen(target, escapes=True))
+    except (subprocess.TimeoutExpired, TmuxSilent):
+        return ("its input box gives no answer, so whether /restart is still in it is not known",
+                "its input box gives no answer, so the helper cannot tell whether /restart is still in it; "
+                "look before pressing Enter there")
+    if got == "":
+        return "its input box is empty", None
+    if same_text(got, RESTART):
+        try:
+            cleared = clear_ours(target, RESTART, read_at)
+        except (subprocess.TimeoutExpired, KeyLate, TmuxSilent):
+            cleared = False
+        if cleared:
+            return ("its /restart was still in the input box: not sent; cleared it, no Enter",
+                    "its /restart was still in the input box, not sent; the helper cleared it")
+        return ("its /restart was still in the input box: not sent; clearing did not empty it",
+                "its /restart is still in the input box, not sent, and clearing did not empty it; "
+                "Ctrl-U clears it, one line at a press, before anyone presses Enter there")
+    seen = "no input box found" if got is None else "the box holds text the helper did not leave"
+    return f"{seen}; left as it is", f"{seen}; it was left as it is. Look at its input box before pressing Enter there"
+
+
 def mismatch_wait(n, cfg):
     """Seconds to leave a session alone after N typing mismatches in a row."""
     return min(cfg["mismatch_backoff"] * 2 ** max(n - 1, 0), cfg["mismatch_backoff_max"])
@@ -2231,7 +2268,9 @@ def handle(s, newest, target, now, counts):
             return
         log(f"{name}: RESTART NOT CONFIRMED on {newest} yet; if it lands, the next run tells it to start its jobs again"
             f" ({tries_said('held', this)})")
-        notify(f"pit-stop: {name} /restart not confirmed; check its pane")
+        left, told = clear_left_restart(target)   # G4.93 (row P263): a /restart whose Enter was lost is not left
+        log(f"{name}: {left}")
+        notify(f"pit-stop: {name} /restart not confirmed; check its pane" + (f"; {told}" if told else ""))
         return
     keep_tries(sid, None)
     jobs = rearm_list(okf)
