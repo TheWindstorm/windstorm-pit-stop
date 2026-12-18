@@ -7788,8 +7788,8 @@ def test_G3_9_optimize_apply_keeps_three_backups(tmp_path, monkeypatch):
     monkeypatch.setattr(sys, "argv", ["optimize.py", "--project", proj, "--apply"])
     assert op.main() == 0
     kept = sorted(glob.glob(glob.escape(s) + ".bak-pitstop-*"))
-    assert len(kept) == 3                                            # 5 old + 1 new: the 3 oldest went
-    assert kept[0].endswith("20260103T000000Z") and kept[1].endswith("20260104T000000Z")
+    assert len(kept) == 3                                            # 5 old + 1 new: the oldest and the newest two kept (changed by P267 / G3.17)
+    assert kept[0].endswith("20260100T000000Z") and kept[1].endswith("20260104T000000Z")
     assert os.path.exists(other + ".bak-pitstop-20260101T000000Z")    # another file's copy is never touched
     with open(s) as f:
         assert json.load(f)["env"]["KEEP_ME"] == "1"
@@ -7840,10 +7840,64 @@ def test_G3_16_a_later_backup_in_one_second_is_kept_and_sorted_after_the_first(t
         f.write_text("the person's")
     pc.prune_backups(str(s), keep=3)
     assert all(f.exists() for f in theirs)                                # not ours: never removed
-    assert sorted(glob.glob(str(s) + ".bak-pitstop-*"), key=pc.backup_order)[-3:] == made[-3:]
-    assert not any(os.path.exists(b) for b in made[:-3])
+    assert [b for b in made if os.path.exists(b)] == [made[0]] + made[-2:]   # the oldest and the newest two (changed by P267 / G3.17)
+    assert not any(os.path.exists(b) for b in made[1:-2])
     assert pc.state_name_is_ours(f"config.json.bak-pitstop-{stamp}-2")
     assert not any(pc.state_name_is_ours(f"config.json.bak-pitstop-{stamp}-{x}") for x in ("0", "01", "x"))
+
+def test_G3_17_backup_pruning_keeps_the_oldest_backup(tmp_path, monkeypatch):
+    """Row P267 (seen 2026-12-18 on a lab home, at the 0.6.5 head and in v0.6.4.1): daily tuning writes a folder's
+    settings.local.json on every run and prune_backups() kept only the newest three, so the 4th write deleted the one
+    backup that held the person's own window and idle point. Pruning keeps the oldest of Pit Stop's backups and the
+    newest two; a person's own files that only look like ours are never counted or removed."""
+    import glob
+    import re
+    import time as _t
+    pc, op, proj = _history(tmp_path, monkeypatch)
+    sdir = os.path.join(proj, ".claude")
+    os.makedirs(sdir)
+    s = os.path.join(sdir, "settings.local.json")
+    clock = [_t.time() - 30 * 86400]
+    real_gmtime = _t.gmtime
+    monkeypatch.setattr(_t, "gmtime", lambda secs=None: real_gmtime(clock[0] if secs is None else secs))
+    rec = {"window": 300_000, "idle_point": 150_000, "ceiling": 500_000, "context_limit": 1_000_000,
+           "why": [], "model_effort_suggestions": []}
+
+    def daily(n):                                       # what autotune.main() does on each daily run
+        for day in range(n):
+            clock[0] += 86400
+            op.apply(proj, dict(rec, idle_point=150_000 if day % 2 else 100_000), {})
+            pc.prune_backups(s)
+            ours = sorted((f for f in glob.glob(glob.escape(s) + ".bak-pitstop-*")
+                           if re.fullmatch(r"settings\.local\.json\.bak-pitstop-" + pc.BAK_TAIL, os.path.basename(f))),
+                          key=pc.backup_order)                  # Pit Stop's own names only, as prune counts them
+            yield ours
+
+    own = {"env": {pc.WINDOW_ENV: "400000", pc.IDLE_ENV: "250000", "MY_OWN": "x"}, "permissions": {"allow": ["Bash(ls)"]}}
+    with open(s, "w") as f:
+        json.dump(own, f)
+    for ours in daily(5):
+        assert len(ours) <= 3
+        first = json.load(open(ours[0]))
+        assert first["env"][pc.WINDOW_ENV] == "400000" and first["env"][pc.IDLE_ENV] == "250000"   # still kept
+    now = json.load(open(s))
+    assert now["env"]["MY_OWN"] == "x" and now["permissions"] == own["permissions"]
+
+    # The oldest backup is one made before daily tuning's first write; the person's own look-alikes stay and never count.
+    for f in glob.glob(glob.escape(s) + ".bak-pitstop-*"):
+        os.remove(f)
+    with open(s, "w") as f:
+        json.dump(own, f)
+    earlier = pc.backup(s)
+    theirs = {os.path.join(sdir, "settings.local.json.bak-pitstop-mine"): "the person's own",
+              os.path.join(sdir, "settings.local.json.bak"): "the person's too"}
+    for f, text in theirs.items():
+        with open(f, "w") as h:
+            h.write(text)
+    for ours in daily(5):
+        assert ours[0] == earlier and len(ours) <= 3
+    assert all(open(f).read() == text for f, text in theirs.items())
+
 
 def test_G1_16_readme_says_claude_code_asks_before_the_window():
     with open(os.path.join(ROOT, "README.md"), encoding="utf-8") as f:
@@ -8244,7 +8298,7 @@ def test_G3_10_prune_removes_only_backups_pit_stop_wrote(tmp_path):
     pc.prune_backups(str(s), keep=3)
     assert all(f.exists() for f in theirs)                                          # not ours: never removed
     left = sorted(f.name for f in s.parent.iterdir() if f.name.startswith(s.name + ".bak-pitstop-2026010") and f not in theirs)
-    assert left == [f"{s.name}.bak-pitstop-2026010{i}T000000Z" for i in (2, 3, 4)]   # ours: newest three kept
+    assert left == [f"{s.name}.bak-pitstop-2026010{i}T000000Z" for i in (0, 3, 4)]   # ours: the oldest and the newest two kept (changed by P267 / G3.17)
 
 
 def test_G12_10_undo_names_only_what_pit_stop_wrote(tmp_path, monkeypatch, capsys):

@@ -1447,12 +1447,15 @@ def append_log(path, msg, max_bytes=5_000_000):
 
 
 def prune_backups(path, keep=3):
-    """Keep only the newest KEEP <path>.bak-pitstop-<UTC time> files (the daily tune would pile them up).
+    """Keep KEEP <path>.bak-pitstop-<UTC time> files (the daily tune would pile them up): the oldest and the newest
+    KEEP - 1. G3.17 (row P267): the oldest is the copy from before Pit Stop's first write, which may be the only place
+    a folder's own window and idle point are kept, so it is never removed.
     Only names exactly as backup() writes them (YYYYMMDDTHHMMSSZ, and -2, -3 ... after it, G3.16) are counted or removed: a file of the
     person's that merely starts the same way is not ours (rule 23, G3.10)."""
     mine = re.compile(re.escape(os.path.basename(path)) + r"\.bak-pitstop-" + BAK_TAIL)
-    old = sorted((f for f in glob.glob(glob.escape(path) + ".bak-pitstop-*")
-                  if mine.fullmatch(os.path.basename(f))), key=backup_order)[:-keep]
+    ours = sorted((f for f in glob.glob(glob.escape(path) + ".bak-pitstop-*")
+                   if mine.fullmatch(os.path.basename(f))), key=backup_order)
+    old = ours[1:len(ours) - (max(keep, 2) - 1)] if len(ours) > max(keep, 2) else []
     for f in old:
         try:
             os.remove(f)

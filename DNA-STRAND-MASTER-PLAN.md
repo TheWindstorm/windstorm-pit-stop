@@ -255,7 +255,7 @@ One shared module, `scripts/pitstop_common.py`, plus the hook generation file, r
 
 **G3.8 A number in restart.json must be a number.** `restart_at_break._check_numbers(cfg, defaults, warnings)` resets each key with a numeric default, plus `idle_compact_after` (default None), whose value is not a non-negative non-boolean number, adding one warning naming it: `idle_compact_after: true` becomes None, `cold_idle: "3600"` 3600, `min_idle: -5` 300; `ctx_max: 90000` stays; 3 warnings. `plan()` on an up-to-date 300K session idle 2 s returns `none`. `idle_compact_after: 2400` stays, no warning. Proof: `test_G3_8_a_number_in_restart_json_must_be_a_number`.
 
-**G3.9 Every apply keeps three backups.** `main()` in `scripts/optimize.py` with `--apply` calls `prune_backups(s)` after `apply()`, as `scripts/autotune.py` and `scripts/setup.py` already do, so each settings file keeps its newest three `.bak-pitstop-*` copies (G2.11). Seen 2026-11-22: 55 hand-run `--apply` writes left 56 copies; daily tuning prunes. Proof: `test_G3_9_optimize_apply_keeps_three_backups`.
+**G3.9 Every apply keeps three backups.** `main()` in `scripts/optimize.py` with `--apply` calls `prune_backups(s)` after `apply()`, as `scripts/autotune.py` and `scripts/setup.py` already do, so each settings file keeps three `.bak-pitstop-*` copies, the oldest and the newest two (changed by P267, G3.17) (G2.11). Seen 2026-11-22: 55 hand-run `--apply` writes left 56 copies; daily tuning prunes. Proof: `test_G3_9_optimize_apply_keeps_three_backups`.
 
 **G3.10 Only our own backups are pruned.** `pitstop_common.prune_backups(path)` counts and removes only files named exactly as `backup()` writes them, `<file>.bak-pitstop-YYYYMMDDTHHMMSSZ`; any other name that starts the same way is the person's and stays. Seen 2026-11-24 in a scratch home: a stand-in `settings.local.json.bak-pitstop-0-person` was deleted by the glob. Proof: `test_G3_10_prune_removes_only_backups_pit_stop_wrote`.
 
@@ -270,6 +270,8 @@ One shared module, `scripts/pitstop_common.py`, plus the hook generation file, r
 **G3.15 On Windows an ended process or a reused pid is not read as running (open).** `_win_pid_state()` in `scripts/pitstop_common.py` reads exit code 259 as running and does not pair the pid with its creation time. It takes the two limits as built and tested in Windstorm Tardigrade's T237 (its Windows CI leg green), copied with its tests: running only when `WaitForSingleObject(handle, 0)` answers `WAIT_TIMEOUT`, and the pid paired with its creation time (`GetProcessTimes`) against the session file's start. Row P200. Proof: `test_G3_15_on_windows_an_ended_259_or_a_reused_pid_is_not_alive`.
 
 **G3.16 A backup never overwrites an earlier backup.** `backup()` in `scripts/pitstop_common.py` creates `<name>.bak-pitstop-<UTC second>` only where no file is (O_EXCL); a later one in that second is `-2`, `-3` and on. Every reader of those names takes the number and orders them by second, then number (`backup_order`). Row P213. Proof: `test_G3_16_a_backup_never_overwrites_an_earlier_backup`, `test_G3_16_a_later_backup_in_one_second_is_kept_and_sorted_after_the_first`.
+
+**G3.17 The oldest backup is never pruned (open).** `prune_backups(path)` in `scripts/pitstop_common.py` keeps three of Pit Stop's own backups of a settings file: the oldest, which is the copy from before Pit Stop's first write, and the newest two. Only names exactly as `backup()` writes them are counted or removed. Row P267. Proof: `test_G3_17_backup_pruning_keeps_the_oldest_backup`.
 
 ### G4 Restart helper at a break
 

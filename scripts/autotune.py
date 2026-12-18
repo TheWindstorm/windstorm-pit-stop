@@ -12,7 +12,7 @@
 The SessionStart hook starts this in the background, so it never slows a
 session down. It runs the same analysis as /pit-stop optimize, moves each
 point at most ONE step from where it is now (so one odd day cannot swing a
-folder), writes the settings (a backup first, the newest 3 kept) and the
+folder), writes the settings (a backup first; the oldest and the newest 2 kept, G3.17) and the
 profile, and adds one line to ~/.claude/pit-stop/autotune.log. Folders with
 fewer than 2 compactions in the history keep their window. The new points
 take effect at each session's next start.

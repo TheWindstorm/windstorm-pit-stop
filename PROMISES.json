@@ -85,7 +85,7 @@
   {
    "id": "P6",
    "seen": "2026-11-22, in that stress test, on a Mac: the hand-run optimize.py --apply ran 55 times on one test folder, across a reboot that landed during its writes, and left 56 settings.local.json.bak-pitstop-* files. Daily tuning (autotune.py) and setup.py prune to the newest three after each write; the hand-run path did not. (This row first said Pit Stop never removes backups; that was wrong.) The file itself came back whole each time.",
-   "promise": "A hand-run optimize.py --apply keeps the newest three backups of the settings file, as daily tuning and setup do.",
+   "promise": "A hand-run optimize.py --apply keeps three backups of the settings file, the oldest and the newest two (changed by P267), as daily tuning and setup do.",
    "codon": "G3.9",
    "owner": "maintainer",
    "first_ship_in": "0.6.2",
@@ -3234,9 +3234,23 @@
    "owner": "maintainer",
    "first_ship_in": "0.6.5",
    "ship_in": "0.6.5",
-   "seen": "2026-12-18, read in the code of 0.6.4.1 and of the 0.6.5 head, not seen to happen: before it backs up or writes a settings file, setup asks `os.path.exists()` whether the file is there, and `exists()` says False on any error. On one Windows 11 test seat, seen once, a folder reached through a junction answered its reads with WinError 448 (\"untrusted mount point\"), and opening a file in it gave OSError 22; a Windows 10 seat read its junctions without error. In that case `setup --apply` would take `settings.json` as not there, skip its backup and write it holding only the marketplace entry; Pit Stop's `config.json`, a folder's `settings.local.json` and the undo's put-back took the same road, and `--no-auto-tune` and the undo said a setting was off or gone.",
+   "seen": "2026-12-18, read in the code of 0.6.4.1 and of the 0.6.5 head, not seen to happen: before it backs up or writes a settings file, setup asks `os.path.exists()` whether the file is there, and `exists()` says False on any error. On Windows 11 test accounts a folder reached through a link the account made answered its reads with WinError 448 (\"untrusted mount point\") and opening a file in it gave OSError 22: seen at ssh logons on 2026-12-15 (row P239, which holds that sighting) and again on a test seat; a Windows 10 seat read its junctions without error. In that case `setup --apply` would take `settings.json` as not there, skip its backup and write it holding only the marketplace entry; Pit Stop's `config.json`, a folder's `settings.local.json` and the undo's put-back took the same road, and `--no-auto-tune` and the undo said a setting was off or gone.",
    "promise": "Before Pit Stop backs up or writes a settings file (Claude Code's `settings.json`, a folder's `settings.local.json`, or Pit Stop's own `config.json`), it reads that file with three answers: not there, read, or could not be read. Only FileNotFoundError means not there. For any other error from the file system, Pit Stop writes nothing and backs up nothing, and says \"NOT changed: <path> could not be read (<error>)\"; and no line says a setting is off or gone when its file could not be read.",
    "test": "test_G12_80_a_settings_file_that_could_not_be_read_is_never_written",
+   "proven": "",
+   "moved_why": "",
+   "moved_by_person": ""
+  },
+  {
+   "id": "P267",
+   "codon": "G3.17",
+   "issue": "347",
+   "owner": "maintainer",
+   "first_ship_in": "0.6.5",
+   "ship_in": "0.6.5",
+   "seen": "2026-12-18, read in code and seen on a lab home, at the 0.6.5 head; the same code is in v0.6.4.1. Daily tuning rewrites a folder's `.claude/settings.local.json` on every run, also when neither point changes. Each write first makes a backup, and `prune_backups()` then kept only the newest three. On a lab home, a `settings.local.json` held the person's own window (400000) and idle point (250000); daily tuning's write and prune, as it runs them, were run five times. After runs 1 to 3 the backup that held those two values was still there; run 4 deleted it, and after that no file anywhere in the lab held them. The person's other keys stayed in the live file. `setup --apply` keeps a folder's two values, as they were before its first change, in its undo record (`setup-undo.json`), and `setup --undo` puts them back; that covers only the folders setup tuned when it ran. A folder that only daily tuning reached later has no such record, so for it the first backup is the only copy.",
+   "promise": "Pruning never deletes the oldest backup of a settings file: it keeps the oldest of Pit Stop's backups and the newest two. Only names exactly as Pit Stop writes them are counted or removed, so a person's own backup files are never touched and never counted. A folder tuned on four or more days before 0.6.5 may already have lost its own two values; 0.6.5 cannot bring them back. The README and the CHANGELOG say so, and say how to set them again.",
+   "test": "test_G3_17_backup_pruning_keeps_the_oldest_backup",
    "proven": "",
    "moved_why": "",
    "moved_by_person": ""
