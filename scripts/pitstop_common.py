@@ -678,26 +678,48 @@ def case_blind(path):
         d = up
 
 
-def held_path(folder, entries):
-    """True when FOLDER starts with one of ENTRIES (restart.json's deny_paths), each side as written or by its real
-    path, so a folder reached through a link is held too (G4.15). What is compared as text stays a bare prefix."""
-    def real(p):
-        try:   # a trailing slash is kept: it is part of what the entry holds ("/" too on Windows, its os.altsep)
-            ends = p.endswith(tuple(x for x in (os.sep, os.altsep) if x))
-            return os.path.realpath(p) + (os.sep if ends and os.path.realpath(p) != os.sep else "")
-        except (OSError, ValueError):
+def held_why(folder, entries):
+    """Why FOLDER is held by ENTRIES (restart.json's deny_paths), or None when it is not. FOLDER starts with an entry,
+    each side as written or by its real path, so a folder reached through a link is held too (G4.15). What is compared
+    as text stays a bare prefix. Where the real path of FOLDER or of any entry cannot be read (os.path.realpath raises
+    OSError: Windows error 448 for a link the account made, at an ssh logon), FOLDER is held, and the reason names
+    that path and the error (G2.51, row P240): a hold that cannot be read is no reason to write. No entries: None."""
+    def real(p):   # a trailing slash is kept: it is part of what the entry holds ("/" too on Windows, its os.altsep)
+        ends = p.endswith(tuple(x for x in (os.sep, os.altsep) if x))
+        try:
+            r = os.path.realpath(p)
+        except ValueError:
             return p
-    forms = {folder} | ({real(folder)} if os.path.isabs(folder) else set())
+        return r + (os.sep if ends and r != os.sep else "")
+
+    def unread(p, e):
+        w = getattr(e, "winerror", None)
+        err = f"WinError {w}" if w else (f"errno {e.errno}" if e.errno else type(e).__name__)
+        return f"held, the hold could not be resolved here ({err}: {p})"
+    if not entries:
+        return None
+    try:
+        forms = {folder} | ({real(folder)} if os.path.isabs(folder) else set())
+    except OSError as e:
+        return unread(folder, e)
     fold = lambda t: (t.replace(os.altsep, os.sep) if os.altsep else t).casefold()
     for e in entries:
         e = os.path.expanduser(e)
-        starts = {e} | ({real(e)} if os.path.isabs(e) else set())
+        try:
+            starts = {e} | ({real(e)} if os.path.isabs(e) else set())
+        except OSError as err:
+            return unread(e, err)
         if any(f.startswith(x) for f in forms for x in starts):
-            return True
+            return "held (deny_paths in restart.json)"
         # G4.73: where the entry's own disk is case-blind, another case names the same folder
         if os.path.isabs(e) and case_blind(e) and any(fold(f).startswith(fold(x)) for f in forms for x in starts):
-            return True
-    return False
+            return "held (deny_paths in restart.json)"
+    return None
+
+
+def held_path(folder, entries):
+    """True when FOLDER is held by ENTRIES (restart.json's deny_paths): see held_why."""
+    return held_why(folder, entries) is not None
 
 
 def held_paths():

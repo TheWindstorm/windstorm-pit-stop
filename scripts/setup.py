@@ -2515,9 +2515,10 @@ def main():
         tcfg, (held, why) = pc.config(), pc.held_paths()
         out_ = {d: "not in config.json's tune_folders list" for d in folders if not pc.tune_wanted(d, tcfg)}
         for d in folders:
-            if why or pc.held_path(d, held):
-                out_[d] = (f"restart.json could not be read ({why}), so the held folders are not known" if why else
-                           "held (deny_paths in restart.json)")
+            said = f"restart.json could not be read ({why}), so the held folders are not known" if why else \
+                pc.held_why(d, held)
+            if said:
+                out_[d] = said
         folders = [d for d in folders if d not in out_]
         print(f"2. Tune now: {len(folders)} folder(s)")
         for d, said in sorted(out_.items()):
