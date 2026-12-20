@@ -3268,6 +3268,20 @@
    "proven": "",
    "moved_why": "",
    "moved_by_person": ""
+  },
+  {
+   "id": "P274",
+   "codon": "G13.8",
+   "issue": "",
+   "owner": "maintainer",
+   "first_ship_in": "0.6.5",
+   "ship_in": "0.6.5",
+   "seen": "2026-12-20, read in the code of the 0.6.5 head, not seen to happen: setup's undo removes the folders setup made, each with `os.rmdir`, and passes over one that is a link by asking `os.path.islink()`. On Windows that says no to a junction, the kind of folder link `mklink /J` makes. Where a person had moved `~/.claude/pit-stop` to another place and left a junction there, the undo would take the junction away and say \"removed the folder (setup made it; empty now)\", with the person's files still behind it. On Linux and macOS a symbolic link there stayed, and the undo did not name it.",
+   "promise": "The undo never removes a link that stands where setup made a folder: not a symbolic link, and on Windows not a junction. It leaves the link, names its path, says it is not the folder setup made, and removes nothing it leads to but what the undo's earlier steps name.",
+   "test": "test_G13_8_undo_never_removes_a_link_a_person_made",
+   "proven": "",
+   "moved_why": "",
+   "moved_by_person": ""
   }
  ],
  "declined": []

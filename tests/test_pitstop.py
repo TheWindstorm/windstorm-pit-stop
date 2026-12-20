@@ -8699,6 +8699,50 @@ def test_G12_17_undo_leaves_the_home_as_it_was_before_setup(tmp_path):
     assert f"kept the folder {tilde('.claude', 'pit-stop')} (setup made it): it holds" in r.stdout and "config.json" in r.stdout
 
 
+def test_G13_8_undo_never_removes_a_link_a_person_made(tmp_path, monkeypatch):
+    """Setup made ~/.claude/pit-stop; the person then moved it away and left a link in its place. On Windows that link is
+    a real junction, made as a person makes one (mklink /J): os.path.islink says no to it, and os.rmdir takes it away."""
+    home, proj, moved = tmp_path / "home", tmp_path / "proj", tmp_path / "moved here"
+    home.mkdir()
+    proj.mkdir()
+    empty = tmp_path / "no programs"         # the child's PATH: no tmux, no claude, no service manager of this machine
+    empty.mkdir()
+    env = _child_env({"TMUX_TMPDIR": os.environ["TMUX_TMPDIR"], "HOME": str(home), "PATH": str(empty),
+                      "CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC": "1"})
+    if os.name == "nt":
+        env.update(USERPROFILE=str(home), SYSTEMROOT=os.environ.get("SYSTEMROOT", r"C:\Windows"))
+    setup = lambda *x: subprocess.run([sys.executable, "-I", os.path.join(ROOT, "scripts", "setup.py"), *x], cwd=str(proj),   # noqa: E731
+                                      env=env, capture_output=True, text=True, encoding="utf-8", timeout=120)
+    r = setup("--apply")
+    assert r.returncode == 0, r.stdout[-600:] + r.stderr[-600:]
+    state = home / ".claude" / "pit-stop"
+    os.rename(state, moved)
+    (moved / "notes of mine.txt").write_text("mine")
+    if os.name == "nt":
+        subprocess.run(["cmd", "/c", "mklink", "/J", str(state), str(moved)], check=True, capture_output=True)
+        assert not os.path.islink(state)                         # the world itself: a junction is no symbolic link
+    else:
+        os.symlink(moved, state)
+    assert (state / "config.json").is_file()                     # and it opens
+    r = setup("--undo")
+    assert r.returncode == 0, r.stdout[-600:] + r.stderr[-600:]
+    assert os.path.lexists(state), r.stdout                      # the link stays
+    assert (state / "notes of mine.txt").read_text() == "mine" == (moved / "notes of mine.txt").read_text()
+    named = os.path.join("~", ".claude", "pit-stop")
+    assert (f"left {named} in place: it is a link now, not the folder setup made; whoever put it there since can remove it, "
+            f"and the folder it leads to was not removed") in r.stdout, r.stdout
+    assert f"removed the folder {named} " not in r.stdout
+
+    # what Windows answers, on any system: a junction and a symbolic link carry the bit, a OneDrive folder does not
+    import stat
+    import types
+    import pitstop_common as pc
+    plain = types.SimpleNamespace(st_mode=stat.S_IFDIR | 0o755)
+    for tag, link in ((0xA0000003, True), (0xA000000C, True), (0x9000001A, False), (0, False)):
+        monkeypatch.setattr(pc.os, "lstat", lambda p, t=tag: types.SimpleNamespace(st_reparse_tag=t, **vars(plain)))
+        assert pc.is_link("anything") is link, hex(tag)
+
+
 # A child's first words (row P67): it opens its own Python's folder only where that folder's real path is the folder
 # its first argument names, or below it. Anywhere else it changes nothing and ends with this code before anything more.
 NOT_THE_FOLDER = 93
@@ -14104,6 +14148,7 @@ def test_G6_44_a_cmd_file_command_prompt_would_misread_is_not_started_and_why_is
     """G6.44 (seen 2026-12-14 on a Windows 11 test account): Windows starts a .cmd or .bat through Command Prompt, even
     from a list call. In a folder named "a&echo.X" claude.cmd never started, the echo ran as a command of its own and the
     call ended 0; with ( ) ^ % = or , it did not start either. Both reads answered nothing, with no reason."""
+    import stat
     import types
     sys.path.insert(0, os.path.join(ROOT, "scripts"))
     import install_method as im

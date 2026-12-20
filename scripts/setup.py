@@ -2116,7 +2116,12 @@ def undo(ledger=None, run_cmd=None, word=False):
     # the folders this setup made, by the record only, with rmdir only: never a recursive remove (rule 23)
     n = 8 if gone else 7
     for d in sorted((x for x in (rec.get("made_dirs") or []) if isinstance(x, str)), key=len, reverse=True):
-        if not os.path.isdir(d) or os.path.islink(d):
+        if pc.is_link(d):                    # G13.8: rmdir would take a junction away, and it is not one setup made
+            out.append(f"{n}. left {home(d)} in place: it is a link now, not the folder setup made; whoever put it there "
+                       "since can remove it, and the folder it leads to was not removed")
+            n += 1
+            continue
+        if not os.path.isdir(d):
             continue
         try:
             os.rmdir(d)

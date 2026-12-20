@@ -347,6 +347,15 @@ def write_json_atomic(path, data, mode=0o600):
     os.replace(tmp, path)
 
 
+def is_link(path):
+    """Whether the thing at PATH stands for another path: a symbolic link, or on Windows a junction, which islink says no to
+    (G13.8). Windows marks every such reparse point with one bit of its tag; a OneDrive folder has a tag without it."""
+    try:
+        return os.path.islink(path) or bool(getattr(os.lstat(path), "st_reparse_tag", 0) & 0x20000000)
+    except OSError:
+        return False
+
+
 def person_file_stop(path):
     """Why a person's settings file is not written, or None: a symbolic link whose target is not there (G12.54)."""
     return (f"{path} is a symbolic link to a file that is not there" if os.path.islink(path) and not os.path.exists(path)

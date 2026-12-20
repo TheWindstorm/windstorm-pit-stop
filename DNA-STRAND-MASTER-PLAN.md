@@ -912,6 +912,8 @@ Every install, not only fleet mode, moves to a new Pit Stop release by itself an
 
 **G13.7 Undo says a point not set in a folder now in words (open).** Where undo's step 5 leaves a folder's window and idle point as the person set them since, each one no longer set in that folder's `.claude/settings.local.json` is said as "not set in this folder now", never as a program value such as None. Row P193. Proof: `test_G13_7_undo_says_a_point_not_set_now_in_words`.
 
+**G13.8 The undo never removes a link a person made.** `is_link()` in `scripts/pitstop_common.py` is True for a symbolic link and for a Windows reparse point whose tag has the name-surrogate bit, read by `os.lstat` (a junction has it, a OneDrive folder does not; Python 3.9 has no `isjunction`). The undo asks it before each `os.rmdir` of a folder setup made; a link stays and is named. Row P274. Proof: `test_G13_8_undo_never_removes_a_link_a_person_made`.
+
 ### G14 Agent install file (open)
 
 An agent in any harness, told "add Windstorm Pit Stop", can do it from one file.
