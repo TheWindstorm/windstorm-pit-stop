@@ -5309,8 +5309,15 @@ def test_G6_19_the_claude_named_is_the_one_sessions_run(tmp_path, monkeypatch):
         rab = __import__("restart_at_break")
         monkeypatch.setitem(rab.CFG, "claude_updates", "auto")
         ran = []
-        rab.update_claude_code(99_000.0, run=lambda c, t: ran.append(c), machine=dict(m, behind=True))
-        assert ran == []
+        with monkeypatch.context() as live:     # a dry run starts nothing for anyone, so its empty count would say nothing
+            for what, value in (("LIVE", True), ("BASE", str(tmp_path / "restart")), ("log", lambda msg: None),
+                                ("notify", lambda msg: None)):
+                live.setattr(rab, what, value)
+            live.setattr(im, "machine", lambda *a, **k: _mach())
+            rab.update_claude_code(99_000.0, run=lambda c, t: ran.append(c), machine=dict(m, behind=True))
+            assert ran == []
+            rab.update_claude_code(99_000.0, run=lambda c, t: ran.append(c), machine=_mach())
+            assert len(ran) == 1                # one install: the same call runs its update once
         # npm updates by renaming the package's folder and deleting it under the running session: the same install
         moved = pkg.parent / ".claude-code-5iQmzSUX"
         moved.mkdir()
@@ -13053,6 +13060,9 @@ def test_G2_39_a_window_set_at_the_start_is_said(tmp_path, monkeypatch):
     monkeypatch.delenv("DISABLE_UPDATES", raising=False)
     asked = []
     monkeypatch.setattr(im, "fetch_release", lambda chan, opener=None: asked.append(chan) or "2.1.345")
+    monkeypatch.setattr(pc, "LAST_READ", ("registry", 0, None))   # what the real live_sessions() leaves behind
+    assert im.machine(allowed=True, write=False)["released"] == "2.1.345" and asked   # premise: an asking read asks
+    asked.clear()
 
     def said(value):
         if value is None:
@@ -15391,9 +15401,16 @@ def test_G6_47_a_config_json_that_cannot_be_read_never_drops_the_owners_no(tmp_p
         said, ran = [], []
         monkeypatch.setattr(rab, "log", said.append)
         monkeypatch.setitem(rab.CFG, "claude_updates", "auto")
-        rab.update_claude_code(1000.0, run=lambda *a: ran.append(a), machine=_mach(behind=None, released=None))
+        monkeypatch.setattr(rab, "LIVE", True)
+        monkeypatch.setattr(rab, "BASE", str(tmp_path / "restart"))
+        monkeypatch.setattr(rab, "notify", lambda *a, **k: None)
+        monkeypatch.setattr(im, "machine", lambda *a, **k: _mach())
+        rab.update_claude_code(99_000.0, run=lambda *a: ran.append(a), machine=_mach())
         assert ran == [] and len(said) == 1 and "config.json" in said[0] and "not run" in said[0], (ran, said)
     f.unlink()
+    if state not in ("plain", "bom"):   # the empty count above can see a run: with no config.json the same call makes one
+        rab.update_claude_code(99_000.0, run=lambda *a: ran.append(a), machine=_mach())
+        assert len(ran) == 1, (ran, said)
     assert im.update_plan(_mach(), which=lambda n: "/usr/bin/" + n, env={}, settings={})[0][1:] == ["update"]   # not there: no word
     assert im.release_check_allowed(env={}) is True
 
