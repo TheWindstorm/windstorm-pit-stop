@@ -2052,14 +2052,17 @@ def test_G4_53_folder_trust_answers_as_claude_code_was_seen_to(tmp_path, monkeyp
     assert pc.folder_trust(r + "/plain") == no
 
 
-GIT_ON_WINDOWS = ("On Windows, step 1 needs Git: Claude Code fetches the catalog with git. If it says git was not found, "
-                  "install Git for Windows from git-scm.com (your own install), then do step 1 again.")
+GIT_ON_WINDOWS = ("On Windows, step 1 needs Git: Claude Code fetches the catalog with git. If step 1 ends "
+                  "\"Command 'git' not found or is in an unsafe location\", install Git for Windows from git-scm.com "
+                  "(your own install). Then open a new terminal, since the one you had does not see git yet, start Claude "
+                  "Code there and do step 1 again.")
 GIT_PATH_LINE = "`$env:Path += ';C:\\Program Files\\Git\\cmd'`"
-GIT_NOT_ON_PATH = ("If Git is installed and step 1 still says that 'git' was not found, Git is not on the PATH. In a PowerShell "
+GIT_NOT_ON_PATH = ("If Git is installed and step 1 still ends \"Command 'git' not found or is in an unsafe location\" "
+                   "(from reading Claude Code's own program; not yet seen in this case), Git is not on the PATH. In a PowerShell "
                    "window, type " + GIT_PATH_LINE + ", then steps 1 and 2 as their terminal lines in that same window; "
                    "if your Git is in another folder, type the folder that holds `git.exe`. That lasts for that window only, "
                    "and a later update of the catalog needs Git too: to keep it, look in Windows' Environment Variables and "
-                   "add that folder to the PATH there.")
+                   "add that folder to the PATH there, then open a new terminal, start Claude Code there and do step 1 again.")
 
 
 def test_G2_47_on_windows_the_catalog_add_says_git_is_needed():
