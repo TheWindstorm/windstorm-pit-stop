@@ -600,6 +600,8 @@ Pit Stop tells which way Claude Code was installed on a machine, which version a
 
 **G6.46 No tool asks Python's platform module.** `on_mac()` in `scripts/setup.py` and `machine()` in `scripts/install_method.py` read `sys.platform`. On Windows, under a ComSpec set to a bare name, `platform.system()` starts a `cmd.exe` from the current folder. No script or hook imports `platform`. The test runs setup's plan, the checkup and `setup --undo` whole, with every platform read recorded. Row P237. Proof: `test_G6_46_on_windows_no_tool_asks_pythons_platform_module`.
 
+**G6.47 A config.json that cannot be read never drops the owner's no.** `config_read()` in `scripts/pitstop_common.py` gives three answers: the switches, not there, or there and not read, with why; a byte-order mark is read past. `held_by_owner()` and `release_check_allowed()` in `scripts/install_method.py` and `update_claude_code()` in `scripts/restart_at_break.py` act on the third: no update, no release check, one log line. Row P269. Proof: `test_G6_47_a_config_json_that_cannot_be_read_never_drops_the_owners_no`.
+
 ### G7 Pit Stop keeps itself current
 
 Pit Stop switches on Claude Code's own updates for the marketplace it came from, brings plugins up to date with Claude Code's plugin commands before the helper restarts anyone, and tells a session once per version that a newer Claude Code is installed.

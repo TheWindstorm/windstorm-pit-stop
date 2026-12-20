@@ -2475,6 +2475,10 @@ def update_claude_code(now, run=None, machine=None):
     if CFG.get("claude_updates") != "auto":
         return None
     import install_method as im
+    unread = pc.config_read()[1]
+    if unread:          # G6.47: it may hold the owner's no
+        log(f"Claude Code update: not run: {unread}; fix that file")
+        return None
     run = run or (lambda cmd, t: subprocess.run(cmd, capture_output=True, text=True, timeout=t, stdin=subprocess.DEVNULL))
     m = machine or im.machine(write=LIVE)
     plan, why = im.update_plan(m)

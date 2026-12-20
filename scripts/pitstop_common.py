@@ -603,8 +603,21 @@ def config():
       budget               "economy", "balanced" (default) or "roomy": how hard tuning holds down usage
       tune_folders         a list of folders: tune only these (for a test group); absent or empty = every folder
     """
-    d = read_json(CONFIG, {})
-    return d if isinstance(d, dict) else {}
+    return config_read()[0]
+
+
+def config_read():
+    """G6.47: (config.json's switches, None); ({}, None) when it is not there; ({}, why) when it is there and cannot be
+    read as a JSON object. A byte-order mark at its start is no fault. A caller that acts unless the owner said no asks
+    for WHY first: an unread file is never an empty one."""
+    try:
+        with open(CONFIG, encoding="utf-8-sig") as f:
+            d = json.load(f)
+    except FileNotFoundError:
+        return {}, None
+    except Exception as e:
+        return {}, f"~/.claude/pit-stop/config.json could not be read ({type(e).__name__})"
+    return (d, None) if isinstance(d, dict) else ({}, "~/.claude/pit-stop/config.json could not be read (not a JSON object)")
 
 
 def tune_every(cfg=None):

@@ -136,7 +136,7 @@ GIT_STEP = re.compile(r"(?:^|[\s;&|(])git(?:\s+(?:-[Cc]\s+\S+|--?[\w-]+(?:=\S+)?
 
 def user_config():
     try:
-        with open(os.path.join(STATE, "config.json")) as f:
+        with open(os.path.join(STATE, "config.json"), encoding="utf-8-sig") as f:   # G6.47
             c = json.load(f)
         return c if isinstance(c, dict) else {}
     except Exception:

@@ -490,7 +490,10 @@ def channel(method, real=None, settings=None):
 
 def release_check_allowed(env=None, cfg=None):
     env = os.environ if env is None else env
-    cfg = pc.config() if cfg is None else cfg
+    if cfg is None:
+        cfg, unread = pc.config_read()
+        if unread:      # G6.47: it may switch this check off
+            return False
     if any(env.get(k) for k in ("CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC", "DISABLE_UPDATES")):
         return False
     return cfg.get("release_check", True) is not False
@@ -611,8 +614,12 @@ def machine(folder=None, now=None, fetch=None, path_env=None, run=None, allowed=
 def held_by_owner(cfg=None):
     """The owner's word to leave Claude Code's version alone: "hold_claude_version" in
     ~/.claude/pit-stop/config.json, true (hold whatever is installed) or a version string
-    (hold that one). Returns the reason, or None."""
-    cfg = pc.config() if cfg is None else cfg
+    (hold that one). Returns the reason, or None. G6.47: a config.json that is there and cannot be read may hold
+    that word, so it is a reason too."""
+    if cfg is None:
+        cfg, unread = pc.config_read()
+        if unread:
+            return f"{unread}, so whether its owner holds the version is not known"
     h = cfg.get("hold_claude_version")
     if h is True:
         return "held by its owner (hold_claude_version in ~/.claude/pit-stop/config.json)"
