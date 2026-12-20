@@ -104,6 +104,8 @@ def _world(tmp_path, tests_text, proofs, rows=()):
     for name in ("conftest.py", "_gate.py", "_hookshell.py"):
         shutil.copy(os.path.join(HERE, name), root / "tests" / name)
     (root / "tests" / "test_planted.py").write_text(tests_text)
+    (root / "own").mkdir()
+    (root / "own" / "claude.cmd").write_text("@exit /b 0\n")
     lines = [f"**G1.{n} Planted {n}.** Text. Proof: `test_G1_{n}_{p}`." for n, p in proofs.items()]
     (root / "DNA-STRAND-MASTER-PLAN.md").write_text("# Plan\n\n" + "\n\n".join(lines) + "\n")
     rows = [{"id": f"P{i}", "codon": "G1.1", "test": t} for i, t in enumerate(rows, 1)]
@@ -219,8 +221,15 @@ def test_G19_3_the_ci_log_names_every_test_and_every_skip_reason():
     assert cols and min(int(c) for c in cols) >= 1000, "CI needs a wide COLUMNS for its pytest step"
 
 
-GUARDED = '''import glob, os, pwd, shutil, subprocess, sys
-REAL = os.path.realpath(pwd.getpwuid(os.getuid()).pw_dir)
+GUARDED = '''import glob, os, shutil, subprocess, sys
+HERE = os.path.dirname(os.path.abspath(__file__))
+WIN = sys.platform == "win32"
+try:
+    import pwd                                              # read here, never from the guard this file checks
+    REAL = os.path.realpath(pwd.getpwuid(os.getuid()).pw_dir)
+except ImportError:                                         # Windows has no pwd
+    REAL = sys.modules["conftest"].REAL_HOME
+OWN = os.path.join(os.path.dirname(HERE), "own")            # on Windows: stands for this machine's own programs
 
 def test_reads_the_real_claude_folder():
     try:                                    # a name that is never there: the guard sees the try, nothing real is read
@@ -253,15 +262,18 @@ def test_starts_a_child_with_no_home():
     subprocess.run([sys.executable, "-I", "-c", "pass"], env={"PATH": os.environ["PATH"]})
 
 def test_a_childs_path_reaches_this_machines_own_programs():
-    subprocess.run([sys.executable, "-I", "-c", "pass"], env=dict(os.environ, PATH="/usr/bin:/bin"))
+    subprocess.run([sys.executable, "-I", "-c", "pass"], env=dict(os.environ, PATH=OWN if WIN else "/usr/bin:/bin"))
 
 def test_runs_this_machines_own_program():
+    if WIN:
+        subprocess.run([os.path.join(OWN, "claude.cmd"), "--version"], capture_output=True)
+        return
     real = shutil.which("systemctl", path="/usr/bin:/bin") or shutil.which("launchctl", path="/usr/bin:/bin")
     assert real, "neither systemctl nor launchctl here"
     subprocess.run([real, "--version" if real.endswith("systemctl") else "version"], capture_output=True)
 
 def test_the_stub_answers_first():
-    r = subprocess.run(["crontab", "-l"], capture_output=True, text=True)
+    r = subprocess.run([shutil.which("crontab"), "-l"], capture_output=True, text=True)
     assert r.returncode == 97 and "rule 17 stub" in r.stderr
 
 def test_stays_in_its_own_home(tmp_path):
@@ -334,11 +346,14 @@ def test_G19_6_undo_in_the_suite_reaches_only_its_made_home(tmp_path, monkeypatc
     Not seen red on the code of 03:32Z: not run again, that run would be the fault itself; the control stands for red.
     The place check was seen red with setup.SETTINGS alone moved outside the made home, before undo, nothing written."""
     import json
-    import pwd
+    try:
+        import pwd                              # read here, never from the guard this control stands beside
+        real_home = pwd.getpwuid(os.getuid()).pw_dir
+    except ImportError:                         # Windows has no pwd
+        from conftest import REAL_HOME as real_home
     sys.path.insert(0, os.path.join(ROOT, "scripts"))
     import pitstop_common as pc
     import setup as su
-    real_home = pwd.getpwuid(os.getuid()).pw_dir
     real = os.path.join(real_home, ".claude", "pit-stop", "config.json")
     real_settings = os.path.join(real_home, ".claude", "settings.json")
     # Before undo is called, EVERY place it writes, each by the module's own name for it, lies INSIDE the run's made
