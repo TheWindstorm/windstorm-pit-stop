@@ -3254,6 +3254,20 @@
    "proven": "",
    "moved_why": "",
    "moved_by_person": ""
+  },
+  {
+   "id": "P269",
+   "codon": "G6.47",
+   "issue": "",
+   "owner": "maintainer",
+   "first_ship_in": "0.6.5",
+   "ship_in": "0.6.5",
+   "seen": "2026-12-20, run on Linux in a made-up home at the 0.6.5 head; v0.6.4.1 answers the same. With `\"hold_claude_version\": true` in `~/.claude/pit-stop/config.json`, `update_plan()` in `scripts/install_method.py` answers \"held by its owner\" and gives no command. With the same file saved with a byte-order mark (Windows PowerShell 5.1 writes one with `-Encoding utf8`), or with a comma too many, it gave `claude update`. `config()` took any file it could not read as an empty one, so the owner's no was dropped and nothing said so; `release_check` set to false was dropped the same way. It needs fleet mode with `\"claude_updates\": \"auto\"` in `restart.json`, which is off unless the person switches it on. The answer was read, no update was started, and no person has reported it. The byte-order mark itself was reported on 2026-12-14 from a Windows 11 Pro machine of the skill's owner, with 0.6.4, for the compaction instructions.",
+   "promise": "A `config.json` that is there but cannot be read (refused, not JSON, or not a JSON object) is never taken for an empty one where it can hold the owner's no: no update of Claude Code and no check of the newest release is made, and the helper's log says in one line that the update was not run, which file could not be read, and to fix it. A byte-order mark at the start of the file is no fault: its switches count, in the programs and in the compaction hook. Where there is no such file, everything stays as it was.",
+   "test": "test_G6_47_a_config_json_that_cannot_be_read_never_drops_the_owners_no",
+   "proven": "",
+   "moved_why": "",
+   "moved_by_person": ""
   }
  ],
  "declined": []

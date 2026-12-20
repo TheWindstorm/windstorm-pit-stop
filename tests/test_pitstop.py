@@ -15263,3 +15263,42 @@ def test_G4_93_a_restart_left_unsent_in_the_box_is_cleared_and_nothing_else_is(t
             assert "Lane One: the box holds text the helper did not leave; left as it is" in log, (case, log)
             assert len(told) == 1 and "the box holds text the helper did not leave" in told[0], told
             assert box[0] == row                                   # never touched
+
+
+@pytest.mark.parametrize("state", ["plain", "bom", "comma", "list"])
+def test_G6_47_a_config_json_that_cannot_be_read_never_drops_the_owners_no(tmp_path, monkeypatch, state):
+    """A config.json with a byte-order mark is read as it is; one that is there and cannot be read is never taken for
+    an empty one: no Claude Code update, no release check, and the helper's log says why."""
+    import install_method as im
+    import pitstop_common as pc
+    import restart_at_break as rab
+    f = tmp_path / "config.json"
+    body = {"plain": b'{"hold_claude_version": true, "release_check": false, "nudge": false}',
+            "comma": b'{"hold_claude_version": true, "release_check": false,}', "list": b"[]"}
+    f.write_bytes(b"\xef\xbb\xbf" + body["plain"] if state == "bom" else body[state])
+    monkeypatch.setattr(pc, "CONFIG", str(f))
+    plan, why = im.update_plan(_mach(), which=lambda n: "/usr/bin/" + n, env={}, settings={})
+    assert plan is None, plan
+    assert im.release_check_allowed(env={}) is False
+    if state in ("plain", "bom"):
+        assert "hold_claude_version" in why and pc.config()["nudge"] is False
+    else:
+        assert "config.json" in why and "could not be read" in why and pc.config() == {}
+        said, ran = [], []
+        monkeypatch.setattr(rab, "log", said.append)
+        monkeypatch.setitem(rab.CFG, "claude_updates", "auto")
+        rab.update_claude_code(1000.0, run=lambda *a: ran.append(a), machine=_mach(behind=None, released=None))
+        assert ran == [] and len(said) == 1 and "config.json" in said[0] and "not run" in said[0], (ran, said)
+    f.unlink()
+    assert im.update_plan(_mach(), which=lambda n: "/usr/bin/" + n, env={}, settings={})[0][1:] == ["update"]   # not there: no word
+    assert im.release_check_allowed(env={}) is True
+
+
+def test_G6_47_the_compaction_hook_reads_a_config_json_with_a_byte_order_mark(tmp_path, monkeypatch):
+    import importlib.util
+    spec = importlib.util.spec_from_file_location("pitstop_hook_g6_47", HOOK)
+    hook = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(hook)
+    monkeypatch.setattr(hook, "STATE", str(tmp_path))
+    (tmp_path / "config.json").write_bytes(b"\xef\xbb\xbf" + '{"compact_instructions": false, "note": "é"}'.encode())
+    assert hook.user_config().get("compact_instructions") is False and hook.instructions(False) == ""
