@@ -3500,7 +3500,7 @@
   {
    "id": "P233",
    "codon": "G6.44",
-   "issue": 320,
+   "issue": "",
    "owner": "maintainer",
    "first_ship_in": "0.6.5",
    "ship_in": "0.6.5",
@@ -3514,7 +3514,7 @@
   {
    "id": "P234",
    "codon": "G6.45",
-   "issue": 321,
+   "issue": "",
    "owner": "maintainer",
    "first_ship_in": "0.6.5",
    "ship_in": "0.6.5",
