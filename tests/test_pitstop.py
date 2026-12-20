@@ -15350,3 +15350,51 @@ def test_G6_47_the_compaction_hook_reads_a_config_json_with_a_byte_order_mark(tm
     monkeypatch.setattr(hook, "STATE", str(tmp_path))
     (tmp_path / "config.json").write_bytes(b"\xef\xbb\xbf" + '{"compact_instructions": false, "note": "é"}'.encode())
     assert hook.user_config().get("compact_instructions") is False and hook.instructions(False) == ""
+
+
+def test_G2_51_a_deny_paths_entry_that_cannot_be_read_holds(tmp_path, monkeypatch):
+    """Row P240 (seen 2026-12-15 on Windows 11 at ssh logons, and again 2026-12-20 on a Windows 11 test seat at an ssh
+    logon: a link the account made cannot be followed there, os.path.realpath raises OSError with Windows error 448,
+    and held_path kept the path as written, so a held folder reached through a link, or a hold written as a link, was
+    not held). Where os.path.realpath of the folder, or of any deny_paths entry, raises OSError, the folder is held:
+    the fleet helper and the daily tune leave it out, and the daily tune's line names the path and the error. An entry
+    that cannot be read so holds every folder. With no entries nothing is held. Linux's realpath does not raise on a
+    link it cannot follow, so this is steered: a stand-in realpath raises as Windows did, for any path through WAY."""
+    import pitstop_common as pc
+    import autotune as at
+    held, free, way = tmp_path / "held" / "proj", tmp_path / "free", tmp_path / "way"
+    for d in (held, free):
+        d.mkdir(parents=True)
+    real_rp = os.path.realpath
+
+    class Untrusted(OSError):
+        winerror = 448
+
+    def rp(p, *a, **k):
+        s = os.fspath(p)
+        if s == str(way) or s.startswith(str(way) + os.sep):
+            raise Untrusted(22, "The path cannot be traversed because it contains an untrusted mount point", s)
+        return real_rp(p, *a, **k)
+    monkeypatch.setattr(os.path, "realpath", rp)
+    W, R = str(way / "proj"), str(tmp_path / "held")
+    unread = "held, the hold could not be resolved here (WinError 448: {})"
+    assert pc.held_path(W, [R]) is True and pc.held_why(W, [R]) == unread.format(W)             # (W, R)
+    assert pc.held_path(str(held), [str(way)]) is True and pc.held_why(str(held), [str(way)]) == unread.format(str(way))
+    assert pc.held_path(str(free), [str(way)]) is True                     # an entry that cannot be read holds every folder
+    assert pc.held_path(W, []) is False and pc.held_why(W, []) is None    # no entries: nothing is held
+    assert pc.held_why(str(held), [R]) == "held (deny_paths in restart.json)"                     # as before
+    assert pc.held_path(str(free), [R]) is False and pc.held_why(str(free), [R]) is None
+    rab = _rab(tmp_path / "rab", monkeypatch)
+    cfg = dict(rab.CFG, deny_paths=[R])
+    assert rab.allowed("s", W, cfg) is False and rab.allowed("s", str(free), cfg) is True
+    state = tmp_path / "cfg" / "pit-stop"
+    state.mkdir(parents=True)
+    (state / "config.json").write_text(json.dumps({"auto_tune": True}))
+    (state / "restart.json").write_text(json.dumps({"deny_paths": [R]}))
+    monkeypatch.setattr(pc, "STATE_DIR", str(state))
+    monkeypatch.setattr(pc, "CONFIG", str(state / "config.json"))
+    monkeypatch.setattr(at, "LOG", str(state / "autotune.log"))
+    monkeypatch.setattr(sys, "argv", ["autotune.py", "--project", W])
+    assert at.main() == 0
+    assert (state / "autotune.log").read_text(encoding="utf-8").splitlines()[-1].endswith(
+        f"{W}: left out: {unread.format(W)}; nothing was written")
