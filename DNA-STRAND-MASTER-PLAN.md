@@ -244,6 +244,12 @@ An automatic compaction is held by a PreCompact hook until the session reaches a
 
 **G2.51 A deny_paths entry that cannot be read holds (open).** Where an entry in restart.json's `deny_paths` cannot be read through a link, tuning stops for that run: the daily tune and setup's tune-now say which entry, and no folder is tuned. A `--force` run is the person's own word, as in G2.29. Row P240. Proof: `test_G2_51_a_deny_paths_entry_that_cannot_be_read_holds`.
 
+**G2.52 A refused write is named and setup goes on (open).** Where the system refuses setup's write of a folder's `.claude/settings.local.json` or of config.json, setup names the file, the error and the next step, leaves the file as it was, and goes on; on Windows it adds that another program may have it open. It exits 1 naming each refused file. --undo says "unchanged" where nothing moved. Row P243. Proof: `test_G2_52_a_refused_write_is_named_and_setup_goes_on`.
+
+**G2.53 A settings file with a byte-order mark is read, not refused (open).** Pit Stop reads Claude Code's settings files and its own state with or without the mark; where it writes to a file of Claude Code's the mark stays as it was. A file that cannot be read is an error, never an absence, and the plan shows it as "could not be read". Row P257. Proof: `test_G2_53_a_json_file_with_a_byte_order_mark_is_read_and_kept`.
+
+**G2.54 Every text read or written names its encoding (open).** Every text file Pit Stop opens, and every program output it reads a folder's name from, is UTF-8 by name, so a user or folder name outside plain English is found and said as it is. An older line in another encoding stops nothing and is not dropped in silence. Row P258. Proof: `test_G2_54_every_text_open_names_its_encoding`.
+
 ### G3 Shared readers
 One shared module, `scripts/pitstop_common.py`, plus the hook generation file, reads Claude Code's transcripts, session listings, plugin records and Pit Stop's own state the same way for every part of the plugin.
 
@@ -484,6 +490,10 @@ The helper `scripts/restart_at_break.py` types `/compact`, `/restart` or a short
 
 **G4.100 An old needs-you list says the helper has not run (open).** needs-you.md carries the time it was written; /pit-stop status and every line that shows the list say "not refreshed since <time>: the helper has not run" when it is older than two hours, so an old list never reads as "Nothing needs you". With G4.96. Row P256. Proof: `test_G4_100_a_needs_you_list_older_than_two_hours_says_the_helper_has_not_run`.
 
+**G4.101 On Windows an unreadable restart.json is said with a step that runs there (open).** needs_you.py and restart_at_break.py's read_settings() say, on Windows, what reads restart.json there and give one next step with the file's full path in double quotes, run as printed in PowerShell and Command Prompt; no "helper is stopped" where no helper runs. Row P260. Proof: `test_G4_101_on_windows_an_unreadable_restart_json_gets_words_and_a_step_that_run_there`.
+
+**G4.102 A restart the helper did not make is logged as that (open).** When the helper finds a session it asked to stop its jobs already on the new version, after a restart it did not make, its log says "<name>: found on <version>; not restarted by this helper" before any re-arm line; the re-arm stays as it is. Row P262. Proof: `test_G4_102_a_restart_the_helper_did_not_make_is_logged_as_that`.
+
 ### G5 Hook reload
 
 With `reload_plugins: true` in `restart.json`, the helper types `/reload-plugins` (no turn starts) into a session whose Pit Stop hooks are missing or of the wrong hook generation, at a break, and confirms it from the screen.
@@ -601,6 +611,16 @@ Pit Stop tells which way Claude Code was installed on a machine, which version a
 **G6.46 No tool asks Python's platform module.** `on_mac()` in `scripts/setup.py` and `machine()` in `scripts/install_method.py` read `sys.platform`. On Windows, under a ComSpec set to a bare name, `platform.system()` starts a `cmd.exe` from the current folder. No script or hook imports `platform`. The test runs setup's plan, the checkup and `setup --undo` whole, with every platform read recorded. Row P237. Proof: `test_G6_46_on_windows_no_tool_asks_pythons_platform_module`.
 
 **G6.47 A config.json that cannot be read never drops the owner's no.** `config_read()` in `scripts/pitstop_common.py` gives three answers: the switches, not there, or there and not read, with why; a byte-order mark is read past. `held_by_owner()` and `release_check_allowed()` in `scripts/install_method.py` and `update_claude_code()` in `scripts/restart_at_break.py` act on the third: no update, no release check, one log line. Row P269. Proof: `test_G6_47_a_config_json_that_cannot_be_read_never_drops_the_owners_no`.
+
+**G6.48 The newest is the newest of every source Pit Stop can read (open).** Where sessions run, the newest Claude Code is the newest of the sessions' own programs, what setup kept and the person's PATH where readable; none is called newest while a newer one is known; an unread source is named ("newest among the running sessions (the person's PATH was not read)"). /restart and its same-version skip are unchanged. Row P242. Proof: `test_G6_48_the_newest_is_the_newest_of_every_readable_source`.
+
+**G6.49 On macOS the checkup reads a session's program with lsof (open).** A session started as `claude` is named as the install and version it runs, by G2.45's lsof read; where lsof cannot read it, the line says "could not be read" with lsof's reason. "Another Claude Code is here" is said only when every running session's program was read and none runs that install. Row P261. Proof: `test_G6_49_on_macos_the_checkup_reads_a_sessions_program_with_lsof`.
+
+**G6.50 An npm-backend mise install with no program of its own is said (open).** Where mise holds Claude Code through its npm backend and the read finds no native program file in that install, setup and status say so and name one command, `mise use -g claude@latest`; a read that cannot be made is "could not be read"; no step needs a session. Row P268. Proof: `test_G6_50_an_npm_backend_install_with_no_program_of_its_own_is_said`.
+
+**G6.51 --leave-out says when it cannot tell which session it runs in (open).** Without a name, `setup --leave-out` that cannot tell its session says "could not tell which session this is (give the session's name)", never that it runs outside one; the old words stay only where it truly runs outside a session. Row P270. Proof: `test_G6_51_leave_out_says_when_it_cannot_tell_which_session`.
+
+**G6.52 --leave-out finds its session on Windows (open).** Without a name, `setup --leave-out` finds the session it runs in on Windows too, with no `ps` and with one that refuses `-o`; where it cannot tell, G6.51's words stand. Row P271. Proof: `test_G6_52_leave_out_finds_its_session_on_windows`.
 
 ### G7 Pit Stop keeps itself current
 
@@ -1069,6 +1089,8 @@ A codon or a PROMISES row counts as proven only by a test the runner collected a
 **G19.20 Python 3.14 (open).** Pit Stop runs on Python 3.14 as on the versions CI runs: the hooks, setup, the checkup and the tune. Row P191, filed: waits for a real report. Proof: `test_G19_20_python_3_14_runs_the_suite`.
 
 **G19.21 A filed row says it waits for a real report (open).** `tests/test_promises.py` refuses a filed row whose text, after "By the maintainer's word, " or "By the owner's word, " and the date, does not begin "waits for a real report." with a clause after it; a planted row like that, or one with the bare phrase, turns the test red, and the same row with phrase and clause passes. Row P202. Proof: `test_G19_21_a_filed_row_begins_waits_for_a_real_report`.
+
+**G19.22 A machine-wide Claude Code fails no test that does not start it (open).** The suite's guard tells a Claude Code installed for all users from one a test made: it fails only a test that tries to start it, by name. A Windows run ends with each red line matched by name to the row that owns it. Row P272. Proof: `test_G19_22_a_machine_wide_claude_fails_no_test_that_does_not_start_it`.
 
 ## Part 5. Milestones
 
