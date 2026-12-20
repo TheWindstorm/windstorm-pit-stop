@@ -69,12 +69,15 @@ Tell them plainly:
 ## The hooks (on when the plugin is enabled)
 - `hooks/precompact_wait_for_break.py` holds AUTOMATIC compaction while a tool call is in flight or its result is not yet answered. Claude Code can write that result a moment after it asks, so the hook first waits until the session's file has been still for 0.2 s (at most 1 s); a result written later than that can still be missed (seen once: 0.15 s). It never blocks a manual `/compact`, allows anything at or above the ceiling, and allows on any error. When an automatic compaction goes ahead it prints a keep-list for the summary. Log, counts only: `~/.claude/pit-stop/precompact.log`.
 - `hooks/session_start.py` adds a three-line checklist after a compaction, and starts the daily tune in the background when it is switched on.
+- Where no Python answers (on Windows, often only the Microsoft Store's app alias), no hook runs a script: each exits 0 and makes nothing. Only a session's start or resume says so, in one line from the shell: `Pit Stop: waiting for Python: ... say "install Python for Pit Stop" here`.
 - `hooks/stop_pit_stop.py` hands over a waiting background-jobs ask once, or shows the user one line when an update is waiting and fleet mode is not running.
 - `hooks/stop_pit_stop.py` also shows the person one line, once, a week after the first checkup.
 - Switches, in `~/.claude/pit-stop/config.json`: `checkup_reminder` (false = no week-later line), `auto_tune`, `tune_folders` (a list of folders: tune only these), `compact_instructions` (false, or a string of extra notes), `after_compact_note`, `nudge`.
 
 ## If you are the session being asked
 A message that starts "Pit Stop (this plugin's own hook, set up by your user)" at the end of your turn comes from this plugin's Stop hook. Do what it says: sort your background jobs; if any is real work in progress, change nothing and end your turn; otherwise list the ones you will start again in the file it names, stop them, and end your turn. Do not type `/restart` yourself.
+
+When the person says "install Python for Pit Stop": no Python 3.9 or newer runs here as the hooks look for it (`python3`, then `python`, then `py -3`). Tell them what to install and let them do it or say yes first: on Windows, Python from python.org (its installer's Install Now puts `py` on PATH; the Microsoft Store's app alias alone is not enough); on a Mac, python.org's installer or Homebrew; on Linux, the system's `python3` package. Then check that `<python> -I -c pass` answers (on Windows with the setting first, as above) and tell them to start a new session: the hooks find Python at the next start.
 
 ## Rules
 - Read before you change anything; show the dry run first.

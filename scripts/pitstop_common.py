@@ -9,6 +9,7 @@ import glob
 import json
 import os
 import re
+import shutil
 import stat
 import subprocess
 import sys
@@ -23,6 +24,12 @@ for _io in ((sys.stdout, sys.stderr, sys.stdin) if sys.platform == "win32" else 
         _io.reconfigure(encoding="utf-8", errors="replace")
     except Exception:   # noqa: BLE001  no stream (pythonw), or not a text stream: nothing to set
         pass
+# G6.45: on Windows a program is never looked for in the current folder (a project's own claude.cmd, or a node.cmd that
+# npm's claude.cmd would start). Windows' own switch, read by Command Prompt and Python 3.12 on; on_path() does the rest.
+if sys.platform == "win32":
+    os.environ["NoDefaultCurrentDirectoryInExePath"] = "1"
+
+
 # A reader that stops reading (`| head`, a closed hook pipe) never changes how a run ends: a write or flush that
 # finds it gone (BrokenPipeError; OSError EINVAL on Windows) points that stream at the null device and the run goes
 # on, so it ends with its own exit code, no traceback, and Python's own flush at exit finds nothing to fail on.
@@ -79,7 +86,8 @@ ASKS = os.path.join(STATE_DIR, "asks")             # background-jobs asks waitin
 SEEN = os.path.join(STATE_DIR, "seen")             # sessions whose Stop hook has run (the plugin is loaded there)
 HOLD = os.path.join(STATE_DIR, "restart", "hold")  # G4.79: a restart hold, written by a person or another tool
 # Every name Pit Stop itself writes at the top of STATE_DIR (G12.10). A test holds it against the code. A log
-# rotates to "<name>.1"; a settings copy is "<name>.bak-pitstop-<UTC time>". Anything else there is not ours.
+# rotates to "<name>.1"; a settings copy is "<name>.bak-pitstop-<UTC time>" (a later one in that second
+# adds -2, -3 ..., G3.16). Anything else there is not ours.
 STATE_NAMES = frozenset({"asks", "autotune.log", "bin", "checkup", "claude-path.json", "config.json", "folders",
                          "holds", "lanes", "machine-behind.json", "needs-you.md", "nudged", "precompact.log", "released.json",
                          "restart", "restart.json", "seen", "setup-undo.json", "started", "status.json", "stop.log", "tuned"})
@@ -120,7 +128,7 @@ def state_name_is_ours(name):
     base, dot, tail = name.rpartition(".")
     if dot and tail == "1" and base in STATE_NAMES:
         return True
-    m = re.fullmatch(r"(.+)\.bak-pitstop-\d{8}T\d{6}Z", name)
+    m = re.fullmatch(r"(.+)\.bak-pitstop-" + BAK_TAIL, name)
     return bool(m and m.group(1) in STATE_NAMES)
 
 # Claude Code's own idle compaction (settings key idleCompaction, on by default)
@@ -241,15 +249,53 @@ def tool_uses(entry):
     return [x for x in c if isinstance(x, dict) and x.get("type") == "tool_use"]
 
 
+class Unread(str):
+    """G12.80 (row P265): why a file could not be read: an error of the file system other than FileNotFoundError
+    (on Windows, WinError 448 from a junction it does not trust; a folder that cannot be searched). Never "not there"."""
+
+
+def os_why(e):
+    """An OSError in a few words: its kind, number and message (and Windows' own error number when it has one)."""
+    win = getattr(e, "winerror", None)
+    return (f"{type(e).__name__} {e.errno}: {e.strerror or e}" if e.errno is not None else f"{type(e).__name__}: {e}") \
+        + (f", WinError {win}" if win else "")
+
+
+def file_there(path):
+    """G12.80 (row P265): True, False, or Unread(why). Only FileNotFoundError means the file is not there:
+    os.path.exists() says False on ANY error, so a file that could not be read would be taken as one not there."""
+    try:
+        os.stat(path)
+        return True
+    except FileNotFoundError:
+        return False
+    except OSError as e:
+        return Unread(os_why(e))
+
+
+def not_read_said(path, why):
+    """The words for a file read_json_strict gave WHY for: could not be read (G12.80), or does not read as JSON."""
+    return (f"{path} could not be read ({why})" if isinstance(why, Unread)
+            else f"{path} does not read as a JSON object ({why or 'not an object'})")
+
+
 def read_json_strict(path):
-    """(data, None) for a file that parses, ({}, None) when it does not exist,
-    (None, reason) when it exists but cannot be read as JSON: callers that are
-    about to REWRITE the file must refuse then, or they would drop its contents."""
-    if not os.path.exists(path):
+    """(data, None) for a file that parses, ({}, None) when it is not there (FileNotFoundError only),
+    (None, reason) when it is there but cannot be read as JSON, and (None, Unread(why)) when it could not be read
+    at all (G12.80): callers that are about to back up or REWRITE the file must refuse then, or they would drop
+    its contents."""
+    there = file_there(path)
+    if there is False:
         return {}, None
+    if isinstance(there, Unread):
+        return None, there
     try:
         with open(path, encoding="utf-8") as f:   # G12.69: UTF-8 on every system, never Windows' code page
             return json.load(f), None
+    except FileNotFoundError:                     # gone since the stat: not there
+        return {}, None
+    except OSError as e:
+        return None, Unread(os_why(e))
     except Exception as e:
         return None, f"{type(e).__name__}: {str(e)[:80]}"
 
@@ -329,15 +375,35 @@ def write_person_json(path, data, new_mode=0o600):
     write_person_text(path, json.dumps(data, indent=2) + "\n", new_mode)
 
 
+BAK_TAIL = r"\d{8}T\d{6}Z(?:-[1-9][0-9]*)?"   # G3.16: <UTC second>, and -2, -3 ... for a later backup in that second
+
+
+def backup_order(name):
+    """G3.16: the sort key of a backup's name, oldest first: its UTC second, then its number in that second (none = 1)."""
+    stamp, dash, n = name.rpartition(".bak-pitstop-")[2].partition("-")
+    return stamp, int(n) if dash and n.isdigit() else 1
+
+
 def backup(path):
-    """Copy a file next to itself as <name>.bak-pitstop-<UTC time>; returns the backup path."""
+    """Copy a file next to itself as <name>.bak-pitstop-<UTC time>; returns the backup path. G3.16 (row P213): a name
+    already there is never written over: a later backup in the same second is <name>.bak-pitstop-<UTC time>-2, -3 ..."""
     if not os.path.exists(path):
         return None
     stamp = time.strftime("%Y%m%dT%H%M%SZ", time.gmtime())
-    dst = f"{path}.bak-pitstop-{stamp}"
     mode = os.stat(path).st_mode & 0o755          # the original's mode without group or other write (G12.12)
-    with open(path, "rb") as a, os.fdopen(os.open(dst, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, mode), "wb") as b:
-        b.write(a.read())
+    with open(path, "rb") as a:
+        data = a.read()
+    n = 1
+    while True:
+        dst = f"{path}.bak-pitstop-{stamp}" + (f"-{n}" if n > 1 else "")
+        try:
+            fd = os.open(dst, os.O_WRONLY | os.O_CREAT | os.O_EXCL, mode)
+        except FileExistsError:
+            n += 1
+            continue
+        break
+    with os.fdopen(fd, "wb") as b:
+        b.write(data)
     os.chmod(dst, mode)
     return dst
 
@@ -507,8 +573,8 @@ def newest_local_version(run_ok=True):
         import install_method as im
         link, real = im.find_claude()
         if not real:      # G6.30: no session and nothing kept: the claude the caller's PATH starts. Read for what is
-            import shutil  # said only; an update never acts on it (G6.19: which copy to update is not told then)
-            link = shutil.which("claude")
+            # said only; an update never acts on it (G6.19: which copy to update is not told then)
+            link = on_path("claude")
             real = os.path.realpath(link) if link else None
         if not real:
             return None
@@ -867,9 +933,34 @@ def running_build(pid):
     if deleted or not os.path.exists(path):
         return "gone", path
     base = os.path.basename(path)
-    if NATIVE_VERSIONS in path.replace(os.sep, "/") and re.fullmatch(r"\d+\.\d+\.\d+", base):
+    slashed = path.replace(os.sep, "/")
+    if NATIVE_VERSIONS in slashed and re.fullmatch(r"\d+\.\d+\.\d+", base):
         return "native", base
+    if NATIVE_VERSIONS in slashed:   # G2.50: a program inside the versions folder (macOS bundles from 2.1.350)
+        return bundle_version(path)
     return "other", base or path
+
+
+def bundle_version(path):
+    """G2.50, row P249: from Claude Code 2.1.350 on macOS, versions/<v> is a link into
+    versions/bundles/<v>@<id>/claude.app/Contents/MacOS/claude, and the process runs that file. ("native", v) by a
+    versions/<v> link whose real path is the program file, else by the bundle folder's name "<v>@<id>"; else
+    ("untold", why): never "other" for a file in the versions folder."""
+    slashed = path.replace(os.sep, "/")
+    root = slashed[: slashed.index(NATIVE_VERSIONS) + len(NATIVE_VERSIONS)]
+    try:
+        real = os.path.realpath(path)
+        for name in sorted(os.listdir(root)):
+            p = os.path.join(root, name)
+            if re.fullmatch(r"\d+\.\d+\.\d+", name) and os.path.islink(p) and os.path.realpath(p) == real:
+                return "native", name
+    except OSError:
+        pass
+    rest = slashed[len(root):].split("/")
+    m = re.fullmatch(r"(\d+\.\d+\.\d+)@[^/]+", rest[1]) if len(rest) > 1 and rest[0] == "bundles" else None
+    if m:
+        return "native", m.group(1)
+    return "untold", f"its program file is in Claude Code's versions folder in a layout not read here ({'/'.join(rest)})"
 
 
 def build_said(kind, what):
@@ -1041,17 +1132,61 @@ def sessions_folder():
     return "listed", bad
 
 
+def on_path(name, path=None):
+    """The program a person's own shell starts for NAME: the first PATH folder (PATH, or this process's) that holds it.
+    On Windows our own lookup (G6.45): Python's reads the current folder before PATH there, so a claude.cmd lying in a
+    project would be started. Only a folder named in full counts, and only a name PATHEXT says can be started."""
+    if sys.platform != "win32":
+        return shutil.which(name) if path is None else shutil.which(name, path=path)   # own lookup is for Windows only
+    exts = [e for e in (os.environ.get("PATHEXT") or ".COM;.EXE;.BAT;.CMD").split(";") if e]
+    names = ([name] if name.lower().endswith(tuple(e.lower() for e in exts)) else []) + [name + e for e in exts]
+    for d in (os.environ.get("PATH", "") if path is None else path).split(os.pathsep):
+        for n in names if d and os.path.isabs(d) else ():
+            if os.path.isfile(os.path.join(d, n)):
+                return os.path.join(d, n)
+    return None
+
+
+def by_full_path(cmd):
+    """CMD with its program by full path on Windows, where a bare name is looked for in the current folder first
+    (G6.45). FileNotFoundError where no PATH folder holds it, as for any program that is not there."""
+    if sys.platform != "win32":
+        return cmd
+    prog = cmd[0] if os.path.isabs(cmd[0]) else on_path(cmd[0])
+    if not prog or cmd_refused(prog):
+        raise FileNotFoundError(cmd[0])
+    return [prog, *cmd[1:]]
+
+
+_CMD_READS = re.compile(r"[^\w \\:/.\-~']")     # in a .cmd's path, Command Prompt can take any other character for its own
+
+
+def cmd_refused(prog):
+    """G6.44: why PROG is not started, or None. Windows runs a .cmd or .bat through Command Prompt, even from a list
+    call; in a folder named "a&b" the rest of the name runs as a command of its own and the call can end 0. A path with a
+    space is handed over in quotes: ( ) are then read as a name ("Program Files (x86)"), while npm's own claude.cmd still
+    breaks on & and ^ there, and % is read inside quotes too."""
+    if sys.platform != "win32" or not str(prog or "").lower().endswith((".cmd", ".bat")):
+        return None
+    odd = " ".join(sorted(set(_CMD_READS.findall(prog)) - set("()" if " " in prog else ""), key=lambda c: ("&()^%,=".find(c) % 99, c)))
+    return odd and (f"claude here is a {prog[-4:].lower()} file and its path holds {odd}, and Pit Stop starts a .cmd file only "
+                    "where its path has no sign Command Prompt could take for its own, so it was not started") or None
+
+
 def cli_sessions(timeout=30):
     """Rows from `claude agents --json`, the documented listing of running
     sessions (cwd, kind, name, pid, sessionId, startedAt, status), or None.
-    None, with nothing run, where the claude on PATH is mise's (G6.35); then CLI_NOT_READ says so."""
-    import shutil
+    None, with nothing run, where the claude on PATH is mise's (G6.35) or a .cmd that Command Prompt would misread
+    (G6.44); then CLI_NOT_READ says so."""
     global CLI_NOT_READ
     CLI_NOT_READ = None
     try:
-        prog = shutil.which("claude")
+        prog = on_path("claude")
     except Exception:   # noqa: BLE001 (no program found is the answer)
         prog = None
+    if cmd_refused(prog):
+        CLI_NOT_READ = f"The session list from claude was not read: {cmd_refused(prog)}; whether any session runs is not known"
+        return None
     if prog and runs_mise(prog):
         CLI_NOT_READ = CLI_MISE_SAID
         return None
@@ -1312,12 +1447,15 @@ def append_log(path, msg, max_bytes=5_000_000):
 
 
 def prune_backups(path, keep=3):
-    """Keep only the newest KEEP <path>.bak-pitstop-<UTC time> files (the daily tune would pile them up).
-    Only names exactly as backup() writes them (YYYYMMDDTHHMMSSZ) are counted or removed: a file of the
+    """Keep KEEP <path>.bak-pitstop-<UTC time> files (the daily tune would pile them up): the oldest and the newest
+    KEEP - 1. G3.17 (row P267): the oldest is the copy from before Pit Stop's first write, which may be the only place
+    a folder's own window and idle point are kept, so it is never removed.
+    Only names exactly as backup() writes them (YYYYMMDDTHHMMSSZ, and -2, -3 ... after it, G3.16) are counted or removed: a file of the
     person's that merely starts the same way is not ours (rule 23, G3.10)."""
-    mine = re.compile(re.escape(os.path.basename(path)) + r"\.bak-pitstop-\d{8}T\d{6}Z")
-    old = sorted(f for f in glob.glob(glob.escape(path) + ".bak-pitstop-*")
-                 if mine.fullmatch(os.path.basename(f)))[:-keep]
+    mine = re.compile(re.escape(os.path.basename(path)) + r"\.bak-pitstop-" + BAK_TAIL)
+    ours = sorted((f for f in glob.glob(glob.escape(path) + ".bak-pitstop-*")
+                   if mine.fullmatch(os.path.basename(f))), key=backup_order)
+    old = ours[1:len(ours) - (max(keep, 2) - 1)] if len(ours) > max(keep, 2) else []
     for f in old:
         try:
             os.remove(f)

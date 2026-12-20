@@ -197,7 +197,7 @@ def _hook_shell_finds(name, path):
     NAME (Git Bash on Windows looks for both), or None. Never the folder of the program asking: Windows itself, asked
     for a bare name, looks there first, and a hook never does."""
     for d in path.split(os.pathsep):
-        if not d:
+        if not os.path.isabs(d):      # never the current folder (G6.45)
             continue
         for n in (name + ".exe", name) if sys.platform == "win32" else (name,):
             f = os.path.join(d, n)

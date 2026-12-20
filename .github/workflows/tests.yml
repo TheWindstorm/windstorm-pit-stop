@@ -29,8 +29,8 @@ jobs:
         env:
           COLUMNS: "4096"
   windows-answers:
-    # The fourteen tests whose Windows answer counts only from a Windows run, by name, at the head to be tagged.
-    # Only these fourteen: the rest of the suite on Windows still has its known failures (tests not built for Windows
+    # The seventeen tests whose Windows answer counts only from a Windows run, by name, at the head to be tagged.
+    # Only these seventeen: the rest of the suite on Windows still has its known failures (tests not built for Windows
     # yet), so the whole Windows suite runs on its own branch until main gets it. GitHub's runner image, named.
     runs-on: windows-2025
     strategy:
@@ -59,9 +59,12 @@ jobs:
           "tests/test_pitstop.py::test_G19_10_the_python_floor_is_the_one_ci_runs_checked_first"
           "tests/test_pitstop.py::test_G10_3_the_trim_counts_what_it_drops_and_loses_no_link"
           "tests/test_pitstop.py::test_G10_4_the_trims_refusal_says_which_lines_and_what_to_do"
+          "tests/test_pitstop.py::test_G6_44_a_cmd_file_command_prompt_would_misread_is_not_started_and_why_is_said"
+          "tests/test_pitstop.py::test_G6_45_a_program_in_the_current_folder_is_never_taken_for_the_one_on_path"
+          "tests/test_pitstop.py::test_G6_45_on_windows_the_restart_helper_stops_before_anything"
         env:
           COLUMNS: "4096"
-      - run: echo "not run here - none beyond the fourteen; the other Windows tests are the known failures of tests not built for Windows yet, each named on its own branch"
+      - run: echo "not run here - none beyond the seventeen; the other Windows tests are the known failures of tests not built for Windows yet, each named on its own branch"
   macos:
     # Pit Stop runs on Macs: the whole suite on a named image (never macos-latest), on Apple's own python3 (3.9.6,
     # the floor; not a setup-python build) and on the newest Python supported. zsh, macOS's default shell, is here.

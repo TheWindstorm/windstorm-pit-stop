@@ -600,6 +600,8 @@ def apply(project, rec, metrics, lanes=None):
     if stop:
         raise SystemExit(f"refusing: {stop}; not changed")
     data, err = pc.read_json_strict(s)
+    if isinstance(err, pc.Unread):   # G12.80 (row P265): could not be read is never "not there"
+        raise SystemExit(f"NOT changed: {pc.not_read_said(s, err)}")
     if err:  # never rewrite a file we could not read: that would drop everything else in it
         raise SystemExit(f"refusing: {s} does not read as JSON ({err}); fix it or apply by hand")
     if not isinstance(data, dict):
@@ -672,7 +674,7 @@ def main():
                   f"({lane['prompts']} prompts, {lane['compactions']} compactions, topic change {lane['topic_change']})")
     if a.apply:
         s, b, prof = apply(a.project, rec, m, lanes)
-        pc.prune_backups(s)   # as autotune.py and setup.py do: the newest three copies (G3.9)
+        pc.prune_backups(s)   # as autotune.py and setup.py do: three copies, the oldest and the newest two (G3.9, G3.17)
         print(f"Applied: {s} (backup {b}); profile {prof}"
               + (f"; {len(lanes)} lane profile(s) in {pc.LANES}" if lanes else "")
               + ". Both points take effect at each session's next start (a restart counts); to move the window of a "

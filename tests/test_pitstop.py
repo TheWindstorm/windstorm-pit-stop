@@ -839,8 +839,9 @@ def test_G1_14_a_hook_whose_plugin_folder_is_gone_lets_claude_code_go_on(tmp_pat
 
 def test_G1_19_a_hook_goes_on_where_no_python_3_answers(tmp_path):
     """Released 0.6.3: where python3 does not answer and python is Python 2, "-I" is an unknown option and each hook
-    exits 2, which holds a compaction and keeps a turn from ending. Neither answering, the hook exits 0, says nothing
-    and makes nothing; a python that answers is run, and its own exit 2 comes through."""
+    exits 2, which holds a compaction and keeps a turn from ending. Neither answering, the hook exits 0 and makes
+    nothing, and says nothing but G1.22's one line at a session's start or resume (row P153); a python that answers is
+    run, and its own exit 2 comes through."""
     import shutil
     from _hookshell import posix_sh
     sh = posix_sh()
@@ -859,14 +860,78 @@ def test_G1_19_a_hook_goes_on_where_no_python_3_answers(tmp_path):
             with open(d / n, "w", newline="\n") as f:      # never \r\n on Windows: Git Bash would read "/bin/sh\r"
                 f.write(body)
             (d / n).chmod(0o755)
-        for event in ("PreCompact", "Stop", "SessionStart"):
+        for event, group in [(e, g) for e in ("PreCompact", "Stop", "SessionStart") for g in hooks[e]]:
             env = _child_env({"HOME": str(home), "CLAUDE_CONFIG_DIR": str(home / "cfg"), "CLAUDE_PLUGIN_ROOT": _hook_path(ROOT), "PATH": str(d),
                    "TMUX_TMPDIR": os.environ["TMUX_TMPDIR"]})
-            r = subprocess.run([sh, "-c", hooks[event][0]["hooks"][0]["command"]], input="{}",
+            r = subprocess.run([sh, "-c", group["hooks"][0]["command"]], input="{}",
                                capture_output=True, text=True, encoding="utf-8", env=env)
-            assert (r.returncode, r.stdout, r.stderr) == (0, "", ""), (name, event, r)
+            said = G1_22_LINE + "\n" if (event, group.get("matcher")) == ("SessionStart", "startup|resume") else ""
+            assert (r.returncode, r.stdout, r.stderr) == (0, said, ""), (name, event, r)
             assert os.listdir(home) == [], (name, event)
 
+
+
+# G1.22 (row P153): the one line a session's start prints where no Python answers, written by the shell alone. The
+# same bytes as Pit Board's line but for the name (both agreed 2026-12-14; its line sum with "Pit Board" 3c0df1edafd7fc7c).
+G1_22_WORDS = ('Pit Stop: waiting for Python: it found no Python 3 it can run, so this plugin does nothing yet. '
+               'Your next step: say "install Python for Pit Stop" here')
+G1_22_LINE = json.dumps({"systemMessage": G1_22_WORDS, "hookSpecificOutput": {
+    "hookEventName": "SessionStart", "additionalContext": G1_22_WORDS}}, separators=(",", ":"))
+
+
+def test_G1_22_where_no_python_answers_a_sessions_start_says_so(tmp_path):
+    """Row P153. Where no Python answers a hook (neither python3, python nor py -3; on Windows, the Store's app alias
+    alone), the SessionStart hook for a start or a resume prints one JSON line, from the shell alone, that names Pit
+    Stop, the cause and the one step, and exits 0; for /clear and a compaction it stays silent, as every other hook
+    does, and none makes anything. Where a Python 3 answers, that Python runs and the line is never printed."""
+    import hashlib
+    import shutil
+    from _hookshell import posix_sh
+    sh = posix_sh()
+    if sh is None and (os.name == "nt" or not shutil.which("sh")):
+        pytest.skip("needs a POSIX sh")
+    line = G1_22_LINE
+    assert line.isascii() and "'" not in line and len(line.encode()) == 401
+    assert hashlib.sha256(line.encode()).hexdigest()[:16] == "51f230b936c0a459"
+    assert hashlib.sha256(line.replace("Pit Stop", "Pit Board").encode()).hexdigest()[:16] == "3c0df1edafd7fc7c"
+    hooks = json.load(open(os.path.join(ROOT, "hooks", "hooks.json"), encoding="utf-8"))["hooks"]
+    starts = {g.get("matcher"): g["hooks"][0]["command"] for g in hooks["SessionStart"]}
+    assert set(starts) == {"startup|resume", "clear|compact"}, starts
+    two = "#!/bin/sh\ncase $1 in -I) echo 'Unknown option: -I' >&2; exit 2;; esac\nexit 0\n"
+    alias = "#!/bin/sh\necho 'Python was not found; run without arguments to install from the Microsoft Store' >&2\nexit 49\n"
+    worlds = {"neither": {}, "python 2 alone": {"python": two},
+              "the store alias alone": {"python3": alias, "python": alias, "py": alias}}
+    home = tmp_path / "home"
+    home.mkdir()
+
+    def run(d, cmd):
+        env = _child_env({"HOME": str(home), "CLAUDE_CONFIG_DIR": str(home / "cfg"), "CLAUDE_PLUGIN_ROOT": _hook_path(ROOT),
+                          "PATH": str(d), "TMUX_TMPDIR": os.environ["TMUX_TMPDIR"]})
+        return subprocess.run([sh, "-c", cmd], input="{}", capture_output=True, text=True, encoding="utf-8", env=env)
+
+    def world(name, files):
+        d = tmp_path / name.replace(" ", "-")
+        d.mkdir()
+        for n, body in files.items():
+            with open(d / n, "w", newline="\n") as f:
+                f.write(body)
+            (d / n).chmod(0o755)
+        return d
+    for name, files in worlds.items():
+        d = world(name, files)
+        r = run(d, starts["startup|resume"])
+        assert (r.returncode, r.stdout, r.stderr) == (0, line + "\n", ""), (name, r)
+        said = json.loads(r.stdout)
+        assert said["systemMessage"] == said["hookSpecificOutput"]["additionalContext"] == G1_22_WORDS
+        for event, cmd in [("SessionStart clear|compact", starts["clear|compact"])] + [
+                (e, g["hooks"][0]["command"]) for e in ("PreCompact", "Stop") for g in hooks[e]]:
+            r = run(d, cmd)
+            assert (r.returncode, r.stdout, r.stderr) == (0, "", ""), (name, event, r)
+        assert os.listdir(home) == [], name
+    ran = tmp_path / "ran"
+    d = world("python 3 answers", {"python3": f"#!/bin/sh\n[ \"$2\" = -c ] && exit 0\necho \"$@\" >> '{ran}'\nexit 0\n"})
+    r = run(d, starts["startup|resume"])
+    assert (r.returncode, r.stdout) == (0, "") and "session_start.py" in ran.read_text(), r
 
 
 MANAGER_OFF = "export PYTHON_MANAGER_AUTOMATIC_INSTALL=0; "
@@ -5111,7 +5176,7 @@ def test_G6_19_the_claude_named_is_the_one_sessions_run(tmp_path, monkeypatch):
         monkeypatch.setattr(pc, k, v)
     monkeypatch.setenv("PATH", f"{npm_bin}{os.pathsep}{os.environ['PATH'].split(os.pathsep)[0]}")   # the timer's: npm first
     shutil_which = sh.which
-    monkeypatch.setattr(im.shutil, "which", lambda n, path=None: None if n == "claude" and path and "stubs" in path
+    monkeypatch.setattr(sh, "which", lambda n, path=None: None if n == "claude" and path and "stubs" in path
                         else shutil_which(n, path=path))
     rel = dict(now=1000, fetch=lambda ch: "2.1.333", allowed=True, write=False)
     procs = []
@@ -5617,7 +5682,7 @@ def _undo_home(tmp_path, monkeypatch):
         no_cron if cmd[:2] == ["crontab", "-l"] else timer(cmd) if cmd[:1] == ["systemctl"]
         else busctl_standin.answer(cmd, unit_dir=su.UNIT_DIR) if cmd[:1] == ["busctl"] else None))
     monkeypatch.setattr(su, "tmux_servers", lambda: {})
-    monkeypatch.setattr(su.platform, "system", lambda: "Linux")
+    monkeypatch.setattr(su, "on_mac", lambda: False)
     monkeypatch.setattr(su.shutil, "which", lambda n: "/usr/bin/" + n)
     monkeypatch.setattr(im, "machine", lambda *a, **k: (_ for _ in ()).throw(OSError("not read in a test")))
     monkeypatch.setattr(pc, "live_sessions", lambda *a, **k: ([], "registry"))
@@ -6403,6 +6468,86 @@ def test_G12_54_a_settings_file_keeps_its_mode_and_a_link_stays_a_link(tmp_path,
     assert "The file keeps the mode it has" in readme and "The file and its backups end without" not in readme
 
 
+def _plant_unreadable(monkeypatch, paths, err):
+    """G12.80: the paths answer a stat with ERR and an open with OSError 22, as a folder behind a junction Windows
+    does not trust answered on a Windows 11 seat (WinError 448). lstat is left alone. Returns the undo."""
+    import builtins
+    want = {os.path.abspath(os.fspath(p)) for p in paths}
+    hit = lambda p: isinstance(p, (str, os.PathLike)) and os.path.abspath(os.fspath(p)) in want
+    real = {"stat": os.stat, "open": os.open, "bopen": builtins.open}
+
+    def stat(p, *a, **k):
+        if hit(p):
+            raise err
+        return real["stat"](p, *a, **k)
+
+    def osopen(p, *a, **k):
+        if hit(p):
+            raise OSError(22, "Invalid argument", os.fspath(p))
+        return real["open"](p, *a, **k)
+
+    def bopen(p, *a, **k):
+        if hit(p):
+            raise OSError(22, "Invalid argument", os.fspath(p))
+        return real["bopen"](p, *a, **k)
+    monkeypatch.setattr(os, "stat", stat)
+    monkeypatch.setattr(os, "open", osopen)
+    monkeypatch.setattr(builtins, "open", bopen)
+
+    def undo():
+        monkeypatch.setattr(os, "stat", real["stat"])
+        monkeypatch.setattr(os, "open", real["open"])
+        monkeypatch.setattr(builtins, "open", real["bopen"])
+    return undo
+
+
+@pytest.mark.parametrize("err", [PermissionError(13, "Permission denied"),
+                                 OSError(22, "The path cannot be traversed because it contains an untrusted mount "
+                                         "point", None, 448)], ids=["PermissionError", "WinError448"])
+def test_G12_80_a_settings_file_that_could_not_be_read_is_never_written(tmp_path, monkeypatch, capsys, err):
+    """Row P265 (read in code 2026-12-18; WinError 448 seen once on one Windows 11 seat): a settings file that could
+    not be read was taken as one not there (os.path.exists says False on any error), so setup --apply wrote
+    settings.json holding one key and backed up nothing. Through setup --apply (settings.json, config.json, a tuned
+    folder's settings.local.json), --no-auto-tune and --undo: nothing written, no backup, "could not be read" said,
+    and no line says a setting is off or gone."""
+    h = _undo_home(tmp_path, monkeypatch)
+    sp, cfg, local = str(h["sp"]), str(h["st"] / "config.json"), h["local"]
+    files = (sp, cfg, local)
+
+    def snap():
+        return {p: open(p, "rb").read() for p in files}, sorted(
+            x for p in files for x in glob.glob(glob.escape(p) + ".bak-pitstop-*"))
+
+    def run(*words):
+        undo = _plant_unreadable(monkeypatch, files, err)
+        try:
+            return _setup_out(h, monkeypatch, capsys, *words)
+        finally:
+            undo()
+    before = snap()
+    out = run("--apply")                                            # setup's road, tuning ON: config.json written
+    assert snap() == before, out
+    for p in files:
+        assert f"NOT changed: {p} could not be read (" in out, (p, out)
+    assert not glob.glob(os.path.join(glob.escape(os.path.dirname(sp)), "*.tmp-pitstop")), out
+    out = run("--apply", "--no-auto-tune")
+    assert snap() == before, out
+    assert "config.json could not be read" in out and "daily tuning is off" not in out, out
+    # undo after a real setup: the three files could not be read, so nothing is put back or said to be gone
+    _setup_out(h, monkeypatch, capsys, "--apply", "--no-auto-tune")
+    before = snap()
+    out = run("--undo")
+    assert snap() == before, out
+    assert f"3. config.json: NOT changed: {cfg} could not be read (" in out, out
+    assert f": NOT changed: {sp} could not be read (" in out and "4. marketplace entry" in out, out
+    assert f"NOT changed: {local} could not be read (" in out, out
+    for word in ("nothing setup changed", "gone from", "its settings file is gone", "not set in this folder now"):
+        assert word not in out, (word, out)
+    # a file that is really not there is still made as before
+    os.remove(cfg)
+    _setup_out(h, monkeypatch, capsys, "--apply")
+    assert json.loads(open(cfg).read()).get("auto_tune") is True
+
 
 def test_G12_33_undo_names_by_path_everything_it_leaves(tmp_path, monkeypatch, capsys):
     """Row P46 (seen 2026-11-25 on a stock guest): undo's last line says what stayed is named above, and the backups
@@ -6593,7 +6738,7 @@ def test_G12_36_setup_prints_no_command_the_same_refusal_refuses(tmp_path, monke
     and the way off."""
     h = _undo_home(tmp_path, monkeypatch)
     su = h["su"]
-    monkeypatch.setattr(su.platform, "system", lambda: "Darwin")
+    monkeypatch.setattr(su, "on_mac", lambda: True)
     R = subprocess.CompletedProcess
 
     def launchd(code, after=113):
@@ -6655,7 +6800,7 @@ def test_G12_64_on_a_mac_setup_names_the_login_items_entry(tmp_path, monkeypatch
     assert "--undo" in want[1] and want[1].index("run: ") < len(want[1]) - len(su.own_command("--undo"))   # command first, whole
     for x in want:
         assert not re.search(r"(?<!if it )\b(is|was) (switched )?(on|off)\b", x), x   # the switch's state never said as read
-    monkeypatch.setattr(su.platform, "system", lambda: "Darwin")
+    monkeypatch.setattr(su, "on_mac", lambda: True)
     R = subprocess.CompletedProcess
     monkeypatch.setattr(su, "run", lambda cmd, timeout=30, env=None: R(cmd, 0 if cmd[:2] == ["launchctl", "bootstrap"]
                                                                        else 113, "", "Bad request.\n"))
@@ -6679,9 +6824,9 @@ def test_G12_64_on_a_mac_setup_names_the_login_items_entry(tmp_path, monkeypatch
     monkeypatch.setattr(su, "ours", lambda f: False)
     assert su.login_items_lines() == []                                        # not Pit Stop's file: nothing said
     monkeypatch.setattr(su, "ours", lambda f: True)
-    monkeypatch.setattr(su.platform, "system", lambda: "Linux")
+    monkeypatch.setattr(su, "on_mac", lambda: False)
     assert su.login_items_lines() == []
-    monkeypatch.setattr(su.platform, "system", lambda: "Darwin")
+    monkeypatch.setattr(su, "on_mac", lambda: True)
     os.remove(su.PLIST)
     assert su.login_items_lines() == []                                        # no launch agent: nothing to say
     open(su.PLIST, "w").write("x")
@@ -6789,7 +6934,7 @@ def _last_run_world(tmp_path, monkeypatch, system="Linux", ours=True):
     monkeypatch.setattr(su, "UNIT_DIR", str(units))
     monkeypatch.setattr(su, "PLIST", str(plist))
     monkeypatch.setattr(su, "UNDO", str(tmp_path / "setup-undo.json"))
-    monkeypatch.setattr(su.platform, "system", lambda: system)
+    monkeypatch.setattr(su, "on_mac", lambda: system == "Darwin")
     f = plist if system == "Darwin" else units / "pit-stop-restart.service"
     f.write_text("a made file of setup's, pit-stop-restart\n")
     if ours:
@@ -6934,7 +7079,7 @@ def _off_world(tmp_path, monkeypatch, system="Linux"):
     for mod, k, v in ((pc, "STATE_DIR", str(st)), (pc, "CONFIG", str(st / "config.json")), (su, "UNDO", str(st / "setup-undo.json")),
                       (su, "BIN", str(bin_)), (su, "UNIT_DIR", str(units)), (su, "PLIST", str(plist)),
                       (su, "already_scheduled", lambda: []), (su, "schedule_read", lambda *a, **k: ([], [], [])),
-                      (su.platform, "system", lambda: system), (su.sys, "orig_argv", ["python3", "-I", "/x/setup.py", "--undo"])):
+                      (su, "on_mac", lambda: system == "Darwin"), (su.sys, "orig_argv", ["python3", "-I", "/x/setup.py", "--undo"])):
         monkeypatch.setattr(mod, k, v, raising=False)
     for f in [*files, bin_]:
         f.write_text("setup wrote this\n")
@@ -7481,7 +7626,7 @@ def test_G4_36_herdr_is_opt_in_tmux_wins_and_a_missing_herdr_changes_nothing(tmp
         calls.append(argv)
         return _Run(listed)
     monkeypatch.setattr(rab.subprocess, "run", run)
-    monkeypatch.setattr(rab.shutil, "which", lambda n: None)
+    monkeypatch.setattr(shutil, "which", lambda n: None)
     monkeypatch.setenv("HOME", str(tmp_path))                         # no ~/.local/bin/herdr
     # off unless switched on: missing key, false, null; nothing is run
     for cfg in ({}, {"herdr": False}, {"herdr": None}, {"herdr": ""}):
@@ -7494,7 +7639,7 @@ def test_G4_36_herdr_is_opt_in_tmux_wins_and_a_missing_herdr_changes_nothing(tmp
     local.write_text("#!/bin/sh\n")
     local.chmod(0o755)
     assert rab.herdr_bin({"herdr": True}) == str(local)
-    monkeypatch.setattr(rab.shutil, "which", lambda n: "/usr/bin/herdr")
+    monkeypatch.setattr(shutil, "which", lambda n: "/usr/bin/herdr")
     assert rab.herdr_bin({"herdr": True}) == "/usr/bin/herdr" and rab.herdr_bin({"herdr": "/opt/h"}) == "/opt/h"
     assert rab.herdr_targets({"herdr": "/opt/h"}) == {SID + "01": "herdr://w1:p1", SID + "03": "herdr://w1:p3"}
     assert calls[-1] == ["/opt/h", "agent", "list"]
@@ -7643,8 +7788,8 @@ def test_G3_9_optimize_apply_keeps_three_backups(tmp_path, monkeypatch):
     monkeypatch.setattr(sys, "argv", ["optimize.py", "--project", proj, "--apply"])
     assert op.main() == 0
     kept = sorted(glob.glob(glob.escape(s) + ".bak-pitstop-*"))
-    assert len(kept) == 3                                            # 5 old + 1 new: the 3 oldest went
-    assert kept[0].endswith("20260103T000000Z") and kept[1].endswith("20260104T000000Z")
+    assert len(kept) == 3                                            # 5 old + 1 new: the oldest and the newest two kept (changed by P267 / G3.17)
+    assert kept[0].endswith("20260100T000000Z") and kept[1].endswith("20260104T000000Z")
     assert os.path.exists(other + ".bak-pitstop-20260101T000000Z")    # another file's copy is never touched
     with open(s) as f:
         assert json.load(f)["env"]["KEEP_ME"] == "1"
@@ -7670,6 +7815,88 @@ def test_G3_16_a_backup_never_overwrites_an_earlier_backup(tmp_path, monkeypatch
     kept = {open(b, "rb").read() for b in glob.glob(glob.escape(str(sp)) + ".bak-pitstop-*")}
     assert before in kept                     # the copy from before setup is still there
     assert applied in kept                    # and the one undo made of the applied file
+
+
+
+def test_G3_16_a_later_backup_in_one_second_is_kept_and_sorted_after_the_first(tmp_path, monkeypatch):
+    """Row P213: backups made in one second are <name>.bak-pitstop-<second>, -2, -3 ...; none is written over, prune
+    keeps the newest by second and then by that number (-10 after -9), and only those names are ours."""
+    import time as _t
+    import pitstop_common as pc
+    s = tmp_path / "settings.json"
+    real_gmtime, held = _t.gmtime, _t.time()
+    monkeypatch.setattr(_t, "gmtime", lambda secs=None: real_gmtime(held if secs is None else secs))
+    made = []
+    for i in range(11):
+        s.write_text(str(i))
+        made.append(pc.backup(str(s)))
+    assert len(set(made)) == 11                                           # eleven names, none written over
+    assert [open(b).read() for b in made] == [str(i) for i in range(11)]
+    stamp = made[0].rpartition(".bak-pitstop-")[2]
+    assert [os.path.basename(b) for b in made[1:3]] == [f"settings.json.bak-pitstop-{stamp}-2", f"settings.json.bak-pitstop-{stamp}-3"]
+    assert sorted(made, key=pc.backup_order) == made                      # -10 sorts after -9, the first before -2
+    theirs = [tmp_path / f"settings.json.bak-pitstop-{stamp}-{x}" for x in ("0", "01", "x", "2.old")]
+    for f in theirs:
+        f.write_text("the person's")
+    pc.prune_backups(str(s), keep=3)
+    assert all(f.exists() for f in theirs)                                # not ours: never removed
+    assert [b for b in made if os.path.exists(b)] == [made[0]] + made[-2:]   # the oldest and the newest two (changed by P267 / G3.17)
+    assert not any(os.path.exists(b) for b in made[1:-2])
+    assert pc.state_name_is_ours(f"config.json.bak-pitstop-{stamp}-2")
+    assert not any(pc.state_name_is_ours(f"config.json.bak-pitstop-{stamp}-{x}") for x in ("0", "01", "x"))
+
+def test_G3_17_backup_pruning_keeps_the_oldest_backup(tmp_path, monkeypatch):
+    """Row P267 (seen 2026-12-18 on a lab home, at the 0.6.5 head and in v0.6.4.1): daily tuning writes a folder's
+    settings.local.json on every run and prune_backups() kept only the newest three, so the 4th write deleted the one
+    backup that held the person's own window and idle point. Pruning keeps the oldest of Pit Stop's backups and the
+    newest two; a person's own files that only look like ours are never counted or removed."""
+    import glob
+    import re
+    import time as _t
+    pc, op, proj = _history(tmp_path, monkeypatch)
+    sdir = os.path.join(proj, ".claude")
+    os.makedirs(sdir)
+    s = os.path.join(sdir, "settings.local.json")
+    clock = [_t.time() - 30 * 86400]
+    real_gmtime = _t.gmtime
+    monkeypatch.setattr(_t, "gmtime", lambda secs=None: real_gmtime(clock[0] if secs is None else secs))
+    rec = {"window": 300_000, "idle_point": 150_000, "ceiling": 500_000, "context_limit": 1_000_000,
+           "why": [], "model_effort_suggestions": []}
+
+    def daily(n):                                       # what autotune.main() does on each daily run
+        for day in range(n):
+            clock[0] += 86400
+            op.apply(proj, dict(rec, idle_point=150_000 if day % 2 else 100_000), {})
+            pc.prune_backups(s)
+            ours = sorted((f for f in glob.glob(glob.escape(s) + ".bak-pitstop-*")
+                           if re.fullmatch(r"settings\.local\.json\.bak-pitstop-" + pc.BAK_TAIL, os.path.basename(f))),
+                          key=pc.backup_order)                  # Pit Stop's own names only, as prune counts them
+            yield ours
+
+    own = {"env": {pc.WINDOW_ENV: "400000", pc.IDLE_ENV: "250000", "MY_OWN": "x"}, "permissions": {"allow": ["Bash(ls)"]}}
+    with open(s, "w") as f:
+        json.dump(own, f)
+    for ours in daily(5):
+        assert len(ours) <= 3
+        first = json.load(open(ours[0]))
+        assert first["env"][pc.WINDOW_ENV] == "400000" and first["env"][pc.IDLE_ENV] == "250000"   # still kept
+    now = json.load(open(s))
+    assert now["env"]["MY_OWN"] == "x" and now["permissions"] == own["permissions"]
+
+    # The oldest backup is one made before daily tuning's first write; the person's own look-alikes stay and never count.
+    for f in glob.glob(glob.escape(s) + ".bak-pitstop-*"):
+        os.remove(f)
+    with open(s, "w") as f:
+        json.dump(own, f)
+    earlier = pc.backup(s)
+    theirs = {os.path.join(sdir, "settings.local.json.bak-pitstop-mine"): "the person's own",
+              os.path.join(sdir, "settings.local.json.bak"): "the person's too"}
+    for f, text in theirs.items():
+        with open(f, "w") as h:
+            h.write(text)
+    for ours in daily(5):
+        assert ours[0] == earlier and len(ours) <= 3
+    assert all(open(f).read() == text for f, text in theirs.items())
 
 
 def test_G1_16_readme_says_claude_code_asks_before_the_window():
@@ -8071,7 +8298,7 @@ def test_G3_10_prune_removes_only_backups_pit_stop_wrote(tmp_path):
     pc.prune_backups(str(s), keep=3)
     assert all(f.exists() for f in theirs)                                          # not ours: never removed
     left = sorted(f.name for f in s.parent.iterdir() if f.name.startswith(s.name + ".bak-pitstop-2026010") and f not in theirs)
-    assert left == [f"{s.name}.bak-pitstop-2026010{i}T000000Z" for i in (2, 3, 4)]   # ours: newest three kept
+    assert left == [f"{s.name}.bak-pitstop-2026010{i}T000000Z" for i in (0, 3, 4)]   # ours: the oldest and the newest two kept (changed by P267 / G3.17)
 
 
 def test_G12_10_undo_names_only_what_pit_stop_wrote(tmp_path, monkeypatch, capsys):
@@ -8116,7 +8343,7 @@ def test_G12_11_undo_removes_only_timer_files_setup_wrote(tmp_path, monkeypatch)
         monkeypatch.setattr(mod, k, v)
     ran = []
     monkeypatch.setattr(su, "run", lambda cmd, timeout=30: ran.append(cmd) or None)
-    monkeypatch.setattr(su.platform, "system", lambda: "Linux")
+    monkeypatch.setattr(su, "on_mac", lambda: False)
     monkeypatch.setattr(su, "already_scheduled", lambda: [])
     svc, tmr = units / "pit-stop-restart.service", units / "pit-stop-restart.timer"
     timer = _timer_world()
@@ -9002,7 +9229,7 @@ def test_G12_22_launchd_answers_as_seen(tmp_path, monkeypatch):
     import setup as su
     plist = tmp_path / "ai.thewindstorm.pit-stop-restart.plist"
     plist.write_text("<plist/>")
-    monkeypatch.setattr(su.platform, "system", lambda: "Darwin")
+    monkeypatch.setattr(su, "on_mac", lambda: True)
     monkeypatch.setattr(su, "PLIST", str(plist))
     seen = {"loaded": (0, "gui/501/ai.thewindstorm.pit-stop-restart = {", "", "running"),
             "not loaded": (113, "", 'Bad request.\nCould not find service "ai.thewindstorm.pit-stop-restart" in domain '
@@ -9100,7 +9327,7 @@ def test_G12_23_nothing_setup_writes_names_a_plugin_cache_folder(tmp_path, monke
     sys.path.insert(0, os.path.join(ROOT, "scripts"))
     import setup as su
     plist = tmp_path / "LaunchAgents" / "ai.thewindstorm.pit-stop-restart.plist"
-    monkeypatch.setattr(su.platform, "system", lambda: "Darwin")
+    monkeypatch.setattr(su, "on_mac", lambda: True)
     monkeypatch.setattr(su, "PLIST", str(plist))
     monkeypatch.setattr(su, "run", lambda c, t=30, env=None: subprocess.CompletedProcess(c, 0, "", ""))
     assert su.install_timer(5, True) is True
@@ -9161,7 +9388,7 @@ def test_G12_26_setup_loads_the_job_file_it_wrote_over_a_job_already_loaded(tmp_
     that work, in order. A job that is not loaded is loaded as before, with no bootout."""
     sys.path.insert(0, os.path.join(ROOT, "scripts"))
     import setup as su
-    monkeypatch.setattr(su.platform, "system", lambda: "Darwin")
+    monkeypatch.setattr(su, "on_mac", lambda: True)
     monkeypatch.setattr(su, "PLIST", str(tmp_path / "LaunchAgents" / "ai.thewindstorm.pit-stop-restart.plist"))
     monkeypatch.setattr(su.time, "sleep", lambda s: None)
     uid, label = os.getuid(), su.LAUNCHD_LABEL
@@ -9272,7 +9499,7 @@ def test_G12_28_the_services_time_limit_is_above_the_runs_longest_road(tmp_path,
     monkeypatch.setattr(su, "UNIT_DIR", str(tmp_path / "units"))
     monkeypatch.setattr(su, "UNDO", str(tmp_path / "setup-undo.json"))
     monkeypatch.setattr(su, "BIN", str(tmp_path / "bin" / "pit-stop-restart"))
-    monkeypatch.setattr(su.platform, "system", lambda: "Linux")
+    monkeypatch.setattr(su, "on_mac", lambda: False)
     monkeypatch.setattr(su, "run", lambda cmd, timeout=30, env=None: subprocess.CompletedProcess(cmd, 0, "", ""))
     assert su.install_timer(5, True) is True
     unit = (tmp_path / "units" / "pit-stop-restart.service").read_text()
@@ -9376,7 +9603,7 @@ def test_G12_48_the_launch_agent_and_its_lines_hold_each_value_whole(tmp_path, m
     import setup as su
     agents = tmp_path / f"La{c}unch"
     py, binp, path = f"/op{c}t/python3", str(tmp_path / f"b{c}in" / "pit-stop-restart"), f"/us{c}r/bin:/bin"
-    monkeypatch.setattr(su.platform, "system", lambda: "Darwin")
+    monkeypatch.setattr(su, "on_mac", lambda: True)
     monkeypatch.setattr(su, "PLIST", str(agents / "ai.thewindstorm.pit-stop-restart.plist"))
     monkeypatch.setattr(su, "BIN", binp)
     monkeypatch.setattr(su, "UNDO", str(tmp_path / "setup-undo.json"))
@@ -9815,7 +10042,7 @@ def test_G12_49_launchd_answers_as_printed(tmp_path, monkeypatch):
     sys.path.insert(0, os.path.join(ROOT, "scripts"))
     import setup as su
     binp = str(tmp_path / "pit space" / "pit-stop-restart")
-    monkeypatch.setattr(su.platform, "system", lambda: "Darwin")
+    monkeypatch.setattr(su, "on_mac", lambda: True)
     monkeypatch.setattr(su, "PLIST", str(tmp_path / "ai.thewindstorm.pit-stop-restart.plist"))
     monkeypatch.setattr(su, "BIN", binp)
     monkeypatch.setattr(su, "timer_path", lambda: "/usr/bin:/bin")
@@ -10766,6 +10993,34 @@ def test_G12_66_on_windows_setups_plan_runs_to_its_end(monkeypatch, capsys):
     code = su.main()
     out = capsys.readouterr().out
     assert code == 0 and "Traceback" not in out and "has no attribute" not in out, out
+
+
+@pytest.mark.parametrize("kind", ["systemd", "launchd", "launchd-not-setups"])
+def test_G12_67_on_windows_undo_runs_to_its_end_without_a_unix_account_call(tmp_path, monkeypatch, capsys, kind):
+    """Row P143 (read 2026-12-04 in the code of 0.6.4's release head): on Windows, an undo that finds Pit Stop-marked
+    systemd unit files (a home copied from Linux) or a launch agent (from a Mac) built its run-again line and the
+    agent's job name with os.getuid(), which Windows does not have, and stopped there with an AttributeError. On
+    Windows undo names each such file by path, says it does not switch it off there, calls no Unix account function
+    and no systemctl or launchctl, and runs to its end."""
+    import pitstop_common as pc
+    w = _off_world(tmp_path, monkeypatch, "Linux" if kind == "systemd" else "Darwin")
+    su = w["su"]
+    if kind == "launchd-not-setups":
+        w["files"][0].write_text("a person's own launch agent\n")              # same name, not setup's
+    monkeypatch.delattr(su.os, "getuid", raising=False)
+    monkeypatch.setattr(su.sys, "platform", "win32")
+    ran = []
+    monkeypatch.setattr(su, "run", lambda cmd, *a, **k: ran.append(cmd))   # None: what run() gives where no such program is
+    rc, out = _off_undo(w, monkeypatch, capsys)
+    assert rc == 0 and "Traceback" not in out and "has no attribute" not in out and "NOT taken off" not in out, out
+    assert not [c for c in ran if c and c[0] in ("systemctl", "launchctl")], ran
+    step = [x for x in out.splitlines() if x.startswith("1. timer: ")]
+    assert len(step) == 1, out
+    for f in w["files"]:
+        assert str(f).replace(pc.HOME, "~") in step[0] and f.exists(), (f, out)    # named by path, left as it is
+    assert "Windows does not run" in step[0] and "does not switch it off here" in step[0], step[0]
+    assert "gui/" not in out and "/run/user/" not in out, out                       # no account number anywhere
+    assert [x for x in out.splitlines() if x.startswith("5. folders")], out          # to its end
 
 
 def test_G4_86_the_version_last_checked_is_never_called_the_newest(tmp_path, monkeypatch, capsys):
@@ -11951,7 +12206,7 @@ def test_G12_61_fleet_setup_asks_before_its_first_write(tmp_path, monkeypatch, c
     assert "systemctl gave no answer" in out and "crontab -e" in out and h["su"].helper_command("--live") in out, out
     # a Mac whose launchctl gives no answer: the same stop
     h, go = _fleet_home(tmp_path / "mac", monkeypatch, capsys)
-    monkeypatch.setattr(h["su"].platform, "system", lambda: "Darwin")
+    monkeypatch.setattr(h["su"], "on_mac", lambda: True)
     monkeypatch.setattr(h["su"], "run", lambda cmd, timeout=30, env=None: h["ran"].append(cmd) or (
         subprocess.CompletedProcess(cmd, 1, "", "no crontab for x\n") if cmd[:2] == ["crontab", "-l"] else None))
     rc, out, tb = go("--fleet", "--apply")
@@ -11960,6 +12215,47 @@ def test_G12_61_fleet_setup_asks_before_its_first_write(tmp_path, monkeypatch, c
     h, go = _fleet_home(tmp_path / "ok", monkeypatch, capsys)
     rc, out, tb = go("--fleet", "--apply")
     assert tb == "" and "4. launcher" in out and os.path.exists(str(h["bin_"])), out
+
+
+def test_G12_76_a_systemd_file_in_a_mac_home_does_not_stop_setup(tmp_path, monkeypatch, capsys):
+    """Row P196. Read 2026-12-10 in the rows code: setup looked for systemd unit files under ~/.config/systemd/user on
+    every system, so on a Mac a home holding such a file (carried over from Linux) that names the helper read as
+    "something already schedules the restart helper": no launch agent was written, and the line pointed at launchctl
+    for a systemd timer. On a Mac setup reads only launchd and crontab for what runs the helper; the systemd file is
+    named as one macOS does not run, and step 6 goes on to the launch agent."""
+    if sys.platform == "win32":
+        return
+    h, go = _fleet_home(tmp_path / "mac", monkeypatch, capsys)
+    su = h["su"]
+    os.makedirs(su.UNIT_DIR, exist_ok=True)
+    unit = os.path.join(su.UNIT_DIR, "pit-stop-restart.service")
+    with open(unit, "w") as f:
+        f.write("[Service]\nExecStart=/usr/bin/python3 -I /home/x/.claude/pit-stop/bin/pit-stop-restart --live\n"
+                "# restart_at_break.py\n")
+    monkeypatch.setattr(su, "on_mac", lambda: True)
+    monkeypatch.setattr(su, "PLIST", str(tmp_path / "mac" / "LaunchAgents" / "ai.thewindstorm.pit-stop-restart.plist"))
+    no_cron = subprocess.CompletedProcess(["crontab", "-l"], 1, "", "no crontab for x\n")
+    monkeypatch.setattr(su, "run", lambda cmd, timeout=30, env=None: h["ran"].append(cmd) or (
+        no_cron if cmd[:2] == ["crontab", "-l"] else subprocess.CompletedProcess(cmd, 113, "", "Bad request.\n")
+        if cmd[:2] == ["launchctl", "print"] else None))
+    hits, unread, _ = su.schedule_read()
+    assert unit not in hits and unit not in unread, (hits, unread)
+    assert su.already_scheduled() == [], su.already_scheduled()
+    rc, out, tb = go("--fleet")
+    assert tb == "", tb
+    assert "something already schedules the restart helper" not in out, out
+    assert "pit-stop-restart.service" in out and "macOS does not run" in out, out
+    assert "launchctl print gui/" not in out or ".timer" not in out, out
+    assert "ai.thewindstorm.pit-stop-restart.plist (launchd" in out.split("6. timer:", 1)[1], out   # the agent is planned
+    # the no-plugin road (seen 2026-12-17 on a Mac, macOS 27.2.1: "Left as it is, from an earlier install: ...service:
+    # it names a version folder directly"): the same file is named as one macOS does not run there too, never dropped
+    os.remove(os.path.join(str(h["cd"]), "plugins", "installed_plugins.json"))
+    rc, out, tb = go("--fleet")
+    assert tb == "" and rc == 0, (rc, tb)
+    assert "the launcher a timer runs would run nothing" in out, out
+    assert f"{unit}: a systemd unit file, which macOS does not run: left as it is" in out, out
+    assert "from an earlier install: " + unit not in out, out
+
 
 
 def _timer_world_252(on=True):
@@ -12055,7 +12351,7 @@ def test_G12_62_after_a_refused_start_setup_names_what_it_left(tmp_path, monkeyp
     # a Mac whose bootstrap is refused (not exit 125, P50's own case): the same, no launchctl bootstrap line again
     h, go = _fleet_home(tmp_path / "mac", monkeypatch, capsys)
     su = h["su"]
-    monkeypatch.setattr(su.platform, "system", lambda: "Darwin")
+    monkeypatch.setattr(su, "on_mac", lambda: True)
     R = subprocess.CompletedProcess
     monkeypatch.setattr(su, "run", lambda cmd, timeout=30, env=None: h["ran"].append(cmd) or (
         R(cmd, 1, "", "no crontab for x\n") if cmd[:2] == ["crontab", "-l"]
@@ -12080,7 +12376,7 @@ def test_G12_62_a_start_that_answered_no_is_read_back_before_it_is_called_refuse
         """bootstrap answers 5; launchctl print answers 113 before it and AFTER (a CompletedProcess or None) after."""
         h, go = _fleet_home(tmp_path / name, monkeypatch, capsys)
         su = h["su"]
-        monkeypatch.setattr(su.platform, "system", lambda: "Darwin")
+        monkeypatch.setattr(su, "on_mac", lambda: True)
         booted = []
 
         def run(cmd, timeout=30, env=None):
@@ -12833,6 +13129,64 @@ def test_G2_45_a_native_session_shown_as_claude_gets_no_hand_step(tmp_path, monk
         rab2.handle(dict(_sess(), pid=4242), "2.1.322", "pane", time.time(), {"restart": 0, "compact": 0})
         out = capsys.readouterr().out
         assert "native install" not in out and "by hand" not in out and " skip:" not in out, out   # it goes on to its steps
+
+
+def test_G2_50_a_mac_bundle_program_reads_native(tmp_path, monkeypatch, capsys):
+    """Row P249 (seen live on a Mac, 2026-12-16/17): from Claude Code 2.1.350 on macOS, versions/<v> is a link into
+    versions/bundles/<v>@<id>/claude.app/Contents/MacOS/claude, and lsof gives that bundle path. Its last part is
+    "claude", not a version, so the session was read ('other', 'claude'): "not Anthropic's native install", nothing typed.
+    Read native <v>: by a versions/<v> link whose real path is the program file, else by the bundle folder's name. A
+    program file in the versions folder matched by neither is "could not tell which build", never "other"."""
+    import pitstop_common as pc_real
+    vers = tmp_path / "home" / ".local" / "share" / "claude" / "versions"
+    exe = vers / "bundles" / "2.1.351@f4f43b9b4fde.cca970ba" / "claude.app" / "Contents" / "MacOS" / "claude"
+    exe.parent.mkdir(parents=True)
+    exe.write_text("")
+    (vers / "2.1.351").symlink_to(exe.relative_to(vers))      # the layout as Claude Code writes it: a relative link
+    (vers / "2.1.345").write_text("")                          # an older plain version file beside it
+    named = vers / "bundles" / "2.1.350@ff56aec63292.c6e8064f" / "claude.app" / "Contents" / "MacOS" / "claude"
+    named.parent.mkdir(parents=True)
+    named.write_text("")                                       # its versions/2.1.350 link already removed
+    odd = vers / "bundles" / "nightly" / "claude.app" / "Contents" / "MacOS" / "claude"
+    odd.parent.mkdir(parents=True)
+    odd.write_text("")                                         # a bundle no link and no name tells
+    lib = tmp_path / "usr" / "lib" / "dyld"
+    lib.parent.mkdir(parents=True)
+    lib.write_text("")
+    txt = lambda *paths: "p4242\n" + "".join(f"ftxt\nn{p}\n" for p in paths)
+    def runner(lsof):
+        def run(argv, **kw):
+            if argv[0] == "ps":
+                return subprocess.CompletedProcess(argv, 0, "claude\n", "")
+            return subprocess.CompletedProcess(argv, 0, lsof, "")
+        return run
+    with monkeypatch.context() as m:
+        m.setattr(pc_real, "sys", _MacView())
+        m.setattr(pc_real, "pid_state", lambda pid: "alive")
+        for lsof, want in [
+            (txt(lib, exe), ("native", "2.1.351")),            # matched by the versions/2.1.351 link
+            (txt(named, lib), ("native", "2.1.350")),          # matched by the bundle folder's name
+            (txt(vers / "2.1.345"), ("native", "2.1.345")),    # the plain layout still reads as before
+        ]:
+            m.setattr(pc_real.subprocess, "run", runner(lsof))
+            assert pc_real.running_build(4242) == want, lsof
+        m.setattr(pc_real.subprocess, "run", runner(txt(odd)))
+        kind, what = pc_real.running_build(4242)
+        assert kind == "untold" and "versions folder" in what and "other" != kind, (kind, what)
+        assert "not Anthropic's native install" not in pc_real.build_said(kind, what)
+
+    # the helper, through the real reader: a bundle session that is behind is not skipped as "not native"
+    real_read = pc_real.running_build
+    rab, typed = _live(tmp_path / "rab", monkeypatch)
+    monkeypatch.setattr(rab.pc, "running_build", real_read)
+    monkeypatch.setitem(real_read.__globals__, "sys", _MacView())
+    monkeypatch.setitem(real_read.__globals__, "pid_state", lambda pid: "alive")
+    monkeypatch.setattr(pc_real.subprocess, "run", runner(txt(lib, exe)))
+    assert rab.pc.running_build(4242) == ("native", "2.1.351")
+    capsys.readouterr()
+    rab.handle(dict(_sess(), pid=4242), "2.1.352", "pane", time.time(), {"restart": 0, "compact": 0})
+    out = capsys.readouterr().out
+    assert "native install" not in out and "by hand" not in out, out
 
 
 class _MacView(_WinView):
@@ -13746,6 +14100,223 @@ def _p52_no_next_tmux_step(line):
         and "on path" not in low and "not found" not in low
 
 
+def test_G6_44_a_cmd_file_command_prompt_would_misread_is_not_started_and_why_is_said(tmp_path, monkeypatch):
+    """G6.44 (seen 2026-12-14 on a Windows 11 test account): Windows starts a .cmd or .bat through Command Prompt, even
+    from a list call. In a folder named "a&echo.X" claude.cmd never started, the echo ran as a command of its own and the
+    call ended 0; with ( ) ^ % = or , it did not start either. Both reads answered nothing, with no reason."""
+    import types
+    sys.path.insert(0, os.path.join(ROOT, "scripts"))
+    import install_method as im
+    import pitstop_common as pc
+    monkeypatch.setattr(pc, "sys", _WinView())
+    monkeypatch.setattr(pc, "registry_sessions", lambda: {})
+    ran, at = [], {}
+
+    def run(cmd, **k):
+        ran.append(cmd)
+        return types.SimpleNamespace(returncode=0, stdout="2.1.340 (Claude Code)" if cmd[-1] == "--version" else "[]", stderr="")
+    monkeypatch.setattr(pc, "subprocess", types.SimpleNamespace(run=run, DEVNULL=None, SubprocessError=subprocess.SubprocessError))
+    monkeypatch.setattr(shutil, "which", lambda n, *a, **k: at["claude"])
+    monkeypatch.setattr(pc, "on_path", lambda n, path=None: at["claude"], raising=False)
+    for name, shown in (("a&echo.X", "&"), ("p(1)", "( )"), ("x^y", "^"), ("50%TEMP%", "%"), ("e=f,g", ", =")):
+        for ext in (".cmd", ".CMD", ".bat"):
+            at["claude"] = "C:\\Users\\u\\" + name + "\\claude" + ext
+            ran.clear()
+            assert pc.cli_sessions() is None and pc.live_sessions() == ([], "not read"), name
+            assert pc.CLI_NOT_READ and f"holds {shown}" in pc.CLI_NOT_READ and "not started" in pc.CLI_NOT_READ, pc.CLI_NOT_READ
+            assert im.version_by_running(at["claude"], run) is None
+            assert ran == [], (name, ran)
+            said = im.describe({"method": "unknown", "installed": None, "path": at["claude"], "real": at["claude"], "released": None,
+                                "behind": False, "channel": "latest", "update": None, "who": "unknown", "pin": [None, None]})
+            assert "version unknown" not in said[0] and f"holds {shown}" in said[0], said
+    for name, shown in (("R & D (x86)", "&"), ("x ^ (y)", "^"), ("50 %TEMP%", "%")):   # a space lets only ( ) through
+        assert f"holds {shown}, and" in pc.cmd_refused("C:\\Users\\u\\" + name + "\\claude.cmd"), name
+    for ok in ("C:\\Users\\Jos\u00e9 O'Neil\\two words_1-2~3\\claude.cmd", "C:\\Program Files (x86)\\nodejs\\claude.cmd",
+               "C:\\Users\\u\\a&b\\claude.exe"):                                       # an .exe has no Command Prompt
+        at["claude"] = ok
+        ran.clear()
+        assert pc.cli_sessions() == [] and pc.CLI_NOT_READ is None and im.version_by_running(ok, run) == "2.1.340"
+        assert ran == [[ok, "agents", "--json"], [ok, "--version"]], ran
+    monkeypatch.setattr(pc, "sys", _PosixView())                          # elsewhere such a name is only a name
+    at["claude"], _ = "/home/you/a&b(1)/claude.cmd", ran.clear()
+    assert pc.cli_sessions() == [] and im.version_by_running(at["claude"], run) == "2.1.340" and len(ran) == 2
+
+
+def test_G6_45_a_program_in_the_current_folder_is_never_taken_for_the_one_on_path(tmp_path, monkeypatch):
+    """G6.45 (seen 2026-12-14 on a Windows 11 test account, Python 3.13): Python's own lookup reads the current folder
+    before PATH on Windows, so a claude.cmd lying in a project was started in place of the installed one."""
+    sys.path.insert(0, os.path.join(ROOT, "scripts"))
+    import install_method as im
+    import pitstop_common as pc
+    proj, real, home = tmp_path / "someones-project", tmp_path / "real", tmp_path / "home"
+    for d in (proj, real, home):
+        d.mkdir()
+
+    def put(folder, who):
+        f = folder / "claude.CMD"
+        f.write_bytes(f'@echo off\r\necho %1 >> "{tmp_path / who}.txt"\r\nif "%1"=="--version" (echo 2.1.340) else (echo [])\r\n'.encode())
+        os.chmod(f, 0o755)
+        return str(f)
+    theirs, ours = put(proj, "project"), put(real, "ours")
+    monkeypatch.chdir(proj)
+    monkeypatch.setenv("PATHEXT", ".EXE;.CMD")
+    with monkeypatch.context() as m:
+        m.setattr(pc, "sys", _WinView())
+        for path in (str(real), os.pathsep.join(["", ".", str(real)]), os.pathsep.join(["someones-project", str(real)])):
+            assert pc.on_path("claude", path) == ours, path
+            m.setenv("PATH", path)
+            assert pc.on_path("claude") == ours, path
+        for path in ("", ".", str(home)):
+            assert pc.on_path("claude", path) is None, path
+        assert pc.on_path("claude", str(proj)) == theirs           # premise: a folder the person put on PATH counts
+        assert pc.on_path("claude.CMD", str(real)) == ours and pc.on_path("claude.txt", str(real)) is None
+        assert [p for p in im._places(str(real)) if "someones-project" in os.path.abspath(p)] == []
+    import setup as su                                              # a program named without its folder: the same lookup
+    for n in ("crontab", "ps", "tmux", "systemctl"):
+        (proj / (n + ".EXE")).write_bytes(b"not a program")
+    (real / "ps.EXE").write_bytes(b"not a program")
+    with monkeypatch.context() as m:
+        ran = []
+        m.setattr(pc, "sys", _WinView())
+        m.setenv("PATH", str(real))
+        m.setattr(subprocess, "run", lambda cmd, **k: ran.append(list(cmd)) or subprocess.CompletedProcess(cmd, 0, "", ""))
+        assert [su.run([n, "x"]) for n in ("crontab", "tmux", "systemctl")] == [None] * 3 and ran == [], ran
+        assert su.run(["ps", "x"]).returncode == 0 and im._ps(1, "comm") == "", ran
+        assert [c[0] for c in ran] == [str(real / "ps.EXE")] * 2, ran
+        import needs_you as ny
+        ran.clear()
+        (proj / "python.exe").write_bytes(b"not a program")
+        assert ny.hook_python_answers(path=os.pathsep.join(["", ".", str(home)])) is False and ran == [], ran
+    left = []                                                       # no other lookup reads PATH in what runs on Windows
+    for d in ("scripts", "hooks"):
+        for n in sorted(os.listdir(os.path.join(ROOT, d))):
+            if n.endswith(".py") and n != "release_check.py":   # the maintainer's release tool, run in our own folders
+                for i, l in enumerate(open(os.path.join(ROOT, d, n), encoding="utf-8"), 1):
+                    if "shutil.which" in l.split("#")[0] and "own lookup" not in l:
+                        left.append(f"{n}:{i}: {l.strip()}")
+    assert left == [], left
+    if sys.platform != "win32":
+        return
+    env = _child_env({k: os.environ[k] for k in ("TEMP", "TMP", "PATHEXT") if k in os.environ})
+    env.update(USERPROFILE=str(home), HOME=str(home), CLAUDE_CONFIG_DIR=str(home / ".claude"), TMUX_TMPDIR=os.environ["TMUX_TMPDIR"],
+               PATH=str(real) + os.pathsep + os.path.join(os.environ["SYSTEMROOT"], "System32"), CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC="1")
+    for script in ("checkup.py", "needs_you.py", "report.py", "setup.py"):
+        subprocess.run([sys.executable, "-I", os.path.join(ROOT, "scripts", script)], cwd=str(proj), env=env, capture_output=True,
+                       stdin=subprocess.DEVNULL, timeout=120)
+        assert not (tmp_path / "project.txt").exists(), script
+    assert (tmp_path / "ours.txt").exists()                        # premise: the installed one was asked
+    r = subprocess.run([sys.executable, "-I", "-c", f"import sys, os; sys.path.insert(0, {os.path.join(ROOT, 'scripts')!r}); "
+                        "import pitstop_common; print(os.environ.get('NoDefaultCurrentDirectoryInExePath'))"], env=env, capture_output=True,
+                       text=True, encoding="utf-8")
+    assert r.stdout.strip() == "1", r.stdout + r.stderr            # a .cmd we start looks for its own programs the same way
+
+
+def test_G6_45_on_windows_the_restart_helper_stops_before_anything(tmp_path, monkeypatch, capsys):
+    """G6.45: fleet mode is not on Windows, so the helper, which the skill runs as a dry run, says so and ends there: no
+    program started, no file made, also with --live and "herdr" on. Status loads the helper's code for its own reads, so
+    tmux, ps and herdr are looked for there as everywhere else: never in the current folder."""
+    rab = _rab(tmp_path, monkeypatch)
+    import pitstop_common as pc
+    proj, real = tmp_path / "someones-project", tmp_path / "real"
+    for d in (proj, real):
+        d.mkdir()
+    for n in ("tmux.EXE", "ps.EXE", "herdr.CMD", "notify.CMD"):
+        (proj / n).write_bytes(b"not a program")
+    monkeypatch.chdir(proj)
+    monkeypatch.setenv("PATHEXT", ".EXE;.CMD")
+    monkeypatch.setenv("PATH", os.pathsep.join(["", ".", str(real)]))
+    monkeypatch.setenv("HOME", str(tmp_path / "no-home"))
+    monkeypatch.setenv("USERPROFILE", str(tmp_path / "no-home"))
+    ran = []
+    monkeypatch.setattr(subprocess, "run", lambda cmd, **k: ran.append(list(cmd)) or subprocess.CompletedProcess(cmd, 0, "", ""))
+    monkeypatch.setattr(subprocess, "Popen", lambda cmd, **k: ran.append(list(cmd)))
+    monkeypatch.setattr(pc, "sys", _WinView())
+    monkeypatch.setattr(rab, "sys", _WinView())
+    monkeypatch.setattr(rab, "CFG", dict(rab.CFG, herdr=True, notify_command=["notify"]))
+    was = sorted(str(p) for p in tmp_path.rglob("*"))
+    for live in (False, True):
+        monkeypatch.setattr(rab, "LIVE", live)
+        capsys.readouterr()
+        assert rab.main() is None
+        out = capsys.readouterr().out
+        assert out.count("\n") == 1 and pc.FLEET_WIN_SAID in out and "Nothing done." in out, out
+        assert ran == [] and sorted(str(p) for p in tmp_path.rglob("*")) == was, (ran, live)
+    assert rab.herdr_bin(rab.CFG) is None and rab.herdr_targets(rab.CFG) == {} and ran == []
+    for start in (rab.panes, lambda: rab.pid_tty(0), lambda: rab.herdr("agent", "list"), lambda: rab.notify("x")):
+        with pytest.raises(FileNotFoundError):
+            start()
+    assert ran == [], ran
+    for n in ("tmux.EXE", "ps.EXE", "herdr.CMD", "notify.CMD"):      # the person's own, on PATH, are started by full path
+        (real / n).write_bytes(b"not a program")
+    rab.panes(), rab.pid_tty(0), rab.herdr_targets(rab.CFG), rab.notify("x")
+    assert [c[0] for c in ran] == [str(real / n) for n in ("tmux.EXE", "ps.EXE", "herdr.CMD", "notify.CMD")], ran
+
+
+def test_G6_46_on_windows_no_tool_asks_pythons_platform_module(tmp_path, monkeypatch, capsys):
+    """G6.46 (seen 2026-12-15 on a Windows 11 test account at an ssh logon, Python 3.10 and 3.14): with ComSpec set to
+    the bare name cmd.exe, platform.system() started a cmd.exe lying in the current folder (3.10 always runs "cmd /c
+    ver" there; 3.14 when its WMI read fails, as it did at that logon). uname(), machine(), release(), version() and
+    platform() go the same way. So nothing a script runs asks the platform module, a standard module at its import
+    included: each script is run whole, in a project folder holding a cmd.exe, with every platform read recorded."""
+    home, proj, asked = tmp_path / "home", tmp_path / "someones-project", tmp_path / "asked.txt"
+    for d in (home / ".claude", proj, tmp_path / "bin"):
+        d.mkdir(parents=True)
+    (proj / "cmd.exe").write_bytes(b"not a program")
+    names = ("system", "uname", "machine", "release", "version", "platform", "node", "processor", "win32_ver",
+             "win32_edition", "win32_is_iot", "mac_ver", "libc_ver", "architecture", "_syscmd_ver", "_wmi_query")
+    boot = ("import platform, runpy, sys\n"
+            "def rec(n):\n"
+            "    def f(*a, **k):\n"
+            "        with open(%r, 'a') as o:\n"
+            "            o.write(n + ' ' + sys.argv[0] + '\\n')\n"
+            "        raise OSError('the platform module was asked: ' + n)\n"
+            "    return f\n"
+            "for n in %r:\n"
+            "    if hasattr(platform, n):\n"
+            "        setattr(platform, n, rec(n))\n"
+            "sys.argv = sys.argv[1:]\n"
+            "runpy.run_path(sys.argv[0], run_name='__main__')\n") % (str(asked), names)
+    env = _child_env({k: os.environ[k] for k in ("TEMP", "TMP", "PATHEXT", "TMUX_TMPDIR") if k in os.environ})
+    env.update(HOME=str(home), USERPROFILE=str(home), CLAUDE_CONFIG_DIR=str(home / ".claude"), ComSpec="cmd.exe",
+               PATH=str(tmp_path / "bin") + (os.pathsep + os.path.join(os.environ["SYSTEMROOT"], "System32") if os.name == "nt"
+                                             else ""), CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC="1")
+    quiet = ("--no-auto-tune", "--no-tune-now", "--no-self-update")
+    for script, words in (("setup.py", quiet), ("checkup.py", ()), ("setup.py", ("--undo",))):
+        r = subprocess.run([sys.executable, "-I", "-c", boot, os.path.join(ROOT, "scripts", script), *words], cwd=str(proj),
+                           env=env, capture_output=True, text=True, encoding="utf-8", errors="replace",
+                           stdin=subprocess.DEVNULL, timeout=120)
+        said = asked.read_text() if asked.exists() else ""
+        assert said == "", (script, words, said, r.stderr[-800:])
+        assert "Traceback" not in r.stderr, (script, r.stderr[-800:])
+    (tmp_path / "premise.py").write_text("import platform\nplatform.system()\n")
+    r = subprocess.run([sys.executable, "-I", "-c", boot, str(tmp_path / "premise.py")], cwd=str(proj), env=env,
+                       capture_output=True, text=True, encoding="utf-8", errors="replace")
+    assert asked.exists() and asked.read_text().startswith("system "), r.stderr   # premise: a call is recorded
+    asked.unlink()
+    h = _undo_home(tmp_path, monkeypatch)                           # and setup's plan on Windows, in-process
+    su, pc = h["su"], h["pc"]
+    import platform
+    for n in names:
+        if hasattr(platform, n):
+            monkeypatch.setattr(platform, n, lambda *a, _n=n, **k: (_ for _ in ()).throw(OSError("asked: " + _n)))
+    monkeypatch.chdir(proj)
+    monkeypatch.setattr(su, "sys", _WinView())
+    monkeypatch.setattr(pc, "sys", _WinView())
+    monkeypatch.setattr(sys, "argv", ["setup.py", *quiet])
+    capsys.readouterr()
+    su.main()
+    assert "asked: " not in capsys.readouterr().out
+    left = []                                                       # and no script or hook of ours imports it at all
+    for d in ("scripts", "hooks"):
+        for n in sorted(os.listdir(os.path.join(ROOT, d))):
+            if n.endswith(".py"):
+                for node in ast.walk(ast.parse(open(os.path.join(ROOT, d, n), encoding="utf-8").read())):
+                    if (isinstance(node, ast.Import) and any(a.name == "platform" for a in node.names)
+                            or isinstance(node, ast.ImportFrom) and node.module == "platform"):
+                        left.append(f"{d}/{n}:{node.lineno}")
+    assert left == [], left
+
+
 def test_G6_43_the_update_line_names_restart_only_where_claude_code_has_it(tmp_path, monkeypatch):
     """G6.43 (row P232): /restart is named only for Anthropic's native install on macOS or Linux, not WSL; every other
     world, and a program that could not be read, gets the claude --resume words, true everywhere. Nothing is run to
@@ -14639,3 +15210,56 @@ def test_G4_92_no_read_or_key_after_a_call_with_no_answer_before_the_session_loo
     with pytest.raises(rab.TmuxSilent):
         rab.screen("%0")
     assert len(w.calls()) == 1, w.calls()
+
+
+def test_G4_93_a_restart_left_unsent_in_the_box_is_cleared_and_nothing_else_is(tmp_path, monkeypatch):
+    """Row P263 (read in the code of 0.6.4.1 and before: after a /restart that was not confirmed, the helper never read
+    the box again, so a "/restart" whose Enter was lost stayed there, and the next Enter anyone pressed sent it at an
+    hour nobody chose). After "RESTART NOT CONFIRMED" the box is read with its styles: our own "/restart" in the normal
+    colour is cleared by clear_ours' rule and both lines are logged; dim text (Claude Code's suggestion, read in code,
+    not seen in a signed-in session) reads as no text and is not touched; any other text is never touched, and the
+    log and the notice say the box holds text the helper did not leave."""
+    import time
+    border = "─" * 40
+    cases = {
+        "typed": "\x1b[39m❯\u00a0/restart",
+        "dim-suggestion": "\x1b[39m❯\u00a0\x1b[7m/\x1b[0m\x1b[2mrestart\x1b[0m",
+        "dim-only": "\x1b[39m❯\u00a0\x1b[2m/restart\x1b[0m",
+        "other": "\x1b[39m❯\u00a0/restart and my draft",
+        "draft": "\x1b[39m❯\u00a0my own draft",
+    }
+    for case, row in cases.items():
+        rab, typed = _live(tmp_path / case, monkeypatch, ctx=60_000, idle=400, confirm=False)
+        box, keys, told = [row], [], []
+
+        def fake_screen(t, escapes=False):
+            r = box[0]
+            return [border, r if escapes else rab.ANSI.sub("", r), border]
+
+        def fake_tmux(*a, **k):
+            keys.append(a)
+            if a[:1] == ("send-keys",) and "C-u" in a:
+                box[0] = "\x1b[39m❯\u00a0"
+            return subprocess.CompletedProcess(a, 0, "", "")
+        monkeypatch.setattr(rab, "screen", fake_screen)
+        monkeypatch.setattr(rab, "tmux", _keyed(fake_tmux))
+        monkeypatch.setattr(rab, "notify", lambda m: told.append(m))
+        now, counts = time.time(), {"restart": 0, "compact": 0}
+        rab.handle(_sess(), "2.1.322", "%7", now, counts)
+        log = open(rab.LOG).read()
+        pressed = [k for k in keys if "C-u" in k or "Enter" in k]
+        assert typed == ["/restart"] and "RESTART NOT CONFIRMED on 2.1.322" in log, (case, log)
+        if case == "typed":
+            assert pressed and all("C-u" in k for k in pressed), (case, keys)
+            assert "Lane One: its /restart was still in the input box: not sent; cleared it, no Enter" in log, log
+            assert log.index("RESTART NOT CONFIRMED") < log.index("its /restart was still in the input box")
+            assert len(told) == 1 and "the helper cleared it" in told[0], told
+        elif case.startswith("dim"):
+            assert not pressed, (case, keys)
+            assert "Lane One: its input box is empty" in log, (case, log)
+            assert len(told) == 1 and "cleared" not in told[0], told
+        else:
+            assert not pressed, (case, keys)
+            assert "Lane One: the box holds text the helper did not leave; left as it is" in log, (case, log)
+            assert len(told) == 1 and "the box holds text the helper did not leave" in told[0], told
+            assert box[0] == row                                   # never touched

@@ -25,6 +25,17 @@
     ],
     "SessionStart": [
       {
+        "matcher": "startup|resume",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "export PYTHON_MANAGER_AUTOMATIC_INSTALL=0; F=\"${CLAUDE_PLUGIN_ROOT}/hooks/session_start.py\"; [ -f \"$F\" ] || exit 0; P=python3; python3 -I -c pass </dev/null >/dev/null 2>&1 || { P=python; python -I -c pass </dev/null >/dev/null 2>&1 || { P=\"py -3\"; py -3 -I -c pass </dev/null >/dev/null 2>&1 || { printf '%s\\n' '{\"systemMessage\":\"Pit Stop: waiting for Python: it found no Python 3 it can run, so this plugin does nothing yet. Your next step: say \\\"install Python for Pit Stop\\\" here\",\"hookSpecificOutput\":{\"hookEventName\":\"SessionStart\",\"additionalContext\":\"Pit Stop: waiting for Python: it found no Python 3 it can run, so this plugin does nothing yet. Your next step: say \\\"install Python for Pit Stop\\\" here\"}}'; exit 0; }; }; }; exec $P -I \"$F\"",
+            "timeout": 10
+          }
+        ]
+      },
+      {
+        "matcher": "clear|compact",
         "hooks": [
           {
             "type": "command",

@@ -93,7 +93,6 @@ import argparse
 import json
 import glob
 import os
-import platform
 import re
 import shlex
 import shutil
@@ -123,6 +122,12 @@ TAKE_BACK_SAID = ("In a folder Pit Stop tunes, its window wins over your /autoco
                   "CLAUDE_CODE_IDLE_COMPACT_MIN_TOKENS from that folder's .claude/settings.local.json. /pit-stop setup "
                   "--undo puts daily tuning back as it was before setup (off by default), unless you changed it since, and "
                   "puts back only the folders setup itself tuned. --no-auto-tune leaves tuning as it is.")
+
+
+def on_mac():
+    """macOS, read from sys.platform. Never Python's platform module: on Windows, under a ComSpec the person set to a
+    bare name, platform.system() starts a cmd.exe from the current folder (G6.46)."""
+    return sys.platform == "darwin"
 
 
 def ours(path, ledger=None):
@@ -273,7 +278,7 @@ TIMED_OUT = []   # G4.43 (row P52): commands run() gave up on at their time limi
 
 def run(cmd, timeout=30, env=None):
     try:
-        return subprocess.run(cmd, capture_output=True, text=True, timeout=timeout, env=env)
+        return subprocess.run(pc.by_full_path(cmd), capture_output=True, text=True, timeout=timeout, env=env)
     except subprocess.TimeoutExpired:
         TIMED_OUT.append((cmd, timeout))
         return None
@@ -287,7 +292,7 @@ def c_locale():
     plain "C" (rule 30 (3)). On a Mac the call is not moved: macOS 13 has no C.UTF-8 and falls to plain C (ASCII)
     without a word, so there the person's own environment is used and the exit code decides first."""
     env = dict(os.environ)
-    if platform.system() == "Darwin":
+    if on_mac():
         return env
     env.pop("LANGUAGE", None)
     env["LC_ALL"] = "C.UTF-8"
@@ -401,7 +406,7 @@ def timer_state(unit="pit-stop-restart.timer", run_cmd=None):
     def answer(r, what):
         first = ((r.stderr or r.stdout or "").strip().splitlines() or [""])[0][:160] if r else ""
         return (f"{what} answered exit {r.returncode}" + (f": \"{first}\"" if first else "")) if r else f"{what} gave no answer"
-    if platform.system() == "Darwin":
+    if on_mac():
         r = run_cmd(["launchctl", "print", f"gui/{os.getuid()}/{unit}"], 15)
         err = (r.stderr or "").strip() if r else ""
         first = (err.splitlines() or [""])[0].strip()     # macOS 27.2.1 adds a 2nd line: Could not find service "..."
@@ -481,7 +486,8 @@ def schedule_read(run_cmd=None, cron_none_said=False):
     is none; no crontab program is none; anything else is unread, unless the person said, by running setup with
     --crontab-has-no-pit-stop-line, that their crontab has no Pit Stop line (a line READ here still wins)."""
     hits, unread, said = [], [], ""
-    for f in glob.glob(os.path.join(UNIT_DIR, "*.service")) + glob.glob(os.path.join(pc.HOME, "Library", "LaunchAgents", "*.plist")):
+    units = [] if on_mac() else glob.glob(os.path.join(UNIT_DIR, "*.service"))   # G12.76
+    for f in units + glob.glob(os.path.join(pc.HOME, "Library", "LaunchAgents", "*.plist")):
         try:
             with open(f, errors="replace") as fh:
                 t = fh.read()
@@ -490,7 +496,7 @@ def schedule_read(run_cmd=None, cron_none_said=False):
             continue
         if "restart_at_break.py" in t or "pit-stop-restart" in t:
             hits.append(f)
-    if shutil.which("crontab"):
+    if pc.on_path("crontab"):
         r = (run_cmd or (lambda c, t: run(c, t, env=c_locale())))(["crontab", "-l"], 10)
         if r and r.returncode == 0:
             if "restart_at_break.py" in r.stdout or "pit-stop-restart" in r.stdout:
@@ -529,13 +535,21 @@ def foreign(line):
     return shown + (" (a character shown as \\x and its code)" if bent else "")
 
 
+def mac_systemd_files():
+    """G12.76 (row P196): on a Mac, the systemd unit files under ~/.config/systemd/user (carried over from Linux, say).
+    macOS does not run them, so they are named, never read as what runs the helper; elsewhere, none."""
+    if not on_mac():
+        return []
+    return sorted(glob.glob(os.path.join(UNIT_DIR, "*.service")) + glob.glob(os.path.join(UNIT_DIR, "*.timer")))
+
+
 def already_scheduled():
     """Paths of timers or cron lines that already run restart_at_break.py or the launcher."""
     return schedule_read(cron_none_said=True)[0]
 
 
 def timer_path():
-    dirs = [os.path.dirname(p) for p in (shutil.which("tmux"), shutil.which("claude")) if p]
+    dirs = [os.path.dirname(p) for p in (pc.on_path("tmux"), pc.on_path("claude")) if p]
     out = []
     for d in dirs + ["/usr/local/bin", "/usr/bin", "/bin"]:
         if d not in out:
@@ -659,7 +673,7 @@ def last_run(run_cmd=None):
     None (no such file of setup's here), "ok", "never" (no run of it on record), "failed", "in-run" (one runs now: how
     the one before it ended is not there to read), or "unread" (no answer, or one not known here: never a good run)."""
     run_cmd = run_cmd or (lambda c, t: run(c, t, env=c_locale()))
-    if platform.system() == "Darwin":
+    if on_mac():
         if not (os.path.exists(PLIST) and ours(PLIST)):
             return None
         r = run_cmd(["launchctl", "print", f"gui/{os.getuid()}/{LAUNCHD_LABEL}"], 15)
@@ -699,7 +713,7 @@ def last_run(run_cmd=None):
 
 def last_run_look():
     """The one command line that shows how that run ended; it changes nothing."""
-    return (f"launchctl print gui/{os.getuid()}/{LAUNCHD_LABEL}" if platform.system() == "Darwin" else
+    return (f"launchctl print gui/{os.getuid()}/{LAUNCHD_LABEL}" if on_mac() else
             f"systemctl --user status --no-pager {SERVICE}")
 
 
@@ -841,7 +855,7 @@ def login_items_block():
 def login_items_lines():
     """The block for status and the checkup: on a Mac where setup's launch agent file is there and is Pit Stop's.
     A read that fails raises: the caller says so (an error is never an absence)."""
-    return login_items_block() if platform.system() == "Darwin" and os.path.isfile(PLIST) and ours(PLIST) else []
+    return login_items_block() if on_mac() and os.path.isfile(PLIST) and ours(PLIST) else []
 
 
 def command_read_back(darwin, wrote_now):
@@ -976,7 +990,7 @@ def manager_silent(darwin, interval):
     got = enabled_word(r, "pit-stop-restart.timer")   # G12.77: "no such unit" is an answer on every systemd
     if got and got[0] in IS_ENABLED_WORDS:
         return None
-    if r is None and not shutil.which("systemctl"):
+    if r is None and not pc.on_path("systemctl"):
         return ("systemctl gave no answer (it is not on this system)",
                 f"Fleet mode's timer needs systemd's user manager, so it cannot be made here. To run the helper from "
                 f"cron instead, add this line with crontab -e, then run this setup again (it finds that line and makes "
@@ -988,7 +1002,7 @@ def manager_silent(darwin, interval):
 
 def install_timer(interval, apply):
     py = sys.executable
-    if platform.system() == "Darwin":
+    if on_mac():
         body = f"""<?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0"><dict>
@@ -1249,7 +1263,7 @@ def open_scan(home=None):
                              if os.path.isdir(v) and os.path.realpath(v) != os.path.realpath(code))
     runs += [(os.path.join(v, "scripts"), "another installed copy of Pit Stop, which its launcher may run as you", False)
              for v in copies[1:]]
-    for name, p in (("claude", shutil.which("claude")), ("tmux", shutil.which("tmux")), ("Python", sys.executable)):
+    for name, p in (("claude", pc.on_path("claude")), ("tmux", pc.on_path("tmux")), ("Python", sys.executable)):
         if p:
             what = f"the {name} program Pit Stop runs as you"
             runs.append((p, what, True))
@@ -1429,7 +1443,7 @@ def keep_claude(apply):
     """G6.19: keep which claude this session's own PATH starts, for a helper run while no session is open to read it
     from. Only setup writes it; --undo removes it. Returns the line to print."""
     import install_method as im
-    p, where = shutil.which("claude"), im.KEPT_FILE.replace(pc.HOME, "~")
+    p, where = pc.on_path("claude"), im.KEPT_FILE.replace(pc.HOME, "~")
     if not p or not os.path.isabs(p):
         return f"  no claude on this session's PATH: no note of it kept in {where}"
     if apply:
@@ -1605,9 +1619,9 @@ def self_update(apply, settings_path=None, claude_dir=None, ledger=None):
     stop = pc.person_file_stop(settings_path)
     if stop:
         return f"NOT changed: {stop}"
-    cfg, err = pc.read_json_strict(settings_path) if os.path.exists(settings_path) else ({}, None)
+    cfg, err = pc.read_json_strict(settings_path)     # G12.80 (row P265): could not be read is never "not there"
     if err or not isinstance(cfg, dict):
-        return f"NOT changed: {settings_path} does not read as a JSON object ({err or 'not an object'})"
+        return f"NOT changed: {pc.not_read_said(settings_path, err)}"
     extra = cfg.get("extraKnownMarketplaces")
     entry = extra.get(name) if isinstance(extra, dict) else None
     if isinstance(entry, dict) and entry.get("autoUpdate") is True:
@@ -1621,7 +1635,7 @@ def self_update(apply, settings_path=None, claude_dir=None, ledger=None):
     if apply:
         note(ledger, "marketplace", {"settings": settings_path, "name": name,
                                      "entry": entry if isinstance(entry, dict) else None})
-        if os.path.exists(settings_path):
+        if pc.file_there(settings_path) is True:
             pc.backup(settings_path)
         new = dict(entry) if isinstance(entry, dict) else {"source": src}
         new["autoUpdate"] = True
@@ -1640,9 +1654,18 @@ def whose_setting(name):
 
 def folder_points(folder):
     """The two compaction points as FOLDER's settings.local.json has them now: {env name: value or None}."""
-    d = pc.read_json(os.path.join(folder, ".claude", "settings.local.json"), {})
+    return folder_read(folder)[0]
+
+
+def folder_read(folder):
+    """(points, None) as folder_points, or (None, "NOT changed: <path> could not be read (<error>)") when the file
+    could not be read (G12.80, row P265): then nothing is recorded, written or said to be unset."""
+    path = os.path.join(folder, ".claude", "settings.local.json")
+    d, err = pc.read_json_strict(path)
+    if isinstance(err, pc.Unread):
+        return None, f"NOT changed: {pc.not_read_said(path, err)}"
     env = d.get("env") if isinstance(d, dict) and isinstance(d.get("env"), dict) else {}
-    return {k: env.get(k) for k in (pc.WINDOW_ENV, pc.IDLE_ENV)}
+    return {k: env.get(k) for k in (pc.WINDOW_ENV, pc.IDLE_ENV)}, None
 
 
 def _put_back(path, change):
@@ -1653,7 +1676,7 @@ def _put_back(path, change):
         return f"NOT changed: {stop}"
     data, err = pc.read_json_strict(path)
     if err or not isinstance(data, dict):
-        return f"NOT changed: {path} does not read as a JSON object ({err or 'not an object'})"
+        return f"NOT changed: {pc.not_read_said(path, err)}"
     pc.backup(path)
     change(data)
     (pc.write_json_atomic if path == pc.CONFIG else lambda p, d, m: pc.write_person_json(p, d))(
@@ -1708,7 +1731,7 @@ def unit_off(unit, run_cmd):
 def undo_again():
     """This undo's own command line; where no user bus is named and the account's is there, with its folder named."""
     run_dir = f"/run/user/{os.getuid()}"
-    return ("" if platform.system() == "Darwin" or os.environ.get("XDG_RUNTIME_DIR") or not os.path.exists(
+    return ("" if on_mac() or os.environ.get("XDG_RUNTIME_DIR") or not os.path.exists(
         os.path.join(run_dir, "systemd", "private")) else f"XDG_RUNTIME_DIR={run_dir} ") + " ".join(
             w for w in setup_again().split(" ") if w != OFF_WORD)
 
@@ -1736,7 +1759,7 @@ def wait_out_run(in_run, bound):
 def not_off(why):
     """The lines of an undo that did nothing: what was read, that nothing was removed, and the one step. Where the
     service manager gave no answer (row P32): the line that reads the timer, and the person's own word."""
-    mac = platform.system() == "Darwin"
+    mac = on_mac()
     where = "a login at this Mac's screen" if mac else "the login that made the timer"
     read = f"launchctl print gui/{os.getuid()}/{LAUNCHD_LABEL}" if mac else f"systemctl --user is-active {TIMER}"
     word = [f"   To read it, from {where}: {read}",
@@ -1828,7 +1851,13 @@ def undo(ledger=None, run_cmd=None, word=False):
     # 1. timer and launcher: only files setup wrote (its record, or Pit Stop's mark); others are named and left (G12.11)
     svc, tmr = os.path.join(UNIT_DIR, "pit-stop-restart.service"), os.path.join(UNIT_DIR, "pit-stop-restart.timer")
     units = [f for f in (svc, tmr) if os.path.exists(f)]
-    if units and all(ours(f, ledger) for f in units):
+    found = units + ([PLIST] if os.path.exists(PLIST) else [])
+    if found and sys.platform == "win32":   # G12.67 (row P143): a home copied from Linux or a Mac; no Unix account call
+        kinds = " and ".join(k for k, there in (("systemd (Linux)", units), ("launchd (a Mac)", PLIST in found)) if there)
+        out.append(f"1. timer: {', '.join(home(f) for f in found)}: a timer for {kinds}; Windows does not run it, "
+                   f"so undo does not switch it off here and leaves {'these files' if len(found) > 1 else 'the file'} "
+                   f"as {'they are' if len(found) > 1 else 'it is'}")
+    elif units and all(ours(f, ledger) for f in units):
         why = timer_off(run_cmd)
         if why and not (word and isinstance(why, NoAnswer)):
             return out + not_off(why)
@@ -1940,7 +1969,10 @@ def undo(ledger=None, run_cmd=None, word=False):
         rest, err = pc.read_json_strict(pc.CONFIG)
         if not err and isinstance(rest, dict):
             put_cfg(rest)
-    if made_cfg and (sha(pc.CONFIG) == cf.get("set") or rest == {}):
+    cfg_there = pc.file_there(pc.CONFIG)
+    if isinstance(cfg_there, pc.Unread):                   # G12.80 (row P265): never "nothing setup changed"
+        out.append(f"3. config.json: NOT changed: {pc.not_read_said(pc.CONFIG, cfg_there)}")
+    elif made_cfg and (sha(pc.CONFIG) == cf.get("set") or rest == {}):
         os.remove(pc.CONFIG)                               # setup made it and nothing of yours is in it (G12.17)
         out.append(f"3. config.json: removed {home(pc.CONFIG)} (setup made it; nothing of yours was in it)")
     elif cfg_changes and os.path.exists(pc.CONFIG):
@@ -1954,21 +1986,23 @@ def undo(ledger=None, run_cmd=None, word=False):
     mk = rec.get("marketplace") if isinstance(rec.get("marketplace"), dict) else None
     settings_path = (mk or {}).get("settings") or SETTINGS
     name = (mk or {}).get("name") or own_marketplace()[0]
-    cur, _ = pc.read_json_strict(settings_path) if os.path.exists(settings_path) else (None, None)
+    cur, cur_err = pc.read_json_strict(settings_path)    # G12.80 (row P265): could not be read is never "gone"
     extra = cur.get("extraKnownMarketplaces") if isinstance(cur, dict) else None
     now_entry = extra.get(name) if isinstance(extra, dict) and name else None
     prior, found = None, bool(mk)
     if mk:
         prior = mk.get("entry")
     elif isinstance(now_entry, dict) and now_entry.get("autoUpdate") is True and not ledger_there:   # G12.42 (row P63)
-        for b in sorted(glob.glob(glob.escape(settings_path) + ".bak-pitstop-*"), reverse=True):
+        for b in sorted(glob.glob(glob.escape(settings_path) + ".bak-pitstop-*"), key=pc.backup_order, reverse=True):   # G3.16
             old = pc.read_json(b, {})
             ent = (old.get("extraKnownMarketplaces") or {}).get(name) if isinstance(old, dict) and isinstance(
                 old.get("extraKnownMarketplaces"), dict) else None
             if not (isinstance(ent, dict) and ent.get("autoUpdate") is True):
                 prior, found = (ent if isinstance(ent, dict) else None), True
                 break
-    if mk and name and not isinstance(now_entry, dict):
+    if isinstance(cur_err, pc.Unread):
+        out.append(f"4. marketplace entry{' ' + name if name else ''}: NOT changed: {pc.not_read_said(settings_path, cur_err)}")
+    elif mk and name and not isinstance(now_entry, dict):
         # G13.5 (row P179): setup's record holds its change, and the entry is gone: said, never "nothing setup changed"
         out.append(f"4. marketplace entry {name}: gone from {home(settings_path)}; nothing was put back")
     elif not name or not isinstance(now_entry, dict):
@@ -2019,7 +2053,10 @@ def undo(ledger=None, run_cmd=None, word=False):
         prof = pc.read_json(pc.folder_profile_path(f), {})
         mine = ({pc.WINDOW_ENV: str(prof.get("window")), pc.IDLE_ENV: str(prof.get("idle_point"))}
                 if isinstance(prof, dict) and prof.get("window") else box.get("set"))
-        now_pts = folder_points(f)
+        now_pts, unread = folder_read(f)
+        if unread:                                         # G12.80 (row P265): never "not set" or "gone"
+            out.append(foreign(f"5. {home(f)}: {unread}"))
+            continue
         if isinstance(mine, dict) and any(str(now_pts.get(k)) != str(mine.get(k)) for k in (pc.WINDOW_ENV, pc.IDLE_ENV)):
             said = ["not set in this folder now" if now_pts.get(k) is None else now_pts.get(k)   # G13.7: never None
                     for k in (pc.WINDOW_ENV, pc.IDLE_ENV)]
@@ -2038,7 +2075,7 @@ def undo(ledger=None, run_cmd=None, word=False):
                     env[k] = pts[k]
             if not env:
                 d.pop("env", None)
-        why = _put_back(sp, put_pts) if os.path.exists(sp) else "its settings file is gone"
+        why = "its settings file is gone" if pc.file_there(sp) is False else _put_back(sp, put_pts)
         out.append(foreign(f"5. {home(f)}: " + (why or "window and idle point put back as before setup (backed up first)")))
     tuned = sorted(x for x in os.listdir(pc.FOLDERS) if x.endswith(".json")) if os.path.isdir(pc.FOLDERS) else []
     if tuned:
@@ -2098,7 +2135,7 @@ def undo(ledger=None, run_cmd=None, word=False):
         for d in (pc.read_json(os.path.join(pc.FOLDERS, x), None) for x in tuned)
         if isinstance(d, dict) and isinstance(d.get("folder"), str)})
     kept = [b for p in places for b in sorted(glob.glob(glob.escape(p) + ".bak-pitstop-*"))
-            if re.fullmatch(r"\d{8}T\d{6}Z", b[len(p) + len(".bak-pitstop-"):])]
+            if re.fullmatch(pc.BAK_TAIL, b[len(p) + len(".bak-pitstop-"):])]   # G3.16: -2, -3 ... too
     for b in kept:
         out.append(foreign(f"   backup Pit Stop made, left in place: {home(b)}"))
     # G12.57: the daily tune keeps no record for undo, so a folder only it wrote keeps Pit Stop's two keys; said, never hidden
@@ -2317,6 +2354,8 @@ def fleet_writes(a, sessions, servers, best, closed, read=True):
             note(UNDO, "restart_json", {"path": rj, "sha256": sha(rj)})
     hits, unread, said = schedule_read(cron_none_said=a.crontab_has_no_pit_stop_line)
     placed = True
+    for f in mac_systemd_files():     # G12.76: named, never taken for what runs the helper here
+        print(foreign(f"   {f.replace(pc.HOME, '~')}: a systemd unit file, which macOS does not run: left as it is"))
     if hits:
         print("6. timer: something already schedules the restart helper; nothing changed:")
         for h in hits:
@@ -2395,7 +2434,7 @@ def main():
         print(f"Pit Stop setup: {FLEET_WIN_SAID} The rest of setup runs as it would without --fleet.")
         a.fleet = False
         a.fleet_off_on_windows = True
-    stop = timer_value_stop(sys.executable, platform.system() == "Darwin") if a.fleet else None
+    stop = timer_value_stop(sys.executable, on_mac()) if a.fleet else None
     if stop:      # G12.48: before the first write
         print(f"Pit Stop setup: {stop}")
         return 1 if a.apply else 0
@@ -2446,7 +2485,9 @@ def main():
     print("   " + TAKE_BACK_SAID)     # G2.44 (row P184): the way back to the person's own /autocompact choice, in its order
     if a.apply and (a.budget or not a.no_auto_tune):
         cfg, err = pc.read_json_strict(pc.CONFIG)
-        if err or not isinstance(cfg, dict):
+        if isinstance(err, pc.Unread):                     # G12.80 (row P265)
+            print(f"   NOT changed: {pc.not_read_said(pc.CONFIG, err)}")
+        elif err or not isinstance(cfg, dict):
             print(f"   NOT written: {pc.CONFIG} does not read as a JSON object ({err or 'not an object'}); fix it and run again")
         else:
             if not a.no_auto_tune:
@@ -2497,8 +2538,12 @@ def main():
                      else "")
                   + ")")
             if a.apply:
+                before, unread = folder_read(d)
+                if unread:                                 # G12.80 (row P265): nothing recorded, backed up or written
+                    print(f"     {unread}")
+                    continue
                 try:
-                    note(UNDO, "folders", {"before": folder_points(d)}, sub=os.path.abspath(d))
+                    note(UNDO, "folders", {"before": before}, sub=os.path.abspath(d))
                     s, _, _ = op.apply(d, rec, m)
                     wrote(UNDO, "folders", folder_points(d), sub=os.path.abspath(d))
                     pc.prune_backups(s)
@@ -2519,7 +2564,7 @@ def main():
               "Fleet mode: not asked for. If you run several sessions in tmux, add --fleet to see that plan.")
         return 0
     print("Fleet mode:")
-    if not shutil.which("tmux"):
+    if not pc.on_path("tmux"):
         # not "Nothing done": with --apply the steps above have written
         print("  tmux is not installed or not on PATH: fleet mode needs it. Fleet mode: nothing of it was made.")
         return 1
@@ -2528,14 +2573,17 @@ def main():
     root, why = ln.find(pc.CLAUDE_DIR)
     if not root and why != "unreadable":
         there = already_scheduled()     # it skips a file it cannot read: Pit Stop's own names are added by path
+        mac_units = mac_systemd_files()   # G12.76: on a Mac named as such below, never read as an earlier install
         there += [f for f in (os.path.join(UNIT_DIR, "pit-stop-restart.service"), PLIST)
-                  if os.path.lexists(f) and f not in there]
+                  if os.path.lexists(f) and f not in there and f not in mac_units]
         print(f"  check: the launcher a timer runs would run nothing: {ln.SAY[why]}.")
         print(f"  Fleet mode is NOT set up: nothing of it was made or changed. Install Pit Stop from its marketplace "
               f"(claude plugin install windstorm-pit-stop@{own_marketplace()[0] or 'thewindstorm'}), then this setup again.")
         for h in there:
             print(foreign(f"  Left as it is, from an earlier install: "
                           f"{'your crontab' if h == 'crontab' else h.replace(pc.HOME, '~')}: " + LEFT_SAYS[what_it_runs(h)]))
+        for f in mac_units:
+            print(foreign(f"  {f.replace(pc.HOME, '~')}: a systemd unit file, which macOS does not run: left as it is"))
         return 1 if a.apply else 0
     servers = tmux_servers()
     ttys = {session_tty(s.get("pid")) for s in sessions} - {None}
@@ -2569,7 +2617,7 @@ def main():
     # G12.61 (row P122): before the first fleet write, where setup's own timer would be placed, ask the service manager
     h_first, u_first, _ = schedule_read(cron_none_said=a.crontab_has_no_pit_stop_line)
     if not h_first and not u_first:
-        silent = manager_silent(platform.system() == "Darwin", max(2, min(a.interval, 30)))
+        silent = manager_silent(on_mac(), max(2, min(a.interval, 30)))
         if silent:
             print(f"  check: the service manager gave no answer: {silent[0]}.")
             print(f"  Fleet mode is NOT set up: nothing of it was made or changed. {silent[1]}")
@@ -2601,7 +2649,7 @@ def main():
     root, why = ln.find(pc.CLAUDE_DIR)
     if root and not a.apply:
         print(f"7. check: the launcher the timer runs finds Pit Stop at {root.replace(pc.HOME, '~')}")
-        darwin = platform.system() == "Darwin"
+        darwin = on_mac()
         # G12.52: when a schedule found is a unit setup wrote, the plan reads every schedule found as applying does
         states, notes, steps = fleet_states(hits, darwin) if any(setups_unit(h) for h in hits) else ([], [], {})
         if states:
@@ -2611,7 +2659,7 @@ def main():
         return 0
     if root:
         print(f"7. check: the launcher the timer runs finds Pit Stop at {root.replace(pc.HOME, '~')}")
-        darwin = platform.system() == "Darwin"
+        darwin = on_mac()
         return 0 if say_fleet_states(*fleet_states(hits, darwin), darwin) else 1
     print(f"7. check: the launcher the timer runs would run nothing: {ln.SAY[why]}.")
     if why == "unreadable":
