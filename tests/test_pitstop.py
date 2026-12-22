@@ -15875,6 +15875,24 @@ def test_G4_105_the_account_screen_after_our_restart_holds_all_until_the_person_
     assert len(w.run(600)) == 2 and sid
 
 
+def test_G4_105_an_account_screen_that_cannot_be_read_still_holds(tmp_path, monkeypatch):
+    w = _fleet(tmp_path, monkeypatch, n=1)
+    s = w.sessions[0]
+    d, over = {"sid": s["sessionId"]}, lambda: w.rab.person_hold_over(d, w.sessions, {}, {s["sessionId"]: "%0"})   # noqa: E731
+    assert over() is True
+
+    def boom(*a, **k):
+        raise OSError("gone")
+    monkeypatch.setattr(w.rab, "screen", boom)
+    assert over() is False
+    assert w.rab.person_hold_over(d, w.sessions, {}, {}) is False        # its window is not found
+    # who may be tried first: idle only, and never one the person keeps from it
+    w.rab.CFG.update(not_first=["Kept*"])
+    for st, name, may in (("idle", "One", True), ("shell", "One", False), ("busy", "One", False), ("waiting", "One", False),
+                          (None, "One", False), ("idle", "Kept one", False)):
+        assert (w.rab.not_first({"name": name, "status": st}) == "") is may, (st, name)
+
+
 def test_G4_105_a_login_not_asked_yet_holds_all_for_a_day_then_one_idle_session_is_tried(tmp_path, monkeypatch):
     w = _fleet(tmp_path, monkeypatch, n=5)
     monkeypatch.setattr(w.pc, "login_asked", lambda: ("not asked", None))
