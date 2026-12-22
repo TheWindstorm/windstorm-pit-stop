@@ -494,7 +494,7 @@ The helper `scripts/restart_at_break.py` types `/compact`, `/restart` or a short
 
 **G4.102 A restart the helper did not make is logged as that (open).** When the helper finds a session it asked to stop its jobs already on the new version, after a restart it did not make, its log says "<name>: found on <version>; not restarted by this helper" before any re-arm line; the re-arm stays as it is. Row P262. Proof: `test_G4_102_a_restart_the_helper_did_not_make_is_logged_as_that`.
 
-**G4.103 A message over the screen never misreads the input box (open).** "Empty" and "text" need the box's whole bottom border and the cursor on a row of the box; else the box "could not be read" and nothing is typed. The helper then has the screen drawn again once, by height only, and reads again; what stays unread stands in needs-you.md with its step. Not covered under Herdr. Row P273. Proof: `test_G4_103_a_message_over_the_screen_never_misreads_the_input_box`.
+**G4.103 A message over the screen never misreads the input box (open).** "Empty" and "text" need the box's whole bottom border and the cursor on a row of the box; else the box "could not be read" and nothing is typed. The helper then has the screen drawn again once, by height only (`redraw_box`: false never does), and reads again; what stays unread stands in needs-you.md with its step. Not covered under Herdr. Row P273. Proof: `test_G4_103_a_message_over_the_screen_never_misreads_the_input_box`.
 
 ### G5 Hook reload
 

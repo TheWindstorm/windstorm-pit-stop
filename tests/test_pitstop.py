@@ -2885,6 +2885,8 @@ def test_G4_39_a_pane_is_addressed_by_its_id_and_tmux_is_read_whole(tmp_path, mo
             w = world[pid]
             if args[0] == "capture-pane":
                 out = plain(f"{rab.PROMPT} {w['box']}\n" + "\u2500" * 20 + "\n", utf8)
+                if ";" in args:                     # G4.103: the cursor, read in the same call, on the prompt row
+                    out += args[-1].replace("#{cursor_y}", "0") + "\n"
             elif args[0] == "display-message":
                 out = "0\n"
             elif args[0] == "send-keys":
@@ -14902,12 +14904,16 @@ def apply(a):
         a = a[2:] if a[0] == "-L" else a[1:]
     if not a:
         return
+    if ";" in a:                       # two commands in one call, in order, as tmux runs them (G4.103)
+        i = a.index(";")
+        apply(a[:i])
+        return apply(a[i + 1:])
     if a[0] == "capture-pane":
-        print("❯" + (" " + read("box") if read("box") else ""))
+        print("❯" + (" " + read("box") if read("box") else "") + "\n" + "\u2500" * 20)
     elif a[0] == "list-panes":
         print("/dev/pts/9\t%0")
     elif a[0] == "display-message" and "-p" in a:
-        print(a[-1])
+        print(a[-1].replace("#{cursor_y}", "0"))   # the cursor stands on the prompt row
     elif a[0] == "send-keys":
         rest = a[1:]
         if "-t" in rest:
