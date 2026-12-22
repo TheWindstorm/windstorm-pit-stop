@@ -2095,6 +2095,12 @@ def undo(ledger=None, run_cmd=None, word=False):
         os.remove(p)
     if looks:
         gone.append(f"{len(looks)} look stamp(s) of the helper (restart/state/*.looked)")
+    import restart_at_break as rab
+    waits = [p for p in rab.own_hold_files() if os.path.isfile(p) and not os.path.islink(p)]     # G4.106: ours only
+    for p in waits:
+        os.remove(p)
+    if waits:
+        gone.append(f"{len(waits)} hold file(s) of the helper ({home(rab.holdfile.folder())}/pit-stop.*.json)")
     if cf.get("existed") is False:                               # a backup of the config.json setup made: only
         for b in sorted(glob.glob(glob.escape(pc.CONFIG) + ".bak-pitstop-*")):   # Pit Stop's keys in it
             data = pc.read_json(b, None)

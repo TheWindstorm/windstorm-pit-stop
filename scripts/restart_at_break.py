@@ -89,6 +89,7 @@ A session the helper restarts in the same run is not also reloaded.
 
 Config (optional) ~/.claude/pit-stop/restart.json:
   {"tmux_socket": null,            # tmux -L name; null = default server
+   "not_first": [],                # names or patterns never tried first after a hold on all restarts (G4.105)
    "herdr": false,                 # true or a path: also type into Herdr panes Herdr names by session id
    "allow_names": [],              # if set, ONLY these session names
    "deny_names": [], "deny_name_globs": [], "deny_paths": [],
@@ -139,6 +140,7 @@ import time
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import pitstop_common as pc  # noqa: E402
+import hold as holdfile  # noqa: E402  (the Windstorm hold file, G4.106; copied byte for byte)
 
 LIVE = "--live" in sys.argv
 ONLY = None
@@ -157,7 +159,7 @@ CFG = {"tmux_socket": None, "herdr": False, "allow_names": [], "deny_names": [],
        "claude_updates": "off", "claude_update_after": 7200, "claude_update_retry": 21600,
        "reload_plugins": False, "reload_only_names": [], "reload_warm": False, "reload_retry": 21600,
        "needs_you": True, "fleet_tune": True,
-       "mismatch_backoff": 1800, "mismatch_backoff_max": 43200, "run_every_min": None, "redraw_box": True}
+       "mismatch_backoff": 1800, "mismatch_backoff_max": 43200, "run_every_min": None, "redraw_box": True, "not_first": []}
 _DEFAULTS = dict(CFG)
 RESTART_JSON = os.path.join(pc.STATE_DIR, "restart.json")
 
@@ -1379,6 +1381,7 @@ def limit_hold(now):
 # ---- G4.104 (row P275): one session's screen, box or login holds that session; a hold on all has its cause and its end ----
 
 START_HOLDS = (3600, 4 * 3600, 12 * 3600)   # how long all restarts wait after a dialog met right after our own: 1st, 2nd, later
+ACCOUNT_SCREEN = "its account screen"        # "This conversation belongs to another account": consent, only the person's
 START_READS = 10                            # looks at a restarted session's screen, 2 s apart, before it counts as not read
 START_HOLD = {}                             # this run: {"said": why no session is restarted, "test": an earlier hold is over}
 LOGIN = {}                                  # this run: login_read()'s answer
@@ -1401,7 +1404,8 @@ def start_hold(now):
     try:
         with open(f, encoding="utf-8") as h:
             d = json.load(h)
-        d = {"at": float(d["at"]), "ends": float(d["ends"]), "n": int(d["n"]), "what": str(d["what"]), "name": str(d["name"])}
+        d = {"at": float(d["at"]), "ends": float(d["ends"]), "n": int(d["n"]), "what": str(d["what"]), "name": str(d["name"]),
+             "sid": str(d.get("sid") or ""), "person": d.get("person") is True}
     except FileNotFoundError:
         return None
     except (OSError, ValueError, KeyError, TypeError) as e:
@@ -1409,7 +1413,9 @@ def start_hold(now):
             at = os.path.getmtime(f)
         except OSError:
             at = now
-        d = {"at": at, "ends": at + START_HOLDS[0], "n": 1, "what": None, "name": type(e).__name__}
+        d = {"at": at, "ends": at + START_HOLDS[0], "n": 1, "what": None, "name": type(e).__name__, "sid": "", "person": False}
+    if d["person"]:                                          # the person's consent: no end of its own, looked at each run
+        d["ends"] = now + START_HOLDS[0]
     d["ends"] = min(d["ends"], now + START_HOLDS[-1])        # a clock set back never makes it longer
     return d
 
@@ -1418,6 +1424,9 @@ def start_hold_said(d):
     if d["what"] is None:
         return (f"the record of a dialog after a restart could not be read ({d['name']}): no session is restarted until "
                 f"{stamp_said(d['ends'])}, then one is tried first")
+    if d["person"]:
+        return (f"Claude Code showed {ACCOUNT_SCREEN} in {d['name']} right after this helper restarted it ({stamp_said(d['at'])}): "
+                f"which account goes on is yours to choose, so no session is restarted until that screen is answered in that session")
     return (f"Claude Code showed {d['what']} in {d['name']} right after this helper restarted it ({stamp_said(d['at'])}): no "
             f"session is restarted until {stamp_said(d['ends'])}, then one is tried first; if it is still there, answer it in that session")
 
@@ -1434,7 +1443,7 @@ def start_kind(rows):
     at = [i for i, l in enumerate(plain) if l.startswith(PROMPT)]
     foot = plain[at[-1]:] if at else plain
     if any("belongs to another account" in l for l in foot):
-        return "its account screen"
+        return ACCOUNT_SCREEN
     if any(LIMIT_WAIT.search(l) for l in foot):
         return "a usage-limit screen"
     if "esc to interrupt" in "\n".join(plain):
@@ -1461,7 +1470,76 @@ def start_screen(target, reads=None):
     return None
 
 
-def after_our_restart(name, target, now, confirmed=True):
+def person_hold_over(d, sessions, tty_map, hmap):
+    """G4.105: is the account screen that hold D waits for answered? Only a screen that was read as clean, or a session
+    that has ended, is a yes."""
+    s = next((x for x in sessions if x.get("sessionId") == d["sid"]), None)
+    if s is None:
+        return bool(d["sid"]) and not pc.UNREAD_PIDS
+    target = tty_map.get(pid_tty(s.get("pid")) or "") or hmap.get(d["sid"])
+    try:
+        return bool(target) and start_kind(screen(target, escapes=True)) == ""
+    except (subprocess.SubprocessError, OSError):
+        return False
+
+
+def not_first(s):
+    """G4.105: why session S is not the one tried first after a hold on all, or "": only an idle session with nothing in
+    the background, never one the person keeps from it ("not_first" in restart.json, names or patterns)."""
+    if any(fnmatch.fnmatchcase(s.get("name") or "", str(g)) for g in CFG.get("not_first") or []):
+        return "restart.json's not_first keeps it from being that one"
+    return "" if s.get("status") == "idle" else "it is not idle with nothing in the background"
+
+
+ASK_WAIT = 86400          # a login not yet asked holds all restarts this long, then one session is tried first
+ASK_STEP = "start Claude Code once in a terminal on this computer and answer what it asks"
+
+
+def ask_file():
+    return os.path.join(BASE, "state", "login-ask.json")
+
+
+def ask_read(now, write=False):
+    """G4.105: (what the run says when no session is restarted because Claude Code has not asked this login about its
+    autocompact default yet, when that ends), or None. A restarted session would stop at that question. No list in Claude
+    Code's file: no hold from it (it may never ask here), and G4.104 catches the question at the first session. A day
+    without an answer: one session is tried first; clean, and this login holds nothing more. Anything not read holds."""
+    kind, why = pc.login_asked()
+    if kind == "unread":
+        return (f"whether Claude Code has asked this computer's login about autocompact could not be read ({why}): no session is "
+                f"restarted this run; read again at the next"), None
+    if kind != "not asked":
+        return None
+    mark, f = pc.login_now()[1], ask_file()
+    try:
+        with open(f, encoding="utf-8") as h:
+            d = json.load(h)
+        d = {"id": str(d["id"]), "from": float(d["from"]), "clean": d["clean"] is True}
+    except FileNotFoundError:
+        d = None
+    except (OSError, ValueError, KeyError, TypeError) as e:
+        return (f"since when this computer's login waits for Claude Code's autocompact question could not be read "
+                f"({type(e).__name__}): no session is restarted this run (its record: {f.replace(pc.HOME, '~', 1)})"), None
+    if d is None or d["id"] != mark:
+        d = {"id": mark, "from": now, "clean": False}
+        if write and LIVE:
+            pc.write_json_atomic(f, d)
+    ends = min(d["from"], now) + ASK_WAIT
+    if d["clean"] or ends <= now:
+        return None if d["clean"] else ("", ends)
+    return (f"Claude Code has not asked this computer's login about its autocompact default yet, and a restarted session would stop "
+            f"at that question: no session is restarted until {stamp_said(ends)}, then one is tried first; to end it sooner, "
+            f"{ASK_STEP}"), ends
+
+
+def ask_clean():
+    """The session tried first came back clean: the login not yet asked holds nothing more."""
+    d = pc.read_json(ask_file(), None)
+    if isinstance(d, dict) and START_HOLD.get("ask"):
+        pc.write_json_atomic(ask_file(), dict(d, clean=True))
+
+
+def after_our_restart(name, target, now, confirmed=True, sid=""):
     """G4.104 (b): read the session this helper just restarted. A dialog there would meet every session restarted next, so
     all restarts wait until a named time; then one session is tried first, and only a clean one ends the hold."""
     got, was = start_screen(target), start_hold(now)
@@ -1471,20 +1549,24 @@ def after_our_restart(name, target, now, confirmed=True):
         if was:
             os.remove(start_hold_file())
             log(f"{name} came back clean after a restart: the hold on all restarts since {stamp_said(was['at'])} is over")
+        ask_clean()
         START_HOLD.clear()
         return
     if got:
         n = (was["n"] if was else 0) + 1
-        d = {"at": now, "ends": now + START_HOLDS[min(n, len(START_HOLDS)) - 1], "n": n, "what": got, "name": name}
+        d = {"at": now, "ends": now + START_HOLDS[min(n, len(START_HOLDS)) - 1], "n": n, "what": got, "name": name,
+             "sid": sid, "person": got == ACCOUNT_SCREEN}
         pc.write_json_atomic(start_hold_file(), d)
-        START_HOLD.update(said=start_hold_said(d))
+        d = start_hold(now)
+        START_HOLD.update(said=start_hold_said(d), ends=d["ends"], name=name)
         log(start_hold_said(d))
         notify(f"pit-stop: {start_hold_said(d)}")
         return
-    if was:                                    # the one tried first told nothing: the same hold, looked at again later
-        d = dict(was, what=was["what"] or "a dialog", ends=now + START_HOLDS[0])
+    if was or START_HOLD.get("test"):          # the one tried first told nothing: the same hold, looked at again later
+        was = was or {"at": now, "n": 1, "what": "a screen that could not be read"}
+        d = dict(was, what=was["what"] or "a dialog", ends=now + START_HOLDS[0], name=name, sid=sid, person=False)
         pc.write_json_atomic(start_hold_file(), d)
-        START_HOLD.update(said=start_hold_said(d))
+        START_HOLD.update(said=start_hold_said(d), ends=d["ends"], name=name)
         log(f"{name}: whether it came back clean could not be read; {start_hold_said(d)}")
     elif confirmed:
         START_HOLD.update(said=f"{name}'s screen could not be read after its restart: no other session is restarted this run")
@@ -2369,7 +2451,15 @@ def held_for_all(s):
     if LOGIN.get("said"):
         return LOGIN["said"]
     own = login_skip(s, LOGIN.get("log") or [])
-    return f"{own}; {LOGIN_STEP}" if own else START_HOLD.get("said")
+    if own:
+        return f"{own}; {LOGIN_STEP}"
+    if START_HOLD.get("said") or not START_HOLD.get("test"):
+        return START_HOLD.get("said")
+    no = not_first(s)
+    if no:
+        START_HOLD.setdefault("passed", []).append(s.get("name") or "")
+        return f"after a hold on all restarts one session is tried first, and it is not this one: {no}"
+    return None
 
 
 def handle(s, newest, target, now, counts):
@@ -2573,6 +2663,14 @@ def handle(s, newest, target, now, counts):
         log(f"DRY would /restart {name} ({ver} -> {newest}, ctx {ctx})")
         counts["restart"] += 1
         return
+    if START_HOLD.get("test"):   # G4.105: named before it is restarted, in the log and in the hold file
+        START_HOLD["tried"] = name
+        log(f"{name} is tried first after the hold on all restarts")
+        try:
+            machine_hold("start", "No session is updated: one is being tried first after a hold", STATUS_STEP, now + START_HOLDS[0],
+                         [f"tried first: {name}"])
+        except (OSError, ValueError) as e:   # a hold file that cannot be written never stops the helper
+            log(f"hold file: skip: error {type(e).__name__}: {str(e)[:120]}")
     # G4.64: the try is written down before it is typed, so a run cut off in its wait is a try too
     prior = rec if tried == "held" else None
     me = process_id(s.get("pid"))
@@ -2626,14 +2724,14 @@ def handle(s, newest, target, now, counts):
             f" ({tries_said('held', this)})")
         left, told = clear_left_restart(target)   # G4.93 (row P263): a /restart whose Enter was lost is not left
         log(f"{name}: {left}")
-        after_our_restart(name, target, now, confirmed=False)
+        after_our_restart(name, target, now, confirmed=False, sid=s.get("sessionId") or "")
         notify(f"pit-stop: {name} /restart not confirmed; check its pane" + (f"; {told}" if told else ""))
         return
     keep_tries(sid, None)
     jobs = rearm_list(okf)
     log(f"{shown}: RESTARTED {ver} -> {newest}, same session"
         + (f"; {len(jobs)} job(s) to start again" if jobs else "; nothing typed after (no re-arm list)"))
-    after_our_restart(name, target, now)
+    after_our_restart(name, target, now, sid=s.get("sessionId") or "")
     title = dialog_now(st_dir, key, name, target, now, True)
     jobs_wait = title == UNREAD                  # a dialog on record and the screen not read: the note waits too
     title = None if jobs_wait else title
@@ -3177,7 +3275,88 @@ def judged_newest(native):
     return (pc.newest_local_version() if LIVE else pc.newest_local_version(run_ok=False)) or native
 
 
+RUN = {}                  # what this run read, for the hold file: "sessions", "judge", "stopped"; empty: the run did not look
+HOLD_SKILL = "pit-stop"
+MACHINE_HOLDS = ("limit", "start", "login", "settings", "stopped", "unread")
+STATUS_STEP = "In Claude Code, type /pit-stop status: it says what is held and the one step"
+HOLD_AGAIN = 3600         # a hold with no end known: the hour at which the helper decides anew
+
+
+def hold_every():
+    """How often the helper runs, in seconds: restart.json's word or the timer's own; an hour when neither is known."""
+    known = [x for x in (CFG.get("run_every_min"), timer_interval()) if isinstance(x, (int, float)) and not isinstance(x, bool) and x > 0]
+    return int(max(known) * 60) if known else HOLD_AGAIN
+
+
+def machine_hold(ident, cause, step, ends, detail=()):
+    """G4.106: say in the Windstorm hold file that no session of this computer is updated, why, and until when."""
+    if not LIVE or ONLY is not None:
+        return
+    import needs_you
+    now, j = time.time(), RUN.get("judge")
+    n = sum(1 for s in RUN.get("sessions") or [] if j and s.get("version") and pc.vkey(s["version"]) < pc.vkey(j))
+    holdfile.hold(HOLD_SKILL, needs_you.plugin_version() or "unknown", ident, max(1, n), cause, step, hold_every(), "machine",
+                  detail=detail, ends=time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(max(ends or 0, now + 60))))
+
+
+def leave_holds(now):
+    """G4.106: at the end of each live run. A cause seen now is said again, one seen over goes, one this run did not
+    look at stays as it was; last, that the helper ran."""
+    import needs_you
+    if not LIVE or ONLY is not None or not RUN:
+        return
+    again, stopped, j = now + HOLD_AGAIN, RUN.get("stopped"), RUN.get("judge")
+    behind = any(j and s.get("version") and pc.vkey(s["version"]) < pc.vkey(j) for s in RUN.get("sessions") or [])
+    say = {}
+    if stopped:
+        ident, cause, step, detail = stopped
+        say[ident] = (cause, step, again, [detail] if detail else [])
+        looked = {"settings"} if ident == "settings" else {"settings", ident}
+    else:
+        looked = set(MACHINE_HOLDS)
+        if TMUX_SILENT:
+            say["unread"] = ("No session is updated: tmux did not answer", STATUS_STEP, again, [TMUX_SILENT[0]])
+        if behind and LIMIT_HOLD:
+            m = re.search(r"which resets (\S+)Z", LIMIT_HOLD)
+            say["limit"] = (("No session is updated: the Claude account is at its usage limit", "Nothing: the updates go on by themselves once "
+                             "the limit resets", calendar.timegm(time.strptime(m.group(1), "%Y-%m-%dT%H:%M")), [LIMIT_HOLD]) if m else
+                            ("No session is updated: whether the account is at a usage limit could not be read", STATUS_STEP, again, [LIMIT_HOLD]))
+        if behind and START_HOLD.get("said"):
+            person = (start_hold(now) or {}).get("person")
+            say["start"] = ("No session is updated: the session restarted last stopped at " + ("the account screen" if person else "a question"),
+                            "Open that session and answer it; /pit-stop status names it", START_HOLD.get("ends") or again, [START_HOLD["said"]])
+        if behind and LOGIN.get("said"):
+            say["login"] = (("No session is updated: Claude Code has a question for this computer's login", "Start Claude Code once in a "
+                             "terminal on this computer and answer what it asks") if LOGIN.get("ask") and LOGIN.get("ends") else
+                            ("No session is updated: this computer's Claude login could not be read or is signed out", STATUS_STEP)) + (
+                LOGIN.get("ends") or again, [LOGIN["said"]])
+    for ident in MACHINE_HOLDS:
+        if ident in say:
+            machine_hold(ident, *say[ident])
+        elif ident in looked:
+            holdfile.end(HOLD_SKILL, ident)
+    holdfile.ran(HOLD_SKILL, needs_you.plugin_version() or "unknown", hold_every())
+
+
+def own_hold_files():
+    """The paths of Pit Stop's own hold files, never another skill's."""
+    try:
+        return sorted(os.path.join(holdfile.folder(), x) for x in os.listdir(holdfile.folder())
+                      if x.startswith(HOLD_SKILL + ".") and x.endswith(".json"))
+    except OSError:
+        return []
+
+
 def main():
+    RUN.clear()
+    run_once()
+    try:
+        leave_holds(time.time())
+    except Exception as e:
+        log(f"hold file: skip: error {type(e).__name__}: {str(e)[:120]}")
+
+
+def run_once():
     if sys.platform == "win32":   # G6.45: fleet mode is not on Windows; first of all, so nothing is read, started or written
         print(f"{ts()} {pc.FLEET_WIN_SAID} Nothing done.")
         return
@@ -3189,9 +3368,14 @@ def main():
     gone = gone_line()
     if gone:   # G12.8: once the plugin is gone (or its registry cannot be read), no session is touched
         log(gone)
+        import launcher
+        if LIVE and gone.startswith(launcher.SAY["gone"]):   # uninstalled: nothing of ours says that something waits
+            for f in own_hold_files():
+                os.remove(f)
         return
     if CFG_STOP:   # G4.46: its settings could not be read: acts on no session and takes no step its keys switch
         log(CFG_STOP)
+        RUN.update(stopped=("settings", "No session is updated: Pit Stop's settings file restart.json could not be read", STATUS_STEP, CFG_STOP))
         leave_status([], None, "restart.json could not be read")
         return
     for w in CFG_WARNINGS:
@@ -3215,8 +3399,10 @@ def main():
     if not sessions and source == "not read":    # G6.35: not "none running"; nothing is decided from it
         why = pc.CLI_NOT_READ or DRY_NOT_READ
         log(f"{why}; nothing done")
+        RUN.update(stopped=("unread", "No session is updated: the list of sessions could not be read", STATUS_STEP, why))
         leave_status([], judge, "the list of sessions could not be read")
         return
+    RUN.update(sessions=sessions, judge=judge)
     if not sessions:   # P227: said by how the list was read; some unread is never "none"
         log(("no running sessions found " + ("(claude agents --json listed none)" if source == "claude agents" else
                                               "(Claude Code's sessions folder holds no running session's record)")
@@ -3237,6 +3423,7 @@ def main():
         # G4.43 (row P52): said by what happened, in one line instead of a traceback every run. Only a tmux that was
         # not found gets the PATH line; a server that did not answer, or answered an error, is said as that.
         said = tmux_said(e)
+        RUN.update(stopped=("unread", "No session is updated: tmux could not be run or did not answer", STATUS_STEP, said or "tmux was not found"))
         if said is None:
             log(f"tmux was not found ({type(e).__name__}: {str(e)[:80]}); nothing done. Fleet mode needs tmux on "
                 f"PATH: /pit-stop setup --fleet writes a timer with a PATH that has it")
@@ -3251,6 +3438,7 @@ def main():
         log(f"{pc.hold_said(hold)} (the file {pc.HOLD.replace(pc.HOME, '~', 1)}, "
             f"{'age not known' if hold['age'] is None else str(int(hold['age'] // 60)) + ' min old'}): "
             f"nothing restarted or typed this run")
+        RUN.update(stopped=("stopped", "No session is updated: a hold file of a person or another tool stops it", STATUS_STEP, pc.hold_said(hold)))
         leave_status(sessions, judge, panes=tty_map, herdr=hmap)
         if LIVE and ONLY is None and CFG.get("needs_you", True):
             try:
@@ -3305,8 +3493,13 @@ def main():
         log(f"{LIMIT_HOLD}: no session is restarted this run")
     START_HOLD.clear()
     held = start_hold(now)
-    if held and held["ends"] > now:
-        START_HOLD.update(said=start_hold_said(held))
+    if held and held["person"] and person_hold_over(held, sessions, tty_map, hmap):
+        if LIVE:
+            os.remove(start_hold_file())
+        START_HOLD.update(test=True)
+        log(f"the account screen in {held['name']} is answered or its session has ended: one session is tried first")
+    elif held and held["ends"] > now:
+        START_HOLD.update(said=start_hold_said(held), ends=held["ends"], name=held["name"])
         log(START_HOLD["said"])
     elif held:
         START_HOLD.update(test=True)
@@ -3315,6 +3508,15 @@ def main():
     LOGIN.update(login_read(now, write=True))
     if LOGIN["said"]:
         log(LOGIN["said"])
+    ask = ask_read(now, write=True) if not LOGIN["said"] else None
+    if ask and ask[0]:
+        LOGIN.update(said=ask[0], ends=ask[1], ask=True)
+        log(ask[0])
+    elif ask:
+        START_HOLD.update(ask=True)
+        if not START_HOLD.get("said"):
+            START_HOLD.update(test=True)
+            log("Claude Code has not asked this computer's login about its autocompact default for a day: one session is tried first")
     order = walk_order(sessions, now)
     AHEAD.clear()
     AHEAD.update(ahead_of(order, judge))
@@ -3340,6 +3542,10 @@ def main():
             continue
         except Exception as e:  # one odd session (an unreadable transcript, a vanished pane) never stops the run
             log(f"{s.get('name') or '?'}: skip: error {type(e).__name__}: {str(e)[:120]}")
+    if START_HOLD.get("test") and not START_HOLD.get("tried") and START_HOLD.get("passed"):
+        START_HOLD.update(said=f"the hold on all restarts has reached its end, but no session here can be tried first "
+                               f"({len(START_HOLD['passed'])} looked at): no session is restarted this run; looked at again at the next")
+        log(START_HOLD["said"])
     leave_status(sessions, judge, panes=tty_map, herdr=hmap)
     if LIVE and ONLY is None and CFG.get("needs_you", True):
         try:   # about once an hour: the short list of what needs a person (~/.claude/pit-stop/needs-you.md)

@@ -559,6 +559,27 @@ def count_not_told(n):
             f"({COULD_NOT_TELL}).")
 
 
+def versions_said(rows):
+    """G6.54: the newest Claude Code a new session starts could not be told; each session that runs an older one than
+    another session here is named all the same, with the one step. ROWS: [(name, folder, version)]."""
+    known = [(n, f, v) for n, f, v in rows if v]
+    unread = [n for n, _, v in rows if not v]
+    out = []
+    if known:
+        top = max((v for _, _, v in known), key=vkey)
+        old = sorted(((n, f, v) for n, f, v in known if vkey(v) < vkey(top)), key=lambda r: (vkey(r[2]), r[0]))
+        twice = {n for n, _, _ in rows if sum(1 for x in rows if x[0] == n) > 1}
+        if old:
+            out += [f"The newest Claude Code a session here runs is {top}. {len(old)} run{'s' if len(old) == 1 else ''} an older one: at a "
+                    f"break, end it and start it again with claude --resume (same conversation):"]
+            out += [f"- {n}{f' (in {os.path.basename(f) or f})' if n in twice and f else ''}: on {v}" for n, f, v in old]
+        else:
+            out.append(f"{'It runs' if len(known) == 1 else f'All {len(known)} run'} {top}; whether that is the newest installed here could not be told.")
+    if unread:
+        out.append(f"The version of {len(unread)} session{'' if len(unread) == 1 else 's'} could not be read: {', '.join(unread[:12])}{', ...' if len(unread) > 12 else ''}.")
+    return out
+
+
 def newest_local_version(run_ok=True):
     """The newest Claude Code a new session on this machine can start, whatever
     installed it: the native installer's newest, else the version of the
@@ -1020,6 +1041,30 @@ def login_now():
             if a is None or a == {}:
                 return "none", None
             return "read", hashlib.sha256(f"{a['accountUuid']}|{a.get('organizationUuid')}".encode()).hexdigest()[:16]
+        except (OSError, ValueError, KeyError, TypeError, AttributeError) as e:
+            why = type(e).__name__
+            time.sleep(0.5 if n == 0 else 0)
+    return "unread", why
+
+
+def login_asked():
+    """G4.105: has Claude Code asked this computer's login about its autocompact default? It keeps the account ids it
+    asked in lowerAutoWindowAskedOf in .claude.json (read in 2.1.355's file; the question met restarts on 2026-12-22).
+    "asked", "not asked", "no record" (the list is not there: Claude Code asked nobody here, or nobody is signed in), or
+    ("unread", why): the answer is always a pair, the second None but for "unread". No id is kept or shown."""
+    d = os.environ.get("CLAUDE_CONFIG_DIR")
+    f = os.path.join(d, ".claude.json") if d else os.path.join(HOME, ".claude.json")
+    why = ""
+    for n in range(2):
+        try:
+            with open(f, encoding="utf-8") as h:
+                j = json.load(h)
+            a, asked = j.get("oauthAccount"), j.get("lowerAutoWindowAskedOf")
+            if not a or asked is None:
+                return "no record", None
+            if not isinstance(asked, list):
+                return "unread", "its list of logins asked is not a list"
+            return ("asked" if a["accountUuid"] in asked else "not asked"), None
         except (OSError, ValueError, KeyError, TypeError, AttributeError) as e:
             why = type(e).__name__
             time.sleep(0.5 if n == 0 else 0)

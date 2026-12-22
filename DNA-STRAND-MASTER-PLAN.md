@@ -498,6 +498,10 @@ The helper `scripts/restart_at_break.py` types `/compact`, `/restart` or a short
 
 **G4.104 One session's hold holds no other (open).** A dialog on one session skips that session. A dialog right after the helper's own restart holds all restarts until a named time (1, 4, then 12 hours); then one is tried first, and only a clean one frees the rest. After a login change (`login_now()`, a hash) older sessions are skipped, named together after a day. What cannot be read is said, never guessed. Row P275. Proof: `test_G4_104_a_dialog_on_one_session_holds_that_session_and_no_other`.
 
+**G4.105 A login not asked yet holds restarts for a day (open).** `login_asked()` reads whether Claude Code asked this login about its autocompact default. Not asked: no restart for 24 hours, with cause, end and step; then one idle session, never one of `not_first`, is named and tried first. No record: no hold. Not read: held and said. An account screen after a restart holds all until answered. Row P276. Proof: `test_G4_105_a_login_not_asked_yet_holds_all_for_a_day_then_one_idle_session_is_tried`.
+
+**G4.106 What waits is written to the Windstorm hold file (open).** `scripts/hold.py` is the family's writer, byte for byte. Each live run says a machine-wide hold with its end, each list one file for a session a person must free, and `ran` at the end. Causes and steps carry no name. A cause not looked at keeps its file. Undo removes only `pit-stop.*.json`. Row P277. Proof: `test_G4_106_the_hold_file_says_what_waits_and_goes_when_it_is_over`.
+
 ### G5 Hook reload
 
 With `reload_plugins: true` in `restart.json`, the helper types `/reload-plugins` (no turn starts) into a session whose Pit Stop hooks are missing or of the wrong hook generation, at a break, and confirms it from the screen.
@@ -625,6 +629,10 @@ Pit Stop tells which way Claude Code was installed on a machine, which version a
 **G6.51 --leave-out says when it cannot tell which session it runs in (open).** Without a name, `setup --leave-out` that cannot tell its session says "could not tell which session this is (give the session's name)", never that it runs outside one; the old words stay only where it truly runs outside a session. Row P270. Proof: `test_G6_51_leave_out_says_when_it_cannot_tell_which_session`.
 
 **G6.52 --leave-out finds its session on Windows (open).** Without a name, `setup --leave-out` finds the session it runs in on Windows too, with no `ps` and with one that refuses `-o`; where it cannot tell, G6.51's words stand. Row P271. Proof: `test_G6_52_leave_out_finds_its_session_on_windows`.
+
+**G6.53 The newest installed here is never said as the newest there is (open).** Status and checkup say "installed here (X)". Status adds the newest released and when it was read, or that it could not be read or is switched off. An older install is said at once with its step. "Nothing needs you." is not printed while it is behind or the release was not read. Row P278. Proof: `test_G6_53_the_newest_installed_here_is_never_said_as_the_newest_there_is`.
+
+**G6.54 With the newest not told, each older session is still named (open).** `versions_said()` in `scripts/pitstop_common.py` names every session that runs an older Claude Code than another one here, with its version, the step, and its folder where two share a name, in the checkup and in status. "Nothing needs you." is not printed then. Row P279. Proof: `test_G6_54_with_the_newest_not_told_each_older_session_is_still_named`.
 
 ### G7 Pit Stop keeps itself current
 
@@ -963,6 +971,8 @@ The `/pit-stop` skill's frontmatter avoids what strict YAML parsers reject (G12.
 **G12.83 A session renamed from a prompt stays left out (open).** `/pit-stop leave-out` keeps the session's id and folder with its name in restart.json; the restart helper matches deny_names and allow_names by any of the three, and the needs-you list names an entry that matches no running session. Row P253. Proof: `test_G12_83_a_left_out_session_stays_out_when_it_is_renamed_from_a_prompt`.
 
 **G12.84 A session Pit Stop restarts keeps its name (open).** Before a restart the helper records the session's name from Claude Code's session record (never the pane title); at the session's next idle after the restart it types /rename with that name and reads the name and its source back; a mismatch is named in the needs-you list. Built only after /rename is seen holding on 2.1.351. Row P254. Proof: `test_G12_84_a_session_pit_stop_restarts_keeps_its_name`.
+
+**G12.85 A person knows whether Pit Stop updates itself (open).** Install step 2 says that updates are off until switched on, with the screen's own words. `own_updates()` gives status one of three answers: on, off with the step, could not be read. It names `DISABLE_AUTOUPDATER`, `DISABLE_UPDATES` or `CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC` when one is set. Row P280. Proof: `test_G12_85_status_says_whether_pit_stop_updates_itself`.
 
 ### G13 Self-update for everyone (open)
 

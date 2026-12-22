@@ -332,7 +332,7 @@ def compare(base, cur):
     now_ = NOT_KNOWN if c["behind"] is None else c["behind"]
     return [f"Since your first checkup {days} days ago:",
             f"- refreshes in the middle of a task: {pct(b.get('mid_task_share'))} then, {pct(c.get('mid_task_share'))} now",
-            f"- sessions behind the newest Claude Code: {then} then, {now_} now",
+            f"- sessions behind the newest Claude Code installed here: {then} then, {now_} now",
             f"- sessions waiting on you for 2 hours or more: {b.get('waiting', '-')} then, {c['waiting']} now"]
 
 
@@ -342,10 +342,12 @@ def render_text(d, cmp_lines):
            "",
            (f"{d['not_read']}." if d.get("not_read") else
             (pc.count_not_told(t["sessions"]) if t["on_newest"] is None else
-             f"{t['sessions']} Claude Code sessions running; {t['on_newest']} on the newest version installed ({d['newest'] or pc.COULD_NOT_TELL}).")
+             f"{t['sessions']} Claude Code sessions running; {t['on_newest']} on the newest version installed here ({d['newest'] or pc.COULD_NOT_TELL}).")
             + pc.unread_said(d.get("unread", 0)))]
     if d.get("no_status"):
         out += [NO_STATUS_SAID]
+    if t["on_newest"] is None and d["sessions"]:      # G6.54: never the count alone
+        out += [""] + pc.versions_said([(r["name"], r["folder"], r["version"]) for r in d["sessions"]])
     if d.get("machine"):
         out += [""] + d["machine"]["lines"]
     if d.get("older_install"):
@@ -360,7 +362,7 @@ def render_text(d, cmp_lines):
         out += [f"- {r['name']}: {hours(r['waiting_s'])}" for r in waiting]
     behind = sorted((r for r in d["sessions"] if r["behind_s"] is not None), key=lambda r: -r["behind_s"])
     if behind:
-        out += ["", f"Behind the newest Claude Code ({d['newest']}):"]
+        out += ["", f"Behind the newest Claude Code installed here ({d['newest']}):"]
         out += [f"- {r['name']}: on {r['version']}" + (f", for {hours(r['behind_s'])}" if r["behind_s"] else "") for r in behind]
     if d["hookless"]:
         out += ["", f"{len(d['hookless'])} session(s) do not run this release's Pit Stop hooks yet; they load them at their next start "
@@ -428,7 +430,9 @@ def render_html(d, cmp_lines, share=False):
         tiles_newest = (f'<div class="tile"><b>{t["sessions"]}</b>sessions running; how many are on the newest '
                         f'could not be told</div>\n<div class="tile"><b>-</b>behind on an older version: not known</div>')
     else:
-        tiles_newest = (f'<div class="tile ok"><b>{t["on_newest"]}/{t["sessions"]}</b>sessions on the newest Claude Code</div>\n'
+        m_ = d.get("machine") or {}
+        good = " ok" if m_.get("released") and not m_.get("behind") else ""      # G6.53: no green tile beside an old install
+        tiles_newest = (f'<div class="tile{good}"><b>{t["on_newest"]}/{t["sessions"]}</b>sessions on the newest Claude Code installed here</div>\n'
                         f'<div class="tile {"bad" if t["behind"] else "ok"}"><b>{t["behind"]}</b>behind on an older version</div>')
     names = {}
 
@@ -458,6 +462,10 @@ def render_html(d, cmp_lines, share=False):
                     f"<td>{('$' + format(s['saving_usd_month'], ',') + '/mo') if s.get('saving_usd_month') else '-'}</td></tr>")
     people = "".join(f"<li>{e(nm(r['name'], 'Session'))}: {hours(r['waiting_s'])}</li>"
                      for r in d["sessions"] if r["waiting_s"] is not None)
+    vers = pc.versions_said([(nm(r["name"], "Session"), "" if share else r["folder"], r["version"]) for r in d["sessions"]]) if (
+        t["on_newest"] is None and d["sessions"]) else []
+    versions = ("<div class='card'><h2>Which Claude Code your sessions run</h2><ul>" + "".join(f"<li>{e(x[2:] if x.startswith('- ') else x)}</li>"
+                for x in vers) + "</ul></div>") if vers else ""
     behind = "".join(f"<li>{e(nm(r['name'], 'Session'))}: on {e(r['version'] or '?')}"
                      + (f", for {hours(r['behind_s'])}" if r["behind_s"] else "") + "</li>"
                      for r in sorted(d["sessions"], key=lambda r: -(r["behind_s"] or 0)) if r["behind_s"] is not None)
@@ -492,7 +500,8 @@ your sessions on this computer only · counts and times, never what was said · 
 {nost}
 {mach}
 {'<div class="card"><h2>Waiting on you</h2><ul>' + people + '</ul></div>' if people else ''}
-{'<div class="card"><h2>Behind the newest Claude Code (' + e(d['newest'] or '') + ')</h2><ul>' + behind + '</ul></div>' if behind else ''}
+{versions}
+{'<div class="card"><h2>Behind the newest Claude Code installed here (' + e(d['newest'] or '') + ')</h2><ul>' + behind + '</ul></div>' if behind else ''}
 {logins}
 <div class="card"><h2>By project</h2><table><tr><th>Project</th><th>Refreshes</th><th>Mid-task</th><th>Re-reads after</th>
 <th>Window now</th><th>Fitted</th><th>Modelled saving</th></tr>{''.join(rows)}</table>{saving}</div>

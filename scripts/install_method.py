@@ -513,7 +513,13 @@ def fetch_release(chan, opener=None):
 
 
 def newest_released(chan, now=None, fetch=None, path=None, allowed=None, write=True):
-    """The newest version on CHAN and when Pit Stop first saw it: (version, first_seen) or (None, None).
+    """The newest version on CHAN and when Pit Stop first saw it: (version, first_seen) or (None, None)."""
+    return release_answer(chan, now, fetch, path, allowed, write)[:2]
+
+
+def release_answer(chan, now=None, fetch=None, path=None, allowed=None, write=True):
+    """newest_released(), with when that answer was read from the server (None: not known) and whether the server was
+    asked now and gave none (G6.53): (version, first_seen, read_at, failed).
     Asked at most every RELEASE_EVERY; the last answer is kept for when the server cannot be reached.
     WRITE False: never write the cache file (a hand run that promises to write nothing)."""
     now = time.time() if now is None else now
@@ -522,8 +528,10 @@ def newest_released(chan, now=None, fetch=None, path=None, allowed=None, write=T
     data = data if isinstance(data, dict) else {}
     row = data.get(chan) if isinstance(data.get(chan), dict) else {}
     fresh = isinstance(row.get("checked"), (int, float)) and now - row["checked"] < RELEASE_EVERY
+    failed = False
     if not fresh and (release_check_allowed() if allowed is None else allowed):
         v = (fetch or fetch_release)(chan)
+        failed = not v
         if v:
             if v != row.get("version"):
                 row = {"version": v, "first_seen": now}
@@ -536,7 +544,37 @@ def newest_released(chan, now=None, fetch=None, path=None, allowed=None, write=T
             except OSError:
                 pass
     v = row.get("version")
-    return (v, row.get("first_seen")) if isinstance(v, str) and VER.fullmatch(v) else (None, None)
+    at = row.get("checked") if isinstance(row.get("checked"), (int, float)) and not isinstance(row.get("checked"), bool) else None
+    return (v, row.get("first_seen"), at, failed) if isinstance(v, str) and VER.fullmatch(v) else (None, None, None, failed)
+
+
+def release_check_off(env=None):
+    """What switched the release check off, for a person to read, or None: it is on (or whether it is could not be read)."""
+    env = os.environ if env is None else env
+    for k in ("CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC", "DISABLE_UPDATES"):
+        if env.get(k):
+            return f"{k} is set"
+    cfg, unread = pc.config_read()
+    return None if unread or cfg.get("release_check", True) is not False else "\"release_check\": false in ~/.claude/pit-stop/config.json"
+
+
+def release_said(m, now):
+    """G6.53: (the line that says what the newest RELEASED Claude Code is and when that was read, state): "ok", "behind",
+    "off" (its check is switched off) or "unread". The newest installed here is never said as the newest there is."""
+    if not m:
+        return "Newest released: could not be read.", "unread"
+    rel, at = m.get("released"), m.get("released_at")
+    off = release_check_off()
+    if off:
+        return f"Newest released: not checked, because release checks are switched off ({off}).", "off"
+    if not rel:
+        return "Newest released: could not be read (the download server gave no answer).", "unread"
+    when = "read at an unknown time" if at is None or at > now + 60 else f"read at {time.strftime('%a %Y-%m-%d %H:%M %Z', time.localtime(at))}"
+    if m.get("released_failed") or at is None or now - at > 86400:
+        return f"Newest released: could not be read now; {rel} was the newest when last {when}.", "behind" if m.get("behind") else "unread"
+    if not m.get("installed"):
+        return f"Newest released: {rel}, {when}. Which Claude Code this machine has could not be told.", "unread"
+    return f"Newest released: {rel}, {when}.", "behind" if m.get("behind") else "ok"
 
 
 def released_read(chan, path=None):
@@ -581,7 +619,7 @@ def machine(folder=None, now=None, fetch=None, path_env=None, run=None, allowed=
     if not installed and method == "native":
         installed = pc.newest_installed_version()
     chan = channel(method, real)
-    released, seen = newest_released(chan, now, fetch, allowed=allowed, write=write)
+    released, seen, read_at, failed = release_answer(chan, now, fetch, allowed=allowed, write=write)
     pin = tool_pin(method, folder)
     who, cmd = METHODS.get(method, METHODS["unknown"])
     admin = bool(real) and needs_admin(method, real)
@@ -603,7 +641,7 @@ def machine(folder=None, now=None, fetch=None, path_env=None, run=None, allowed=
         pass
     restart_ok = (any(k[0] == "native" for k, _, _ in d["running"]) if d["running"] else method == "native") and (sys.platform == "darwin" or sys.platform.startswith("linux")) and not wsl
     return {"method": method, "path": link, "real": real, "installed": installed, "channel": chan,
-            "released": released, "released_seen": seen, "behind": behind, "pin": list(pin), "who": who,
+            "released": released, "released_seen": seen, "released_at": read_at, "released_failed": failed, "behind": behind, "pin": list(pin), "who": who,
             "update": cmd, "updater": updater_state(method), "restart_ok": restart_ok, "admin": admin,
             "key": list(d["key"] or []), "source": d["source"], "told": d["source"] is not None, "why": d["why"],
             "mark": list(update_mark()), "blocked": d["blocked"], "running": [[list(k), r, n] for k, r, n in d["running"]],
@@ -744,7 +782,8 @@ def describe(m, now=None, paths=True, behind_s=None):
                 else ", as Pit Stop last read it under an hour ago" if now - read < 3600
                 else f", as Pit Stop last read it {hours(now - read)} ago")
         out.append(f"Newest on the {m['channel']} channel: {m['released']}" + when
-                   + (" (this machine has it)" if not m["behind"] and m.get("installed") else ""))   # G6.20
+                   + ("" if m["behind"] or not m.get("installed") else " (this machine has it)" if not kept or (
+                       read is not None and 0 <= now - read < 86400) else " (this machine had it then)"))   # G6.20, G6.53
     elif kept:
         out.append("Newest release: could not tell (Pit Stop holds no answer it can read; the checkup asks no server)")
     else:

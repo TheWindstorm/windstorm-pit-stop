@@ -218,6 +218,12 @@ def _a_persons_session(monkeypatch):
     monkeypatch.delenv("CLAUDE_CODE_ENTRYPOINT", raising=False)
 
 
+@pytest.fixture(autouse=True)
+def _own_hold_folder(monkeypatch, tmp_path_factory):
+    """The hold files of a helper run in this process go to a folder of the test's own (G4.106)."""
+    monkeypatch.setenv("WINDSTORM_HOME", str(tmp_path_factory.mktemp("windstorm")))
+
+
 def _top_level_name(item):
     """The function name of a top-level test in tests/test_*.py (parametrized cases share it), else None."""
     path = str(getattr(item, "path", getattr(item, "fspath", "")))

@@ -759,6 +759,7 @@ def _rab(tmp_path, monkeypatch, installed=True):
     monkeypatch.setattr(pitstop_common, "folder_trust", lambda cwd: ("trusted", None))
     # G4.104: and one login, the same at every run; a test about logins sets pitstop_common.login_now
     monkeypatch.setattr(pitstop_common, "login_now", lambda: ("read", "login-a"))
+    monkeypatch.setattr(pitstop_common, "login_asked", lambda: ("asked", None))                  # G4.105: and it was asked
     import restart_at_break as rab
     importlib.reload(rab)
     return rab
@@ -11071,7 +11072,7 @@ def test_G6_30_with_no_session_and_no_claude_on_path_no_folder_is_named(tmp_path
     assert im.find_claude() == (None, None)
     assert pc.newest_local_version() is None
     line = needs_you.render(needs_you.collect([], pc.newest_local_version(), 1_800_000_000), 1_800_000_000).splitlines()[2]
-    assert line.startswith("0 of 0 sessions are on the newest Claude Code (could not tell which Claude Code a new "
+    assert line.startswith("0 of 0 sessions are on the newest Claude Code installed here (could not tell which Claude Code a new "
                            "session starts)"), line
     assert "2.1.332" not in line and "not found" not in line
 
@@ -13954,7 +13955,7 @@ def _p227_worlds(tmp_path, monkeypatch):
                 {"pid": gone.pid, "cwd": "/w"})}}.get(name, {})
             rows, source, unread, status, ck = world(name, plant, answer)
             assert rows == [] and source != "not read" and unread == 0, (name, source, unread)
-            assert "0 of 0 sessions are on the newest Claude Code (2.1.346)." in status, (name, status)
+            assert "0 of 0 sessions are on the newest Claude Code installed here (2.1.346)." in status, (name, status)
             assert status.rstrip().endswith("Nothing needs you."), (name, status)
             assert "0 Claude Code sessions running" in ck and "was not read" not in ck, (name, ck)
         # NOT READ: no folder, or one that cannot be listed, and claude's list gave no answer: which, said
@@ -14128,7 +14129,7 @@ def test_G6_42_which_claude_code_is_said_from_what_was_read(tmp_path, monkeypatc
     line = next((x for x in page.splitlines() if "newest" in x and "session" in x), "")
     assert "0 of 1" not in page and re.search(r"(?<![0-9])1(?![0-9])", line) and "could not" in line, page
     page = ny.render(ny.collect(a, "2.1.346", now), now)
-    assert "1 of 1 sessions are on the newest Claude Code (2.1.346)." in page, page
+    assert "1 of 1 sessions are on the newest Claude Code installed here (2.1.346)." in page, page
     monkeypatch.setattr(ny, "STATUS", str(tmp_path / "ny" / "status.json"))
     for sessions, newest, want in ((a, None, (1, None, None)), (a, "2.1.346", (1, 1, 0)), ([], None, (0, 0, 0))):
         st = ny.write_status(sessions, newest, now)                  # the per-machine status file: null, as a stopped run
@@ -14144,8 +14145,8 @@ def test_G6_42_which_claude_code_is_said_from_what_was_read(tmp_path, monkeypatc
         since = lambda base: next(x for x in ck.compare(base, d) if "behind the newest" in x)   # noqa: E731
         known = {"at": week, "newest": "2.1.340", "totals": {"behind": 2, "waiting": 0}}
         if newest:                                                   # controls: as before
-            assert "1 on the newest version installed (2.1.346)" in text, text
-            assert '<div class="tile ok"><b>1/1</b>sessions on the newest Claude Code</div>' in html, html
+            assert "1 on the newest version installed here (2.1.346)" in text, text
+            assert '<b>1/1</b>sessions on the newest Claude Code installed here</div>' in html, html
             assert '<div class="tile ok"><b>0</b>behind on an older version</div>' in html, html
             assert since(known).endswith(": 2 then, 0 now"), since(known)
             assert since(dict(known, totals={"behind": 0, "waiting": 0})).endswith(": 0 then, 0 now")
@@ -15711,8 +15712,7 @@ def test_G4_104_a_dialog_on_one_session_holds_that_session_and_no_other(tmp_path
     assert not [t for t in w.typed if t[0] == "%7"]                      # no key at all there
 
 
-@pytest.mark.parametrize("screen,said", [("ACCOUNT_SCREEN", "its account screen"), ("SETTINGS_DIALOG_ROWS", "Autocompact now defaults"),
-                                         ("LIMIT_SCREEN", "a usage-limit screen")])
+@pytest.mark.parametrize("screen,said", [("SETTINGS_DIALOG_ROWS", "Autocompact now defaults"), ("LIMIT_SCREEN", "a usage-limit screen")])
 def test_G4_104_a_dialog_after_our_own_restart_holds_all_until_a_named_time(tmp_path, monkeypatch, screen, said):
     w = _fleet(tmp_path, monkeypatch, n=6)
     w.after.update({f"%{i}": globals()[screen] for i in range(6)})
@@ -15735,7 +15735,7 @@ def test_G4_104_a_dialog_after_our_own_restart_holds_all_until_a_named_time(tmp_
 
 def test_G4_104_a_test_restart_that_tells_nothing_keeps_the_hold(tmp_path, monkeypatch):
     w = _fleet(tmp_path, monkeypatch, n=5)
-    w.after.update({f"%{i}": ACCOUNT_SCREEN for i in range(5)})
+    w.after.update({f"%{i}": LIMIT_SCREEN for i in range(5)})
     w.run()
     w.after.update({f"%{i}": ["a half-drawn screen"] for i in range(5)})
     assert len(w.run(3601)) == 1 and w.run(600) == []
@@ -15844,3 +15844,344 @@ def test_G4_104_a_hold_for_the_usage_limit_says_until_when(tmp_path, monkeypatch
     assert w.run(600) == [] and "read again at the next run: no session is restarted this run" in w.log()
     monkeypatch.setattr(w.rab, "usage_limit", lambda now: ("not at a limit", ""))
     assert len(w.run(600)) == 3
+
+
+# ---- G4.105 (row P276): a login Claude Code has not asked yet; which session goes first; the account screen ----
+
+def test_G4_105_the_account_screen_after_our_restart_holds_all_until_the_person_answers(tmp_path, monkeypatch):
+    w = _fleet(tmp_path, monkeypatch, n=6)
+    w.after.update({f"%{i}": ACCOUNT_SCREEN for i in range(6)})
+    first = w.run()
+    assert len(first) == 1
+    for later in (3601, 13 * 3600, 3 * 86400):                           # no 1, 4, 12 hours and no further try
+        assert w.run(later) == []
+    name = f"Lane {first[0]:02d}"
+    assert f"its account screen in {name} right after" in w.log() and "yours to choose" in w.log() and name in w.needs()
+    w.after.clear()
+    del w.shows[f"%{first[0]}"]                                          # answered: read as clean
+    assert len(w.run(600)) == 5 and not os.path.exists(w.rab.start_hold_file())
+    # the session at that screen has ended: no longer waited for; while sessions could not be read, that is not known
+    w = _fleet(tmp_path / "b", monkeypatch, n=3)
+    w.after.update({f"%{i}": ACCOUNT_SCREEN for i in range(3)})
+    gone = w.run()[0]
+    w.after.clear()
+    sid = w.sessions[gone]["sessionId"]
+    w.sessions[gone]["sessionId"] = "ffffffff-0000-4000-8000-000000000000"
+    monkeypatch.setattr(w.pc, "UNREAD_PIDS", 1)
+    assert w.run(600) == []
+    monkeypatch.setattr(w.pc, "UNREAD_PIDS", 0)
+    assert len(w.run(600)) == 2 and sid
+
+
+def test_G4_105_a_login_not_asked_yet_holds_all_for_a_day_then_one_idle_session_is_tried(tmp_path, monkeypatch):
+    w = _fleet(tmp_path, monkeypatch, n=5)
+    monkeypatch.setattr(w.pc, "login_asked", lambda: ("not asked", None))
+    t0 = w.now[0]
+    assert w.run() == [] and w.run(3600) == []
+    ends = w.rab.stamp_said(t0 + 86400)
+    assert f"no session is restarted until {ends}, then one is tried first" in w.log() and ends in w.needs()
+    assert w.rab.ASK_STEP in w.needs()
+    w.sessions[4]["status"] = "shell"                                    # a session with background jobs, read last: still said
+    assert w.rab.ASK_STEP in w.needs()
+    w.sessions[4]["status"] = "idle"
+    f = os.path.join(os.environ["WINDSTORM_HOME"], "holds", "pit-stop.login.json")
+    x = json.load(open(f))
+    assert x["scope"] == "machine" and x["count"] == 5 and x["ends"][:16] == ends[:16] and "Lane" not in x["cause"] + x["step"]
+    # a day later: one idle session first, never one with background jobs, never one of "not_first"
+    w.sessions[0]["status"] = "shell"
+    w.rab.CFG.update(not_first=["Lane 01", "* 02"])
+    w.after["%3"] = SETTINGS_DIALOG_ROWS
+    w.after["%4"] = SETTINGS_DIALOG_ROWS
+    said = {}
+    real = w.rab.type_line
+    monkeypatch.setattr(w.rab, "type_line", lambda t, text: said.update(log=w.log(), hold=json.load(open(f.replace("login", "start")))) or real(t, text))
+    got = w.run(86400)
+    monkeypatch.setattr(w.rab, "type_line", real)
+    assert len(got) == 1 and got[0] in (3, 4)
+    name = f"Lane {got[0]:02d}"
+    assert f"{name} is tried first" in said["log"] and name in json.dumps(said["hold"]["detail"])         # named before it is restarted
+    hold = json.load(open(w.rab.start_hold_file()))                      # the question came: (b)'s hold, and the session is named
+    assert hold["name"] == name and hold["ends"] == w.now[0] + 3600 and name in w.needs()
+    assert w.run(1800) == []
+    w.after.clear()
+    w.shows.clear()
+    w.sessions[0]["status"] = "idle"
+    assert sorted(w.run(1801)) == sorted({0, 1, 2, 3, 4} - set(got))     # clean: the rest follow
+    assert not os.path.exists(f) and not os.path.exists(f.replace("login", "start"))
+    w.sessions[1]["version"] = "2.1.319"                                 # and this login holds nothing more
+    w.sessions[1]["status"] = "idle"
+    assert w.run(86400) == [1], w.log()[-1500:]
+
+
+def test_G4_105_with_nobody_to_try_first_the_hold_stays_and_says_so(tmp_path, monkeypatch):
+    w = _fleet(tmp_path, monkeypatch, n=2)
+    monkeypatch.setattr(w.pc, "login_asked", lambda: ("not asked", None))
+    w.rab.CFG.update(not_first=["*"])
+    w.run()
+    assert w.run(86401) == [] and "no session here can be tried first (2 looked at)" in w.log()
+    x = json.load(open(os.path.join(os.environ["WINDSTORM_HOME"], "holds", "pit-stop.start.json")))
+    assert x["count"] == 2
+
+
+def test_G4_105_a_record_that_is_not_there_holds_nobody_and_one_not_read_holds_all(tmp_path, monkeypatch):
+    w = _fleet(tmp_path, monkeypatch, n=2)
+    w.rab.CFG.update(max_per_run=1)
+    monkeypatch.setattr(w.pc, "login_asked", lambda: ("unread", "ValueError"))
+    assert w.run() == [] and w.run(90000) == [] and "has asked this computer's login about autocompact could not be read (ValueError)" in w.log()
+    assert "about autocompact could not be read" in w.needs()
+    assert os.path.exists(os.path.join(os.environ["WINDSTORM_HOME"], "holds", "pit-stop.login.json"))
+    monkeypatch.setattr(w.pc, "login_asked", lambda: ("no record", None))
+    assert len(w.run(600)) == 1 and not os.path.exists(os.path.join(os.environ["WINDSTORM_HOME"], "holds", "pit-stop.login.json"))
+    os.makedirs(os.path.dirname(w.rab.ask_file()), exist_ok=True)
+    open(w.rab.ask_file(), "w").write("[]")                              # its own record not read: held, not written over
+    monkeypatch.setattr(w.pc, "login_asked", lambda: ("not asked", None))
+    assert w.run(600) == [] and open(w.rab.ask_file()).read() == "[]"
+
+
+def test_G4_105_whether_the_login_was_asked_is_read_in_three_answers(tmp_path, monkeypatch):
+    import importlib
+    import pitstop_common as pc
+    _rab(tmp_path, monkeypatch)
+    importlib.reload(pc)
+    monkeypatch.setattr(pc.time, "sleep", lambda n: None)
+    f = tmp_path / "cfg" / ".claude.json"
+    assert pc.login_asked() == ("unread", "FileNotFoundError")
+    a = {"accountUuid": "1234-aaaa"}
+    for text, want in ((json.dumps({}), "no record"), (json.dumps({"oauthAccount": a}), "no record"),
+                       (json.dumps({"oauthAccount": a, "lowerAutoWindowAskedOf": ["1234-aaaa"]}), "asked"),
+                       (json.dumps({"oauthAccount": a, "lowerAutoWindowAskedOf": ["5678"]}), "not asked"),
+                       (json.dumps({"oauthAccount": a, "lowerAutoWindowAskedOf": "1234-aaaa"}), "unread"), ("{half", "unread")):
+        f.write_text(text)
+        assert pc.login_asked()[0] == want, text
+
+
+# ---- G4.106 (row P277): the Windstorm hold file ----
+
+def _holds():
+    d = os.path.join(os.environ["WINDSTORM_HOME"], "holds")
+    return {x: json.load(open(os.path.join(d, x))) for x in (os.listdir(d) if os.path.isdir(d) else [])}
+
+
+def test_G4_106_the_hold_file_says_what_waits_and_goes_when_it_is_over(tmp_path, monkeypatch):
+    w = _fleet(tmp_path, monkeypatch, n=3)
+    monkeypatch.setattr(w.rab, "usage_limit", lambda now: ("at a limit", "the account is at its weekly limit, which resets 2099-12-25T10:00Z"))
+    w.run()
+    x = _holds()
+    assert sorted(x) == ["pit-stop.limit.json", "pit-stop.ran.json"]
+    assert x["pit-stop.limit.json"]["ends"] == "2099-12-25T10:00:00Z" and x["pit-stop.limit.json"]["count"] == 3
+    since = x["pit-stop.limit.json"]["since"]
+    monkeypatch.setattr(w.pc, "live_sessions", lambda *a, **k: ([], "not read"))      # not looked at: it stays, not stamped
+    d = os.path.join(os.environ["WINDSTORM_HOME"], "holds")
+    for k, v in x.items():
+        json.dump(dict(v, stamped="2026-01-01T00:00:00Z"), open(os.path.join(d, k), "w"))
+    w.run(600)
+    x = _holds()
+    assert x["pit-stop.limit.json"]["since"] == since and x["pit-stop.limit.json"]["stamped"] == "2026-01-01T00:00:00Z" and "pit-stop.unread.json" in x
+    assert x["pit-stop.ran.json"]["stamped"] > since[:10]
+    monkeypatch.setattr(w.pc, "live_sessions", lambda *a, **k: (list(w.sessions), "registry"))
+    monkeypatch.setattr(w.rab, "usage_limit", lambda now: ("not at a limit", ""))
+    w.run(600)
+    assert sorted(_holds()) == ["pit-stop.ran.json"]
+    # a dry run writes none of it, and a cause names no session, person or folder
+    monkeypatch.setattr(w.rab, "LIVE", False)
+    monkeypatch.setattr(w.pc, "live_sessions", lambda *a, **k: ([], "not read"))
+    w.run(600)
+    assert sorted(_holds()) == ["pit-stop.ran.json"]
+
+
+def test_G4_106_each_session_a_person_must_free_has_its_own_hold_file(tmp_path, monkeypatch):
+    import needs_you
+    w = _fleet(tmp_path, monkeypatch, n=3)
+    os.makedirs(os.path.join(os.environ["WINDSTORM_HOME"], "holds"))
+    other = os.path.join(os.environ["WINDSTORM_HOME"], "holds", "pit-board.session-00000001.json")
+    open(other, "w").write("{}")
+    monkeypatch.setattr(w.pc, "folder_trust", lambda cwd: ("untrusted", None))
+    refresh = lambda: needs_you.refresh(w.sessions, "2.1.322", w.now[0], force=True)
+    refresh()
+    x = {k: v for k, v in _holds().items() if k.startswith("pit-stop.session-")}
+    assert sorted(x) == [f"pit-stop.session-{i:08d}.json" for i in range(3)]
+    for i, v in enumerate(x[k] for k in sorted(x)):
+        assert v["session"] == w.sessions[i]["sessionId"] and v["ends"] is None and v["tell_after_h"] == 24
+        assert "Lane" not in v["cause"] + v["step"] and "/work" not in v["cause"] + v["step"] and v["detail"][0] == f"Lane {i:02d}"
+    w.sessions[0]["version"] = "2.1.322"
+    monkeypatch.setattr(w.pc, "UNREAD_PIDS", 1)
+    refresh()
+    assert "pit-stop.session-00000000.json" in _holds()                  # some sessions not read: nothing goes
+    monkeypatch.setattr(w.pc, "UNREAD_PIDS", 0)
+    refresh()
+    assert sorted(_holds()) == ["pit-board.session-00000001.json", "pit-stop.session-00000001.json", "pit-stop.session-00000002.json"]
+    assert w.rab.own_hold_files() and other not in w.rab.own_hold_files()
+
+
+def test_G4_106_the_undo_and_the_uninstall_take_only_our_own_hold_files(tmp_path, monkeypatch):
+    d = os.path.join(os.environ["WINDSTORM_HOME"], "holds")
+    os.makedirs(d)
+    for x in ("pit-stop.ran.json", "pit-stop.limit.json", "pit-board.ran.json", "pit-stopper.ran.json"):
+        open(os.path.join(d, x), "w").write("{}")
+    h = _undo_home(tmp_path, monkeypatch)
+    out = "\n".join(h["su"].undo(run_cmd=lambda *a, **k: None))
+    assert "2 hold file(s) of the helper" in out
+    assert sorted(os.listdir(d)) == ["pit-board.ran.json", "pit-stopper.ran.json"], out
+    w = _fleet(tmp_path / "b", monkeypatch, n=1)
+    import launcher
+    open(os.path.join(d, "pit-stop.ran.json"), "w").write("{}")
+    monkeypatch.setattr(w.rab, "gone_line", lambda: "plugin registry: could not be read")
+    w.run()
+    assert "pit-stop.ran.json" in os.listdir(d)                          # not read is not "gone"
+    monkeypatch.setattr(w.rab, "gone_line", lambda: launcher.SAY["gone"] + "; nothing done")
+    w.run()
+    assert sorted(os.listdir(d)) == ["pit-board.ran.json", "pit-stopper.ran.json"]
+
+
+def test_G4_106_the_writer_is_the_family_s_own_byte_for_byte():
+    import hashlib
+    with open(os.path.join(ROOT, "scripts", "hold.py"), "rb") as f:
+        assert hashlib.sha256(f.read()).hexdigest().startswith("513e9e154d67402c")
+
+
+# ---- G6.53 (row P278): the newest installed here is never said as the newest there is; G6.54 (row P279) ----
+
+def _status_page(tmp_path, monkeypatch, capsys, installed="2.1.353", server="2.1.355", kept=None, config=None, sessions=None, newest="as installed"):
+    """/pit-stop status by hand (needs_you.py with no option) on a made machine: INSTALLED here, SERVER's answer, KEPT the
+    released.json there before, CONFIG config.json."""
+    import install_method as im
+    pc, rab, ny = _needs(tmp_path, monkeypatch, {"allow_names": []}, made=False)
+    now = time.time()
+    rel, cfg = tmp_path / "released.json", tmp_path / "config.json"
+    if kept:
+        rel.write_text(json.dumps(kept))
+    monkeypatch.setattr(im, "RELEASED_FILE", str(rel))
+    monkeypatch.setattr(im, "BEHIND_FILE", str(tmp_path / "machine-behind.json"))
+    cfg.write_text(json.dumps(config or {}))
+    monkeypatch.setattr(pc, "CONFIG", str(cfg))
+    asked = []
+    monkeypatch.setattr(im, "fetch_release", lambda chan: asked.append(chan) or server)
+    exe = tmp_path / ".local" / "share" / "claude" / "versions" / (installed or "none")
+    monkeypatch.setattr(im, "find_install", lambda *a, **k: {
+        "path": str(exe) if installed else None, "real": str(exe) if installed else None,
+        "key": ("native", str(exe.parent)) if installed else None, "source": "path" if installed else None, "running": [],
+        "mixed": [], "others": [], "why": None if installed else "nothing said it", "blocked": None})
+    monkeypatch.setattr(im, "version_from_path", lambda real, method=None: installed)
+    monkeypatch.setattr(pc, "newest_local_version", lambda run_ok=True: installed if newest == "as installed" else newest)
+    rows = sessions if sessions is not None else [_s("A", version=installed, now=now)]
+    monkeypatch.setattr(pc, "live_sessions", lambda *a, **k: (rows, "registry"))
+    monkeypatch.setattr(ny.sys, "argv", ["needs_you.py"])
+    monkeypatch.setattr(ny, "login_items_now", lambda: None)
+    for k in ("CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC", "DISABLE_UPDATES", "DISABLE_AUTOUPDATER"):
+        monkeypatch.delenv(k, raising=False)
+    capsys.readouterr()
+    assert ny.main() == 0
+    return capsys.readouterr().out, asked, rel
+
+
+def test_G6_53_the_newest_installed_here_is_never_said_as_the_newest_there_is(tmp_path, monkeypatch, capsys):
+    """Row P278 (seen 2026-12-22 on a Windows 11 test laptop, setup never run): status said "0 of 1 sessions are on the
+    newest Claude Code (2.1.353)" while 2.1.355 was released, and nothing said that the machine was behind."""
+    now = time.time()
+    old = {"latest": {"version": "2.1.340", "first_seen": now - 9 * 86400, "checked": now - 9 * 86400}}
+    worlds = {"no released.json": (None, "2.1.355"), "an old one": (old, "2.1.355")}
+    for name, (kept, server) in worlds.items():
+        (tmp_path / name).mkdir()
+        out, asked, rel = _status_page(tmp_path / name, monkeypatch, capsys, kept=kept, server=server)
+        assert "installed here (2.1.353)" in out and "newest Claude Code (" not in out, out
+        assert re.search(r"Newest released: 2\.1\.355, read at \w+ \d{4}-", out) and asked, out
+        assert "This machine's Claude Code is behind the newest release:" in out and "claude update" in out, out     # at once, no "for"
+        assert "Nothing needs you" not in out and "Nothing else" not in out, out
+        assert rel.exists() == bool(kept) and (not kept or json.loads(rel.read_text()) == kept)      # a hand run writes nothing
+    # the server not reached: with nothing kept, and with an old answer
+    for name, kept in (("none kept", None), ("old kept", old)):
+        (tmp_path / name).mkdir()
+        out, _, _ = _status_page(tmp_path / name, monkeypatch, capsys, kept=kept, server=None)
+        assert "Newest released: could not be read" in out and "Nothing needs you" not in out, out
+        assert ("2.1.340 was the newest when last read at" in out) == bool(kept), out
+    # installed = released: the control
+    (tmp_path / "same").mkdir()
+    out, _, _ = _status_page(tmp_path / "same", monkeypatch, capsys, installed="2.1.355")
+    assert "1 of 1 sessions are on the newest Claude Code installed here (2.1.355)" in out and "Newest released: 2.1.355, read at" in out
+    assert "behind the newest release" not in out and "Nothing" in out, out
+    # the check switched off: said, and what switched it off; the server is not asked
+    (tmp_path / "off").mkdir()
+    out, asked, _ = _status_page(tmp_path / "off", monkeypatch, capsys, config={"release_check": False})
+    assert "release checks are switched off (\"release_check\": false" in out and not asked, out
+
+
+def test_G6_53_the_checkup_says_the_same_and_shows_no_green_tile_beside_an_old_install(tmp_path, monkeypatch):
+    pc, ck, proj = _checkup(tmp_path, monkeypatch)
+    now = time.time()
+    monkeypatch.setattr(pc, "newest_local_version", lambda: "2.1.353")
+    rows = [{"name": "A", "cwd": proj, "version": "2.1.353", "status": "idle", "statusUpdatedAt": (now - 60) * 1000}]
+    d = ck.collect(days=14, now=now, sessions=rows)
+    for m, green in (({"released": "2.1.355", "behind": True, "lines": []}, False), ({"released": None, "behind": False, "lines": []}, False),
+                     (None, False), ({"released": "2.1.353", "behind": False, "lines": []}, True)):
+        d["machine"] = m
+        page = ck.render_html(d, [])
+        assert ('<div class="tile ok"><b>1/1</b>sessions on the newest Claude Code installed here' in page) == green, m
+        assert "1 on the newest version installed here (2.1.353)" in ck.render_text(d, [])
+
+
+def test_G6_54_with_the_newest_not_told_each_older_session_is_still_named(tmp_path, monkeypatch, capsys):
+    """Row P279 (seen 2026-12-22 on a Windows 11 test account, claude's folder not on PATH, setup not run): the checkup and
+    the list named no session and the list ended with "Nothing needs you."."""
+    now = time.time()
+    rows = [_s("One", version="2.1.340", now=now), _s("Twin", version="2.1.341", now=now), _s("Twin", version="2.1.341", now=now),
+            _s("Fresh", version="2.1.355", now=now)]
+    rows[1]["cwd"], rows[2]["cwd"] = "/work/left", "/work/right"
+    for i, r in enumerate(rows):
+        r["sessionId"] = f"{i:08d}-1111"
+    out, _, _ = _status_page(tmp_path, monkeypatch, capsys, installed=None, sessions=rows)
+    assert "how many are on the newest could not be told" in out and "Nothing" not in out, out
+    assert "- One: on 2.1.340" in out and "- Twin (in left): on 2.1.341" in out and "- Twin (in right): on 2.1.341" in out, out
+    assert "claude --resume" in out and "- Fresh" not in out, out
+    (tmp_path / "ck").mkdir()
+    pc, ck, proj = _checkup(tmp_path / "ck", monkeypatch)
+    monkeypatch.setattr(pc, "newest_local_version", lambda: None)
+    d = ck.collect(days=14, now=now, sessions=[dict(r, status="idle") for r in rows])
+    text, page = ck.render_text(d, []), ck.render_html(d, [])
+    assert "- One: on 2.1.340" in text and "One: on 2.1.340" in page and "claude --resume" in text
+    assert "One: on" not in ck.render_html(d, [], share=True)                # a page to show others names nobody
+    # all on one version: said as that, and still not "the newest"; a version not read is said
+    assert pc.versions_said([("A", "/w", "2.1.355"), ("B", "/w", "2.1.355")]) == [
+        "All 2 run 2.1.355; whether that is the newest installed here could not be told."]
+    assert "could not be read: A" in pc.versions_said([("A", "/w", None)])[0]
+
+
+# ---- G12.85 (row P280): updates on, off, or not read; the README's install step ----
+
+def test_G12_85_status_says_whether_pit_stop_updates_itself(tmp_path, monkeypatch, capsys):
+    import needs_you as ny
+    h = _undo_home(tmp_path, monkeypatch)
+    cd = tmp_path / "claude"
+    sp, kn = cd / "settings.json", cd / "plugins" / "known_marketplaces.json"
+    src = {"source": {"source": "github", "repo": "TheWindstorm/windstorm-pit-stop"}}
+    before = lambda: {f: f.read_bytes() for f in (sp, kn)}               # noqa: E731
+    for settings, known, state in ((None, None, "off"), (True, None, "on"), (False, True, "off"), (None, True, "on"), (True, False, "on")):
+        sp.write_text(json.dumps({"extraKnownMarketplaces": {"thewindstorm": dict(src, **({} if settings is None else {"autoUpdate": settings}))}}))
+        kn.write_text(json.dumps({"thewindstorm": dict(src, **({} if known is None else {"autoUpdate": known}))}))
+        was = before()
+        line, got = ny.own_updates(env={})
+        assert got == state and before() == was, (settings, known, line)
+        assert ("Turn on auto-update" in line and "choose thewindstorm" in line) == (state == "off"), line
+    # on, and switched off for every catalog; the one that can be overruled for plugins; in the environment or settings' "env"
+    for k in ny.UPDATE_OFF:
+        assert ny.own_updates(env={k: "1"})[1] == "off" and k in ny.own_updates(env={k: "1"})[0]
+        assert ny.own_updates(env={k: "0"})[1] == "on"
+        assert ny.own_updates(env={k: "1", "FORCE_AUTOUPDATE_PLUGINS": "1"})[1] == ("on" if k == "DISABLE_AUTOUPDATER" else "off")
+    good = json.loads(sp.read_text())
+    sp.write_text(json.dumps(dict(good, env={"DISABLE_UPDATES": "1"})))
+    assert ny.own_updates(env={})[1] == "off"
+    # each file not read is said as that, never as off
+    for f in (sp, kn, cd / "plugins" / "installed_plugins.json"):
+        text = f.read_text()
+        f.write_text("{half")
+        line, got = ny.own_updates(env={})
+        assert got == "unread" and "could not be read" in line, f
+        f.write_text(text)
+    assert h and "Pit Stop's own updates: on" in ny.render(dict(ny.collect([], None, time.time()), own_updates=("Pit Stop's own updates: on (catalog x).", "on")), time.time())
+
+
+def test_G12_85_the_install_steps_say_that_updates_are_off_and_how_to_switch_them_on():
+    readme = open(os.path.join(ROOT, "README.md"), encoding="utf-8").read()
+    at = readme.index("/plugin install windstorm-pit-stop@thewindstorm")
+    step = readme[at:readme.index("**Step 3.**", at)]
+    for x in ("does not update this plugin by itself", "`/plugin`", "Marketplaces tab", "`thewindstorm`", '"Turn on auto-update"'):
+        assert x in step, x
