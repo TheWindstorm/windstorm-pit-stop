@@ -2960,6 +2960,7 @@ def _g4_21(tmp_path, monkeypatch):
     import time
     import pitstop_common as pc
     rab, typed = _live(tmp_path, monkeypatch, ctx=60_000, idle=90)
+    monkeypatch.setattr(rab, "start_screen", lambda t, reads=None: "")   # each came back clean (G4.104)
     now, counts = time.time(), {"restart": 0, "compact": 0}
     key = rab.lane_key("Lane One", "abcd1234-0000")
     okf, mmf = os.path.join(rab.BASE, "ok", key), os.path.join(rab.BASE, "state", key + ".mismatch")
@@ -3947,6 +3948,7 @@ def test_G2_25_the_context_limit_comes_from_the_model(tmp_path, monkeypatch):
 
 def test_G4_31_a_restart_ready_session_that_lost_the_run_limit_is_not_reloaded_instead(tmp_path, monkeypatch):
     rab, typed, info, now = _live_reload(tmp_path, monkeypatch, [], ctx=300_000, idle=4000)
+    monkeypatch.setattr(rab, "start_screen", lambda t, reads=None: "")   # Lane A came back clean (G4.104)
     rab.PLANNED.clear()
     counts = {"restart": 0, "compact": 0, "reload": 0}
     a = _sess(version="2.1.319", started=(now - 86400) * 1000, name="Lane A")
@@ -13038,8 +13040,11 @@ def test_G4_80_a_dialog_where_enter_applies_a_setting_gets_no_key(tmp_path, monk
         rab.handle(_sess(version="2.1.322", started=(now - 60) * 1000), "2.1.322", "pane", now + 1,
                    {"restart": 0, "compact": 0})
         assert len(typed) == 1 and "pit-stop restart" in typed[0], typed
-        assert "Autocompact now defaults" not in needs_you.render(needs_you.collect([], "2.1.322", time.time()),
-                                                                  time.time())
+        d = needs_you.collect([], "2.1.322", time.time())
+        assert "settings dialog" not in needs_you.headline(d)
+        # G4.104: met right after our own restart, it holds the restarts of all until the time it names; at a later run, none
+        assert len(d["held"]) == (site == "same run") and all("no session is restarted until" in x for x in d["held"]), d["held"]
+        assert ("Autocompact now defaults" in needs_you.render(d, time.time())) == (site == "same run")
 
 
 def test_G2_39_a_window_set_at_the_start_is_said(tmp_path, monkeypatch):

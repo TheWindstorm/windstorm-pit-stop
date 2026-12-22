@@ -400,6 +400,7 @@ def collect(sessions, newest, now, panes=None, machine=None, machine_behind_s=No
     reasons, read_at = {}, {}
     login = rab.login_read(now)                          # G4.104: read only here; the helper's runs write the record
     oldlogin, held = [], rab.start_hold(now)
+    held_any = False            # a session a restart would move: only then does an unread login hold anything
     boxes, changed = [], 0      # G4.103: sessions a day or more behind their input box; Claude Code itself changed
     native = pc.newest_installed_version() if newest else None   # G6.30: what a /restart starts
 
@@ -422,6 +423,7 @@ def collect(sessions, newest, now, panes=None, machine=None, machine_behind_s=No
             by_hand.append((name, ver, pc.build_said(kind, what) + (f"; {tries_made(rab, tried, rec)}" if tried != "none" else "")))
             count("its program is not the native install")
         elif newest and ver and pc.vkey(ver) < pc.vkey(newest):
+            held_any = True
             since, jobs = behind_since(ver), jobs_wait(sid, st, ver, newest, st_age)
             trust, t_why = pc.folder_trust(s.get("cwd") or "")
             tried, rec = rab.restart_tries(sid, s.get("pid"))
@@ -513,7 +515,7 @@ def collect(sessions, newest, now, panes=None, machine=None, machine_behind_s=No
                  if newest or not sessions else None)   # G6.42: with the newest not known, no session counted on or off it
     return {"newest": newest, "total": len(sessions), "on_newest": on_newest, "waiting": waiting, "stuck": stuck, "boxes": boxes, "box_changed": changed,
             "oldlogin": oldlogin, "login_at": login["log"][-1]["from"] if login["log"] else None,
-            "held": [x for x in (login["said"], rab.start_hold_said(held) if held and held["ends"] > now else None) if x],
+            "held": [x for x in (login["said"] if held_any else None, rab.start_hold_said(held) if held and held["ends"] > now else None) if x],
             "behind_new": behind_new, "by_hand": by_hand, "untold": untold, "untrusted": untrusted, "norestart": norestart, "unloaded": unloaded, "nohook": nohook, "off_reasons": off_reasons(cfg), "reload_on": bool(cfg.get("reload_plugins")),
             "machine": machine if machine_behind_s is not None and machine_behind_s >= STUCK_AFTER else None,
             "reasons": reasons, "read_at": read_at, "machine_said": machine_said(machine), "machine_two": len((machine or {}).get("running") or []) > 1,

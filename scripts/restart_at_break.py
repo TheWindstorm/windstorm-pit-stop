@@ -1419,7 +1419,7 @@ def start_hold_said(d):
         return (f"the record of a dialog after a restart could not be read ({d['name']}): no session is restarted until "
                 f"{stamp_said(d['ends'])}, then one is tried first")
     return (f"Claude Code showed {d['what']} in {d['name']} right after this helper restarted it ({stamp_said(d['at'])}): no "
-            f"session is restarted until {stamp_said(d['ends'])}, then one is tried first; answer it in that session")
+            f"session is restarted until {stamp_said(d['ends'])}, then one is tried first; if it is still there, answer it in that session")
 
 
 def start_kind(rows):
