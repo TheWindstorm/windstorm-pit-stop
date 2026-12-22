@@ -13569,6 +13569,7 @@ def test_G9_19_the_fleet_helpers_dry_run_runs_no_claude_agents(tmp_path, monkeyp
                         else str(stub) if n == "claude" else "/usr/bin/" + n)
     monkeypatch.setattr(pc, "newest_installed_version", lambda: "2.1.322")
     monkeypatch.setattr(rab, "panes", lambda: {})
+    monkeypatch.setattr(rab, "pid_tty", lambda pid: None)      # a Mac has no /proc: it asks ps, and this PATH holds the stub alone
     monkeypatch.setattr(sys, "argv", ["restart_at_break.py"])
     assert pc.cli_sessions() == [] and runs.read_text().split() == ["agents", "--json"]   # premise: the stub is found
     runs.unlink()
