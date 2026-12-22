@@ -980,6 +980,8 @@ The `/pit-stop` skill's frontmatter avoids what strict YAML parsers reject (G12.
 
 **G12.85 A person knows whether Pit Stop updates itself (open).** Install step 2 says that updates are off until switched on, with the screen's own words. `own_updates()` gives status one of three answers: on, off with the step, could not be read. It names `DISABLE_AUTOUPDATER`, `DISABLE_UPDATES` or `CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC` (any value) when one is set. Row P280. Proof: `test_G12_85_status_says_whether_pit_stop_updates_itself`.
 
+**G12.86 On a company's computer status never guesses whether updates are on (open).** Where settings a company gives Claude Code name this catalog or a variable that switches updates off, or could not be read, status says that whether updates are on could not be read, and names the place: `/plugin`, the Marketplaces tab. Never on or off; nothing of the company's text is printed or kept. Row P287. Proof: `test_G12_86_a_companys_settings_leave_updates_as_not_read`.
+
 ### G13 Self-update for everyone (open)
 
 Every install, not only fleet mode, moves to a new Pit Stop release by itself and tells the person once.

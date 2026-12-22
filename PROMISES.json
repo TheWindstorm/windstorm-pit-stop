@@ -3904,6 +3904,20 @@
    "proven": "",
    "moved_why": "",
    "moved_by_person": ""
+  },
+  {
+   "id": "P287",
+   "codon": "G12.86",
+   "issue": "",
+   "owner": "maintainer",
+   "first_ship_in": "0.6.6",
+   "ship_in": "0.6.6",
+   "seen": "2026-12-22, read in the code of the 0.6.5 head and in Claude Code's own pages, not seen on a company's computer: settings a company gives Claude Code (managed files in its system folder, or a copy kept as `remote-settings.json` in its config folder) count before the person's own. `status` reads neither for its line on plugin updates, so there it can say \"on\" or \"off\" when the company decided otherwise.",
+   "promise": "Where such settings are there and name this catalog or one of the variables that switch updates off, or could not be read, status says that whether updates are on could not be read, and names the place that shows it: /plugin, the Marketplaces tab, this catalog. It never says \"on\" or \"off\" there, and nothing of the company's text is printed or kept.",
+   "test": "",
+   "proven": "",
+   "moved_why": "",
+   "moved_by_person": ""
   }
  ],
  "declined": []
