@@ -16252,6 +16252,7 @@ def _status_page(tmp_path, monkeypatch, capsys, installed="2.1.353", server="2.1
     rows = sessions if sessions is not None else [_s("A", version=installed, now=now)]
     monkeypatch.setattr(pc, "live_sessions", lambda *a, **k: (rows, "registry"))
     monkeypatch.setattr(ny.sys, "argv", ["needs_you.py"])
+    monkeypatch.setattr(ny, "open_now", lambda: [])          # what others can write on the machine the suite runs on is its own
     monkeypatch.setattr(ny, "login_items_now", lambda: None)
     for k in ("CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC", "DISABLE_UPDATES", "DISABLE_AUTOUPDATER"):
         monkeypatch.delenv(k, raising=False)
