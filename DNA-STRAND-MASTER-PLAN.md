@@ -1002,6 +1002,8 @@ Every install, not only fleet mode, moves to a new Pit Stop release by itself an
 
 **G13.8 The undo never removes a link a person made.** `is_link()` in `scripts/pitstop_common.py` is True for a symbolic link and for a Windows reparse point whose tag has the name-surrogate bit, read by `os.lstat` (a junction has it, a OneDrive folder does not; Python 3.9 has no `isjunction`). The undo asks it before each `os.rmdir` of a folder setup made; a link stays and is named. Row P274. Proof: `test_G13_8_undo_never_removes_a_link_a_person_made`.
 
+**G13.9 Undo names or removes the hold folder (open).** Undo removes `~/.windstorm/holds` and `~/.windstorm` only when empty, and says so. Where something is in them it says that they stay and whose files are there, by the first word of each name, and touches none. A link stays and is named; a folder that could not be read is said as that. Row P290. Proof: `test_G13_9_undo_names_or_removes_the_hold_folder`.
+
 ### G14 Agent install file (open)
 
 An agent in any harness, told "add Windstorm Pit Stop", can do it from one file.

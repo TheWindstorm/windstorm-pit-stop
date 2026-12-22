@@ -809,7 +809,7 @@
    "owner": "maintainer",
    "first_ship_in": "0.6.3",
    "ship_in": "0.6.8",
-   "seen": "2026-11-25, a Mac mini (macOS 27.2.1, arm64) in a test account, the suite of the 0.6.2 release head run by the Mac's own `/usr/bin/python3` (Apple's, which runs the Python 3.9.6 of Xcode's developer tools), with pytest 8.4.2. CI runs the suite only on Linux (`ubuntu-24.04`), and the suite had never run on a Mac. As CI runs it: 90 failed, 127 passed, 2 errors. 80 of the 92 had one cause: Apple's Python 3.9 keeps bytecode under `~/Library/Caches/com.apple.python` in every run without `-I` (`sys.pycache_prefix`), and the suite's own guard (`tests/conftest.py`) counted that as a test reaching the real home. With that folder moved to a temporary one (`-X pycache_prefix`): 206 passed, 11 failed, 1 error. Each of those 12 was read in its test and in the code, and in each the test assumes Linux: a stand-in that expects `timer_off()` to give a string where it gives `None` on macOS by design; a folder's group taken from its creator where macOS takes the parent folder's; a systemd stand-in where setup on macOS takes its launchd road; a copied Python reported under its own name where Apple's framework Python reports its framework path; a `scripts/__pycache__` folder that exists only where bytecode is written beside the source. No fault in Pit Stop's code was found by it. Seen again 2026-12-05 on the same Mac, Apple's Python 3.9.6, by two tests added since: `test_G2_37_restart_only_into_a_native_build` and `test_G6_19_the_claude_named_is_the_one_sessions_run` make a stand-in program with `shutil.copy2` of `/bin/sleep`, which there carries the flags `restricted,compressed`; macOS refuses those flags to an account that is not root (`PermissionError`). Pit Stop's own code copies no program. The cure goes with this row: the stand-in is copied by its bytes and made runnable (`copyfile` and `chmod`), and the test that joins `None` from `timer_off()` to text takes the line Pit Stop prints. The whole suite on that Mac the same day (424 tests, 41 failed) named eight more tests of the systemd world, each where setup on macOS takes its launchd road: `test_G12_21_a_schedule_that_could_not_be_read_is_not_none`, `test_G12_22_fleet_mode_is_set_up_only_when_the_timer_is_read_running`, `test_G12_23_nothing_setup_writes_names_a_plugin_cache_folder`, `test_G12_23_setup_run_from_a_cache_version_folder_writes_that_path_nowhere`, `test_G12_48_a_value_setup_writes_into_a_timer_file_is_held_whole`, `test_G12_48_a_value_no_timer_file_can_hold_is_refused_before_the_first_write`, `test_G12_49_fleet_mode_is_set_up_only_when_the_timers_command_line_is_read_whole` and `test_G12_52_the_plan_reads_back_a_unit_setup_wrote_as_apply_does`. Each is made to hold on both platforms, by a Mac road of its own or by its name in the one list, never by a blanket skip. Four more of that run are this row's too, each assuming Linux: `test_G12_8_nothing_runs_once_the_plugin_is_gone`, `test_G12_15_a_private_group_of_one_is_not_another_account`, `test_G12_17_undo_leaves_the_home_as_it_was_before_setup` and `test_G12_20_the_way_back_in_is_walked`.",
+   "seen": "2026-11-25, a Mac mini (macOS 27.2.1, arm64) in a test account, the suite of the 0.6.2 release head run by the Mac's own `/usr/bin/python3` (Apple's, which runs the Python 3.9.6 of Xcode's developer tools), with pytest 8.4.2. CI runs the suite only on Linux (`ubuntu-24.04`), and the suite had never run on a Mac. As CI runs it: 90 failed, 127 passed, 2 errors. 80 of the 92 had one cause: Apple's Python 3.9 keeps bytecode under `~/Library/Caches/com.apple.python` in every run without `-I` (`sys.pycache_prefix`), and the suite's own guard (`tests/conftest.py`) counted that as a test reaching the real home. With that folder moved to a temporary one (`-X pycache_prefix`): 206 passed, 11 failed, 1 error. Each of those 12 was read in its test and in the code, and in each the test assumes Linux: a stand-in that expects `timer_off()` to give a string where it gives `None` on macOS by design; a folder's group taken from its creator where macOS takes the parent folder's; a systemd stand-in where setup on macOS takes its launchd road; a copied Python reported under its own name where Apple's framework Python reports its framework path; a `scripts/__pycache__` folder that exists only where bytecode is written beside the source. No fault in Pit Stop's code was found by it. Seen again 2026-12-05 on the same Mac, Apple's Python 3.9.6, by two tests added since: `test_G2_37_restart_only_into_a_native_build` and `test_G6_19_the_claude_named_is_the_one_sessions_run` make a stand-in program with `shutil.copy2` of `/bin/sleep`, which there carries the flags `restricted,compressed`; macOS refuses those flags to an account that is not root (`PermissionError`). Pit Stop's own code copies no program. The cure goes with this row: the stand-in is copied by its bytes and made runnable (`copyfile` and `chmod`), and the test that joins `None` from `timer_off()` to text takes the line Pit Stop prints. The whole suite on that Mac the same day (424 tests, 41 failed) named eight more tests of the systemd world, each where setup on macOS takes its launchd road: `test_G12_21_a_schedule_that_could_not_be_read_is_not_none`, `test_G12_22_fleet_mode_is_set_up_only_when_the_timer_is_read_running`, `test_G12_23_nothing_setup_writes_names_a_plugin_cache_folder`, `test_G12_23_setup_run_from_a_cache_version_folder_writes_that_path_nowhere`, `test_G12_48_a_value_setup_writes_into_a_timer_file_is_held_whole`, `test_G12_48_a_value_no_timer_file_can_hold_is_refused_before_the_first_write`, `test_G12_49_fleet_mode_is_set_up_only_when_the_timers_command_line_is_read_whole` and `test_G12_52_the_plan_reads_back_a_unit_setup_wrote_as_apply_does`. Each is made to hold on both platforms, by a Mac road of its own or by its name in the one list, never by a blanket skip. Four more of that run are this row's too, each assuming Linux: `test_G12_8_nothing_runs_once_the_plugin_is_gone`, `test_G12_15_a_private_group_of_one_is_not_another_account`, `test_G12_17_undo_leaves_the_home_as_it_was_before_setup` and `test_G12_20_the_way_back_in_is_walked`. One more, seen 2026-12-22 in CI run 51190822393 on GitHub's standard Mac runner (macos-15), under both Pythons (Apple's and 3.13): `test_G19_11_a_test_changes_a_mode_only_on_the_folder_it_made`, where a copied Python reports its framework's path; the child stopped with 93 and changed nothing. That test is row P67's: it is red on a Mac until this row's cure.",
    "promise": "Every release head is tested on macOS by GitHub's standard macOS runner (the image named in the workflow), with the `python3` of Apple's developer tools, beside the Linux legs. The gate still fails in CI when a built proof did not pass. A proof that belongs to one platform says so by its name in one list read by the gate, with the reason, and counts on the other platform only by that list, never by a blanket skip. The suite writes and reads no bytecode in the home of the account running it: the printed test line carries `-B`, and the guard's first lines set `sys.dont_write_bytecode`, clear `sys.pycache_prefix`, and hand every child `PYTHONDONTWRITEBYTECODE=1` and a `PYTHONPYCACHEPREFIX` folder of the run's own (not yet tried on this suite; on 2026-11-25 the same lines held on another suite with the same kind of guard, on Linux, with Apple's default stood in by a folder in the real home; not yet seen on a Mac). The test for this is seen red first, on a Mac or with that stand-in. Each of the tests above is made to hold on both platforms or named in that list.",
    "test": "",
    "proven": "",
@@ -3493,7 +3493,7 @@
    "seen": "2026-12-16 and 2026-12-17, on a Mac with Anthropic's native install. From Claude Code 2.1.350, `~/.local/share/claude/versions/2.1.350` and `2.1.351` are links into `versions/bundles/<version>@<id>/claude.app/Contents/MacOS/claude`, and lsof gives that bundle path as the running program (four sessions read so). Its last part is \"claude\", not a version, so `running_build()` (G2.45) answers ('other', 'claude'): the helper logs \"skip: it runs claude, not Anthropic's native install; nothing typed\" (59 times on one session in 5 hours) and `/pit-stop status` lists it to restart by hand. Both say something false, and once a newer version ships no session on a bundle is restarted. The same code is in v0.6.4.1 and the 0.6.5 head. Linux is not hit (its versions files are plain files).",
    "promise": "A program file inside Claude Code's versions folder is never \"other\". It is native with the version of the `versions/<version>` link whose real path is that file, else the version in its bundle folder's name (`bundles/<version>@<id>/`). A program file there matched by neither is \"could not tell which build\", with no restart-by-hand advice, and the helper types nothing and logs why.",
    "test": "test_G2_50_a_mac_bundle_program_reads_native",
-   "proven": "2026-12-17, seen once, on a Mac of ours with Claude Code 2.1.351 from the native installer, the scripts of 711e006 read beside those of v0.6.4.1 by a read-only probe (macOS's own Python 3.9.6, its temporary folder removed after): four running sessions whose program file is `versions/bundles/2.1.351@<id>/claude.app/Contents/MacOS/claude` read native 2.1.351, where v0.6.4.1 read each as another install (\"other\", \"claude\"); a fifth session, whose program file is the plain `versions/2.1.341`, read native 2.1.341 by both.",
+   "proven": "2026-12-17, seen once, on a Mac of ours with Claude Code 2.1.351 from the native installer, the scripts of 711e006 read beside those of v0.6.4.1 by a read-only probe (macOS's own Python 3.9.6, its temporary folder removed after): four running sessions whose program file is `versions/bundles/2.1.351@<id>/claude.app/Contents/MacOS/claude` read native 2.1.351, where v0.6.4.1 read each as another install (\"other\", \"claude\"); a fifth session, whose program file is the plain `versions/2.1.341`, read native 2.1.341 by both. 2026-12-22, on a Mac of ours, five running sessions, each with its program file in `versions/bundles/<version>@<id>/claude.app/Contents/MacOS/claude`: `running_build()` of 2f9fd05, read by macOS's own Python 3.9.6 with nothing written there, gave native 2.1.354 four times and native 2.1.355 once. The reading only: no restart was seen there.",
    "moved_why": "",
    "moved_by_person": ""
   },
@@ -3866,7 +3866,7 @@
   {
    "id": "P266",
    "codon": "G2.55",
-   "issue": "",
+   "issue": 371,
    "owner": "maintainer",
    "first_ship_in": "0.6.8",
    "ship_in": "0.6.8",
@@ -3880,7 +3880,7 @@
   {
    "id": "P281",
    "codon": "G2.56",
-   "issue": "",
+   "issue": 372,
    "owner": "maintainer",
    "first_ship_in": "0.6.6",
    "ship_in": "0.6.6",
@@ -3894,7 +3894,7 @@
   {
    "id": "P288",
    "codon": "G2.57",
-   "issue": "",
+   "issue": 374,
    "owner": "maintainer",
    "first_ship_in": "0.6.6",
    "ship_in": "0.6.6",
@@ -3908,7 +3908,7 @@
   {
    "id": "P287",
    "codon": "G12.86",
-   "issue": "",
+   "issue": 373,
    "owner": "maintainer",
    "first_ship_in": "0.6.6",
    "ship_in": "0.6.6",
@@ -3917,6 +3917,20 @@
    "test": "",
    "proven": "",
    "moved_why": "",
+   "moved_by_person": ""
+  },
+  {
+   "id": "P290",
+   "codon": "G13.9",
+   "issue": 375,
+   "owner": "maintainer",
+   "first_ship_in": "0.6.6",
+   "ship_in": "0.6.6",
+   "seen": "2026-12-22, on a test account that never had `~/.windstorm`: `setup --undo` of the 0.6.5 head removed Pit Stop's own files in `~/.windstorm/holds/` and left that folder and `~/.windstorm`, both empty. It named neither, while its last line says that anything that stayed is named above. Releases up to 0.6.4.1 write no such file.",
+   "promise": "Undo removes `~/.windstorm/holds` and `~/.windstorm` only when they are empty, and says so. Where something is in them, it says that they stay and which Windstorm skill's files are there, by the first word of each file's name, and touches none of them. A folder that is a link stays and is named. A folder that could not be read is said as that.",
+   "test": "",
+   "proven": "",
+   "moved_why": "Kind FALSE, which by its rule holds the release it is found in. Due 0.6.6 by one named exception of the maintainer's reviewer, 2026-12-22: two empty folders, nothing is lost and nothing runs, and 0.6.5's README, changelog and page say that the folder stays.",
    "moved_by_person": ""
   }
  ],
