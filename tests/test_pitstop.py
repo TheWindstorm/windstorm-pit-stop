@@ -16014,12 +16014,12 @@ def test_G4_105_past_its_end_status_says_who_can_be_tried_and_a_restart_by_hand_
         x = _start_file()
         assert "can be tried first" in x["cause"] and "/restart yourself" in x["step"] and "Open that session" not in x["step"], x
     # sessions that only wait for a break: never "no session can be tried"; the hold still stands, and its file stays
-    for i in left:
-        w.sessions[i]["status"] = "idle"
     was, real = len(w.log()), w.rab.at_a_break
     monkeypatch.setattr(w.rab, "at_a_break", lambda *a, **k: (False, "idle 60s"))
-    assert w.run(600) == [] and "can be tried first" not in w.log()[was:]
-    assert "one session is tried first, at its next break" in w.needs()
+    for i in left:                          # one of them beside one that has jobs is enough; then both
+        w.sessions[i]["status"] = "idle"
+        assert w.run(600) == [] and "can be tried first" not in w.log()[was:]
+        assert "one session is tried first, at its next break" in w.needs()
     assert "tried first" in _start_file()["cause"] and _start_file()["step"].startswith("Nothing")
     monkeypatch.setattr(w.rab, "at_a_break", real)
     for i in left:
