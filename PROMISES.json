@@ -3764,6 +3764,20 @@
    "proven": "",
    "moved_why": "",
    "moved_by_person": ""
+  },
+  {
+   "id": "P275",
+   "codon": "G4.104",
+   "issue": "",
+   "owner": "maintainer",
+   "first_ship_in": "0.6.5",
+   "ship_in": "0.6.5",
+   "seen": "2026-12-21 and 2026-12-22, on a Linux machine with 108 sessions in tmux, v0.6.4.1 behind checks of its owner's own that held each run while any session's screen showed an account or usage-limit screen: every run was held for 19 hours because of a few such screens (4 at the fewest), over a hundred sessions waited behind a new Claude Code, and nobody was told. The checks were there because the helper had no hold of its own for a dialog met right after its own restart, nor for a changed login: either one meets every session restarted next. Read in Claude Code's own files the same day: they hold no time of a login change, and each session's record carries the time of its last start, which a /restart sets again.",
+   "promise": "One session's screen, input box or login holds that session, never another. A limit menu, an account screen or any dialog on a session the helper did not just restart: that session is skipped, with its reason. A dialog on the session the helper has just restarted holds all restarts, until a time the log, the notice and the needs-you list name: one hour, then 4, then 12. At that time one session is tried first; the rest follow only when it comes back clean. After a login change each session started before it is skipped, and the others go on; a day later the needs-you list names the skipped ones once, together, with the step. The helper knows a change only as between two of its runs; a session started between them counts as not known and is skipped. A login, a record or a start time that cannot be read is said as that, and no restart is made on a guess. A hold on all sessions says when it ends, or that it is read again at the next run. No account id is kept: only a hash.",
+   "test": "test_G4_104_a_dialog_on_one_session_holds_that_session_and_no_other",
+   "proven": "",
+   "moved_why": "",
+   "moved_by_person": ""
   }
  ],
  "declined": []

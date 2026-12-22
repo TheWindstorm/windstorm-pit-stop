@@ -1371,7 +1371,183 @@ def limit_hold(now):
         answer, said = usage_limit(now)
     except Exception as e:   # noqa: BLE001 (a read that fails is "could not tell", never "not at a limit")
         answer, said = "could not tell", f"{NO_LIMIT_READ} ({type(e).__name__})"
+    if answer == "could not tell":           # G4.104 (d): a hold on all says when it ends
+        said += "; read again at the next run"
     return None if answer == "not at a limit" else said
+
+
+# ---- G4.104 (row P275): one session's screen, box or login holds that session; a hold on all has its cause and its end ----
+
+START_HOLDS = (3600, 4 * 3600, 12 * 3600)   # how long all restarts wait after a dialog met right after our own: 1st, 2nd, later
+START_READS = 10                            # looks at a restarted session's screen, 2 s apart, before it counts as not read
+START_HOLD = {}                             # this run: {"said": why no session is restarted, "test": an earlier hold is over}
+LOGIN = {}                                  # this run: login_read()'s answer
+LOGIN_KEPT = 50                             # logins kept in the record, the newest
+LOGIN_STEP = "end it and start it again yourself with claude --resume, and answer what it asks"
+
+
+def stamp_said(t):
+    return time.strftime("%Y-%m-%dT%H:%MZ", time.gmtime(t))
+
+
+def start_hold_file():
+    return os.path.join(BASE, "state", "restart-hold.json")
+
+
+def start_hold(now):
+    """The hold on all restarts that a dialog right after our own restart began: None, or {"at", "ends", "n", "what",
+    "name"}. A record that cannot be read is a hold from when it was written: never "no hold"."""
+    f = start_hold_file()
+    try:
+        with open(f, encoding="utf-8") as h:
+            d = json.load(h)
+        d = {"at": float(d["at"]), "ends": float(d["ends"]), "n": int(d["n"]), "what": str(d["what"]), "name": str(d["name"])}
+    except FileNotFoundError:
+        return None
+    except (OSError, ValueError, KeyError, TypeError) as e:
+        try:
+            at = os.path.getmtime(f)
+        except OSError:
+            at = now
+        d = {"at": at, "ends": at + START_HOLDS[0], "n": 1, "what": None, "name": type(e).__name__}
+    d["ends"] = min(d["ends"], now + START_HOLDS[-1])        # a clock set back never makes it longer
+    return d
+
+
+def start_hold_said(d):
+    if d["what"] is None:
+        return (f"the record of a dialog after a restart could not be read ({d['name']}): no session is restarted until "
+                f"{stamp_said(d['ends'])}, then one is tried first")
+    return (f"Claude Code showed {d['what']} in {d['name']} right after this helper restarted it ({stamp_said(d['at'])}): no "
+            f"session is restarted until {stamp_said(d['ends'])}, then one is tried first; answer it in that session")
+
+
+def start_kind(rows):
+    """What a session shows after a restart: "" (its input box is there, or it works), a dialog's name, "trust" (the
+    folder's own question, which says nothing of another session), or None: neither could be read. Pure, for tests."""
+    if trust_words(rows):
+        return "trust"
+    title = settings_dialog(rows)
+    if title:
+        return f"its dialog \"{title}\""
+    plain = [ANSI.sub("", l.replace("\u00a0", " ").replace("\u202f", " ")) for l in rows]
+    at = [i for i, l in enumerate(plain) if l.startswith(PROMPT)]
+    foot = plain[at[-1]:] if at else plain
+    if any("belongs to another account" in l for l in foot):
+        return "its account screen"
+    if any(LIMIT_WAIT.search(l) for l in foot):
+        return "a usage-limit screen"
+    if "esc to interrupt" in "\n".join(plain):
+        return ""
+    if DIALOG.search("\n".join(foot)):
+        return "a question"
+    return "" if input_box_text(rows) is not None else None
+
+
+def start_screen(target, reads=None):
+    """start_kind() of TARGET's screen once it has settled: a dialog counts when two looks in a row show it (a screen
+    being drawn can show an old question for a moment)."""
+    last = None
+    for n in range(reads or START_READS):
+        if n:
+            time.sleep(2)
+        try:
+            got = start_kind(screen(target, escapes=True))
+        except (subprocess.SubprocessError, OSError):
+            got = None
+        if got in ("", "trust") or (got and got == last):
+            return got
+        last = got
+    return None
+
+
+def after_our_restart(name, target, now, confirmed=True):
+    """G4.104 (b): read the session this helper just restarted. A dialog there would meet every session restarted next, so
+    all restarts wait until a named time; then one session is tried first, and only a clean one ends the hold."""
+    got, was = start_screen(target), start_hold(now)
+    if got == "trust":
+        return
+    if got == "" and confirmed:
+        if was:
+            os.remove(start_hold_file())
+            log(f"{name} came back clean after a restart: the hold on all restarts since {stamp_said(was['at'])} is over")
+        START_HOLD.clear()
+        return
+    if got:
+        n = (was["n"] if was else 0) + 1
+        d = {"at": now, "ends": now + START_HOLDS[min(n, len(START_HOLDS)) - 1], "n": n, "what": got, "name": name}
+        pc.write_json_atomic(start_hold_file(), d)
+        START_HOLD.update(said=start_hold_said(d))
+        log(start_hold_said(d))
+        notify(f"pit-stop: {start_hold_said(d)}")
+        return
+    if was:                                    # the one tried first told nothing: the same hold, looked at again later
+        d = dict(was, what=was["what"] or "a dialog", ends=now + START_HOLDS[0])
+        pc.write_json_atomic(start_hold_file(), d)
+        START_HOLD.update(said=start_hold_said(d))
+        log(f"{name}: whether it came back clean could not be read; {start_hold_said(d)}")
+    elif confirmed:
+        START_HOLD.update(said=f"{name}'s screen could not be read after its restart: no other session is restarted this run")
+        log(START_HOLD["said"])
+
+
+def login_file():
+    return os.path.join(BASE, "state", "login.json")
+
+
+def login_read(now, write=False):
+    """G4.104 (c, e): {"said": why no session is restarted this run, or None, "log": the logins seen here, each {"id", "from",
+    "seen"}: the first and the last run that saw it}. Claude Code writes no time of a login change, so it is known only as
+    between two runs. A login or a record that cannot be read is said as that; nothing is guessed from it."""
+    f, kind = login_file(), None
+    try:
+        with open(f, encoding="utf-8") as h:
+            seen = [{"id": str(e["id"]), "from": float(e["from"]), "seen": float(e["seen"])} for e in json.load(h)["logins"]]
+    except FileNotFoundError:
+        seen = []
+    except (OSError, ValueError, KeyError, TypeError) as e:
+        return {"log": [], "said": f"when this computer's Claude login last changed could not be read ({type(e).__name__}): no "
+                                   f"session is restarted; read again at every run (its record: {f.replace(pc.HOME, '~', 1)})"}
+    kind, mark = pc.login_now()
+    if kind == "unread":
+        return {"log": seen, "said": f"this computer's Claude login could not be read ({mark}): no session is restarted this run; "
+                                     f"read again at the next"}
+    if kind == "none":
+        return {"log": seen, "said": None if not seen else "nobody is signed in to Claude Code on this computer now: no session "
+                                                           "is restarted this run; read again at the next"}
+    if seen and seen[-1]["id"] == mark:
+        seen[-1]["seen"] = max(now, seen[-1]["seen"])
+    else:
+        if seen and write:
+            log(f"this computer's Claude login changed between {stamp_said(seen[-1]['seen'])} and {stamp_said(now)}: a session "
+                f"started before that is not restarted; the others go on")
+        seen.append({"id": mark, "from": now, "seen": now})
+    seen = seen[-LOGIN_KEPT:]
+    if write and LIVE:
+        pc.write_json_atomic(f, {"logins": seen})
+    return {"log": seen, "said": None}
+
+
+def login_skip(s, seen):
+    """Why session S is not restarted for its login: "" when it started under the login of now, or before this helper
+    first looked (no change is known). startedAt is set again at every /restart."""
+    if len(seen) < 2:
+        return ""
+    began = s.get("startedAt")
+    if not isinstance(began, (int, float)) or began <= 0:
+        return "the login changed, and when this session started could not be read"
+    began, at = began / 1000, None
+    for i, e in enumerate(seen):
+        if began >= e["from"]:
+            at = i
+    if at is None:
+        at = 0
+    elif at < len(seen) - 1 and began > seen[at]["seen"]:
+        return (f"it started between {stamp_said(seen[at]['seen'])} and {stamp_said(seen[at + 1]['from'])}, when the login "
+                f"changed: whether before or after could not be read")
+    if seen[at]["id"] == seen[-1]["id"]:
+        return ""
+    return f"it started before this computer's Claude login changed ({stamp_said(seen[at + 1]['from'])})"
 
 
 def waiting_out_limit(rows):
@@ -2188,6 +2364,14 @@ def maybe_reload(s, target, now, counts, info):
         log(f"{name}: RELOAD NOT CONFIRMED (no 'Reloaded:' line on screen); next try after {CFG['reload_retry']}s")
 
 
+def held_for_all(s):
+    """G4.104: why this run restarts no session, or not this one: the login, or a dialog after our own restart."""
+    if LOGIN.get("said"):
+        return LOGIN["said"]
+    own = login_skip(s, LOGIN.get("log") or [])
+    return f"{own}; {LOGIN_STEP}" if own else START_HOLD.get("said")
+
+
 def handle(s, newest, target, now, counts):
     """Everything for one session. Raises nothing the caller must understand:
     main() catches and logs, so one odd session never stops the run."""
@@ -2305,6 +2489,7 @@ def handle(s, newest, target, now, counts):
                     pass
         elif tried == "held" and not blocked and now - max(rec["tries"] + rec["refused"]) < CFG["restart_cooldown"]:
             blocked = tries_said(tried, rec)               # a run cut off before it wrote its own stamp
+        blocked = blocked or held_for_all(s)               # G4.104: also before a session is asked to stop its jobs
     ctx, idle = ctx_and_idle(s)
     if s.get("statusUpdatedAt") and idle >= 0:
         idle = min(now - s["statusUpdatedAt"] / 1000, idle)
@@ -2441,12 +2626,14 @@ def handle(s, newest, target, now, counts):
             f" ({tries_said('held', this)})")
         left, told = clear_left_restart(target)   # G4.93 (row P263): a /restart whose Enter was lost is not left
         log(f"{name}: {left}")
+        after_our_restart(name, target, now, confirmed=False)
         notify(f"pit-stop: {name} /restart not confirmed; check its pane" + (f"; {told}" if told else ""))
         return
     keep_tries(sid, None)
     jobs = rearm_list(okf)
     log(f"{shown}: RESTARTED {ver} -> {newest}, same session"
         + (f"; {len(jobs)} job(s) to start again" if jobs else "; nothing typed after (no re-arm list)"))
+    after_our_restart(name, target, now)
     title = dialog_now(st_dir, key, name, target, now, True)
     jobs_wait = title == UNREAD                  # a dialog on record and the screen not read: the note waits too
     title = None if jobs_wait else title
@@ -3116,6 +3303,18 @@ def main():
     LIMIT_HOLD = limit_hold(now)
     if LIMIT_HOLD:
         log(f"{LIMIT_HOLD}: no session is restarted this run")
+    START_HOLD.clear()
+    held = start_hold(now)
+    if held and held["ends"] > now:
+        START_HOLD.update(said=start_hold_said(held))
+        log(START_HOLD["said"])
+    elif held:
+        START_HOLD.update(test=True)
+        log(f"the hold on all restarts since {stamp_said(held['at'])} has reached its end: one session is tried first")
+    LOGIN.clear()
+    LOGIN.update(login_read(now, write=True))
+    if LOGIN["said"]:
+        log(LOGIN["said"])
     order = walk_order(sessions, now)
     AHEAD.clear()
     AHEAD.update(ahead_of(order, judge))

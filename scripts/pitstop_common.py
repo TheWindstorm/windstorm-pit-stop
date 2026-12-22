@@ -6,6 +6,7 @@ machine or its sessions). Transcripts are read for COUNTS (token
 usage, tool names, timestamps, file paths); message text is never printed.
 """
 import glob
+import hashlib
 import json
 import os
 import re
@@ -1004,6 +1005,25 @@ def trusted_folders():
         return _TRUST[k], None
     except (OSError, ValueError, KeyError, TypeError, AttributeError) as e:
         return None, f"Claude Code's account file: {type(e).__name__}"
+
+
+def login_now():
+    """G4.104: which Claude login this computer has, as a mark made of its account id (a hash; the id itself is never
+    kept or shown). ("read", mark), ("none", None) when nobody is signed in with an account, ("unread", why)."""
+    d = os.environ.get("CLAUDE_CONFIG_DIR")
+    f = os.path.join(d, ".claude.json") if d else os.path.join(HOME, ".claude.json")
+    why = ""
+    for n in range(2):                       # Claude Code may be writing it this moment: read once more
+        try:
+            with open(f, encoding="utf-8") as h:
+                a = json.load(h).get("oauthAccount")
+            if a is None or a == {}:
+                return "none", None
+            return "read", hashlib.sha256(f"{a['accountUuid']}|{a.get('organizationUuid')}".encode()).hexdigest()[:16]
+        except (OSError, ValueError, KeyError, TypeError, AttributeError) as e:
+            why = type(e).__name__
+            time.sleep(0.5 if n == 0 else 0)
+    return "unread", why
 
 
 def main_of_worktree(top):

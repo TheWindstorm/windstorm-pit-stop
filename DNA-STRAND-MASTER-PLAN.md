@@ -496,6 +496,8 @@ The helper `scripts/restart_at_break.py` types `/compact`, `/restart` or a short
 
 **G4.103 A message over the screen never misreads the input box (open).** "Empty" and "text" need the box's whole bottom border and the cursor on a row of the box; else the box "could not be read" and nothing is typed. The helper then has the screen drawn again once, by height only (`redraw_box`: false never does), and reads again; what stays unread stands in needs-you.md with its step. Not covered under Herdr. Row P273. Proof: `test_G4_103_a_message_over_the_screen_never_misreads_the_input_box`.
 
+**G4.104 One session's hold holds no other (open).** A dialog on one session skips that session. A dialog right after the helper's own restart holds all restarts until a named time (1, 4, then 12 hours); then one is tried first, and only a clean one frees the rest. After a login change (`login_now()`, a hash) older sessions are skipped, named together after a day. What cannot be read is said, never guessed. Row P275. Proof: `test_G4_104_a_dialog_on_one_session_holds_that_session_and_no_other`.
+
 ### G5 Hook reload
 
 With `reload_plugins: true` in `restart.json`, the helper types `/reload-plugins` (no turn starts) into a session whose Pit Stop hooks are missing or of the wrong hook generation, at a break, and confirms it from the screen.

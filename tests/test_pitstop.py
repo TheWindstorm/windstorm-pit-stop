@@ -757,6 +757,8 @@ def _rab(tmp_path, monkeypatch, installed=True):
     monkeypatch.setattr(pitstop_common, "running_build", lambda pid: ("native", "2.1.319"))
     # G4.53: likewise the made-up folders stand for trusted ones; a test about trust sets pitstop_common.folder_trust
     monkeypatch.setattr(pitstop_common, "folder_trust", lambda cwd: ("trusted", None))
+    # G4.104: and one login, the same at every run; a test about logins sets pitstop_common.login_now
+    monkeypatch.setattr(pitstop_common, "login_now", lambda: ("read", "login-a"))
     import restart_at_break as rab
     importlib.reload(rab)
     return rab
@@ -15638,3 +15640,202 @@ def test_G4_103_a_day_at_the_box_stands_in_needs_you(tmp_path, monkeypatch):
     d, page = list_now(now + 60)
     assert "No session's input box can be read on Claude Code 2.1.319; this is for Pit Stop to cure, not for you: 3 sessions" in page
     assert "Ctrl+L" not in page
+
+
+# ---- G4.104 (row P275): a hold is for one session; a hold on all names its cause and its end ----
+
+ACCOUNT_SCREEN = ["\u276f /restart", "  This conversation belongs to another account", "  \u276f Exit Claude Code", "    Continue here",
+                  "  enter to confirm"]
+LIMIT_SCREEN = ["\u276f go on", "  Usage limit reached", "  \u276f 1. Stop and wait for limit to reset", "    2. Upgrade", "  Enter to confirm"]
+
+
+def _fleet(tmp_path, monkeypatch, n=61, version="2.1.319", newest="2.1.322"):
+    """N idle sessions behind, each in its own pane, run through main() itself. w.shows[pane] is a screen, w.after[pane]
+    the one a /restart brings; w.run(t) is one live run at time t and gives the panes that got a /restart in it."""
+    import pitstop_common as pc
+    rab = _rab(tmp_path, monkeypatch)
+    clean = _box_rows(rab, *CLEAN)
+
+    class World:
+        shows, after, typed, now, notes = {}, {}, [], [time.time()], []
+    w = World()
+    w.rab, w.pc = rab, pc
+    w.sessions = [{"name": f"Lane {i:02d}", "cwd": "/work", "version": version, "sessionId": f"{i:08d}-0000-4000-8000-000000000000",
+                   "status": "idle", "startedAt": (w.now[0] - 86400) * 1000, "pid": 1000 + i} for i in range(n)]
+
+    def type_line(t, text):
+        w.typed.append((t, text))
+        if text == "/restart":
+            s = w.sessions[int(t[1:])]
+            s.update(version=newest, startedAt=w.now[0] * 1000)
+            w.shows[t] = w.after.get(t, clean)
+        return True, ""
+    for k, v in {"newest_installed_version": lambda: newest, "live_sessions": lambda *a, **k: (list(w.sessions), "registry"),
+                 "read_hold": lambda now: None}.items():
+        monkeypatch.setattr(pc, k, v)
+    for k, v in {"LIVE": True, "panes": lambda: {str(1000 + i): f"%{i}" for i in range(n)}, "pid_tty": lambda pid: str(pid),
+                 "judged_newest": lambda native: native, "screen": lambda t, escapes=False: w.shows.get(t, clean), "type_line": type_line,
+                 "pane_in_mode": lambda t: False, "ctx_and_idle": lambda s: (50_000, 4000), "last_compact_age": lambda p, now=None: None,
+                 "confirm_restart": lambda s, newest, wait=150, target=None: True, "usage_limit": lambda now: ("not at a limit", ""),
+                 "process_id": lambda pid: [pid, "1", version], "notify": w.notes.append, "herdr_targets": lambda cfg: {},
+                 "say_server_empty": lambda *a: None, "trust_sweep": lambda *a: None, "leave_status": lambda *a, **k: None}.items():
+        monkeypatch.setattr(rab, k, v)
+    rab.CFG.update(max_per_run=100, needs_you=False, fleet_tune=False)
+    monkeypatch.setattr(rab.time, "sleep", lambda x: None)
+    monkeypatch.setattr(rab.time, "time", lambda: w.now[0])
+    monkeypatch.setattr(sys, "argv", ["x"])
+
+    def run(later=0):
+        w.now[0] += later
+        del w.typed[:]
+        rab.main()
+        return [int(t[1:]) for t, text in w.typed if text == "/restart"]
+    w.run = run
+    w.log = lambda: open(rab.LOG, encoding="utf-8").read()
+    w.needs = lambda: (lambda ny: ny.render(ny.collect(w.sessions, newest, w.now[0]), w.now[0]))(__import__("needs_you"))
+    return w
+
+
+@pytest.mark.parametrize("screen", ["LIMIT_SCREEN", "ACCOUNT_SCREEN", "SETTINGS_DIALOG_ROWS"])
+def test_G4_104_a_dialog_on_one_session_holds_that_session_and_no_other(tmp_path, monkeypatch, screen):
+    """Seen 2026-12-22: a few sessions' screens held every run for 19 hours, over a hundred sessions behind them."""
+    w = _fleet(tmp_path, monkeypatch)
+    w.shows["%7"] = globals()[screen]
+    assert w.run() == [i for i in range(61) if i != 7]
+    assert "Lane 07: 2.1.319->2.1.322 skip: " in w.log() and not os.path.exists(w.rab.start_hold_file())
+    assert not [t for t in w.typed if t[0] == "%7"]                      # no key at all there
+
+
+@pytest.mark.parametrize("screen,said", [("ACCOUNT_SCREEN", "its account screen"), ("SETTINGS_DIALOG_ROWS", "Autocompact now defaults"),
+                                         ("LIMIT_SCREEN", "a usage-limit screen")])
+def test_G4_104_a_dialog_after_our_own_restart_holds_all_until_a_named_time(tmp_path, monkeypatch, screen, said):
+    w = _fleet(tmp_path, monkeypatch, n=6)
+    w.after.update({f"%{i}": globals()[screen] for i in range(6)})
+    got = w.run()
+    assert len(got) == 1, got                                            # the first one restarted, and nobody after it
+    hold = json.load(open(w.rab.start_hold_file()))
+    ends = w.rab.stamp_said(hold["ends"])
+    assert hold["ends"] == w.now[0] + 3600 and said in hold["what"]
+    assert f"no session is restarted until {ends}" in w.log() and len(w.notes) == 1 and ends in w.notes[0]
+    assert f"o session is restarted until {ends}" in w.needs()
+    assert w.run(1800) == []                                             # inside the hold
+    again = w.run(1801)                                                  # its end: one is tried, and fails again
+    assert len(again) == 1 and again != got
+    assert json.load(open(w.rab.start_hold_file()))["ends"] == w.now[0] + 4 * 3600
+    assert w.run(2 * 3600) == []
+    w.after.clear()                                                      # the person answered: the next one tried is clean
+    assert len(w.run(2 * 3600 + 1)) == 4 and not os.path.exists(w.rab.start_hold_file())
+    assert "is over" in w.log()
+
+
+def test_G4_104_a_test_restart_that_tells_nothing_keeps_the_hold(tmp_path, monkeypatch):
+    w = _fleet(tmp_path, monkeypatch, n=5)
+    w.after.update({f"%{i}": ACCOUNT_SCREEN for i in range(5)})
+    w.run()
+    w.after.update({f"%{i}": ["a half-drawn screen"] for i in range(5)})
+    assert len(w.run(3601)) == 1 and w.run(600) == []
+    assert "whether it came back clean could not be read" in w.log()
+    w.after.clear()
+    assert len(w.run(3601)) == 3
+    # with no hold, a screen not read after a restart ends that run's restarts and begins no hold
+    w = _fleet(tmp_path / "b", monkeypatch, n=5)
+    w.after.update({f"%{i}": ["a half-drawn screen"] for i in range(5)})
+    assert len(w.run()) == 1 and not os.path.exists(w.rab.start_hold_file())
+    w.after.clear()
+    assert len(w.run(600)) == 4
+
+
+def test_G4_104_a_question_shown_for_a_moment_or_a_trust_question_holds_nobody_else(tmp_path, monkeypatch):
+    w = _fleet(tmp_path, monkeypatch, n=3)
+    rab, looks = w.rab, []
+    old = ["\u276f earlier", "Do you want me to go on?"]                  # a reply redrawn before the box is there
+    monkeypatch.setattr(rab, "screen", lambda t, escapes=False: looks.append(t) or (old if len(looks) == 1 else _box_rows(rab, *CLEAN)))
+    assert rab.start_screen("%0") == "" and len(looks) == 2
+    assert rab.start_kind(["Do you trust the files in this folder?", "  1. Yes", "Enter to confirm"]) == "trust"
+    assert rab.start_kind(["working", "esc to interrupt"]) == "" and rab.start_kind(["x"]) is None
+
+
+def test_G4_104_a_hold_s_record_that_cannot_be_read_is_a_hold_with_an_end(tmp_path, monkeypatch):
+    w = _fleet(tmp_path, monkeypatch, n=4)
+    os.makedirs(os.path.dirname(w.rab.start_hold_file()), exist_ok=True)
+    open(w.rab.start_hold_file(), "w").write("{half")
+    os.utime(w.rab.start_hold_file(), (w.now[0], w.now[0]))
+    assert w.run() == [] and "could not be read" in w.log()
+    assert len(w.run(3601)) == 4 and not os.path.exists(w.rab.start_hold_file())
+
+
+def test_G4_104_after_a_login_change_each_older_session_is_skipped_and_the_others_go_on(tmp_path, monkeypatch):
+    w = _fleet(tmp_path, monkeypatch, n=4)
+    login = ["login-a"]
+    monkeypatch.setattr(w.pc, "login_now", lambda: ("read", login[0]))
+    w.rab.CFG.update(max_per_run=0)
+    w.run()                                                              # the helper has seen the first login
+    changed = w.now[0] + 7200
+    login[0] = "login-b"
+    w.rab.CFG.update(max_per_run=100)
+    w.sessions[1]["startedAt"] = (changed + 600) * 1000                  # started after the change was seen
+    w.sessions[2]["startedAt"] = (changed - 3600) * 1000                 # between the two runs: not known which side
+    w.sessions[3]["startedAt"] = None
+    assert w.run(7200) == [1]
+    log = w.log()
+    assert "Claude login changed between" in log
+    assert "Lane 00: 2.1.319->2.1.322 skip: it started before this computer's Claude login changed" in log
+    assert "Lane 02" in log and "whether before or after could not be read" in log
+    assert "Lane 03: 2.1.319->2.1.322 skip: the login changed, and when this session started could not be read" in log
+    assert w.run(3600) == [] and "started before this computer" not in w.needs()          # not a day yet
+    w.now[0] = changed + 86400 + 60
+    text = w.needs()
+    assert "3 sessions started before this computer's Claude login changed" in text and "Lane 00, Lane 02, Lane 03" in text, text
+    assert "claude --resume" in text and "Nothing needs you" not in text
+    # the first login again: the sessions started under it are free, the one of the other login is not
+    w.sessions[1]["version"], login[0] = "2.1.319", "login-a"
+    assert w.run(60) == [0]
+
+
+def test_G4_104_a_login_that_cannot_be_read_restarts_nobody_and_says_so(tmp_path, monkeypatch):
+    w = _fleet(tmp_path, monkeypatch, n=3)
+    real = w.pc.login_now
+    monkeypatch.setattr(w.pc, "login_now", lambda: ("unread", "ValueError"))
+    assert w.run() == [] and "login could not be read (ValueError): no session is restarted this run" in w.log()
+    assert "login could not be read" in w.needs()
+    monkeypatch.setattr(w.pc, "login_now", real)
+    w.rab.CFG.update(max_per_run=1)
+    assert len(w.run(600)) == 1
+    monkeypatch.setattr(w.pc, "login_now", lambda: ("none", None))       # signed out for a moment: no login change
+    assert w.run(600) == [] and "nobody is signed in" in w.log()
+    monkeypatch.setattr(w.pc, "login_now", real)
+    assert len(w.run(600)) == 1 and "login changed" not in w.log()
+    with open(w.rab.login_file(), "w") as f:                             # its own record: said, not guessed, not written over
+        f.write("[]")
+    assert w.run(600) == [] and "last changed could not be read" in w.log() and open(w.rab.login_file()).read() == "[]"
+    os.remove(w.rab.login_file())
+    assert len(w.run(600)) == 1
+
+
+def test_G4_104_the_login_s_mark_holds_no_account_id(tmp_path, monkeypatch):
+    import importlib
+    import pitstop_common as pc
+    _rab(tmp_path, monkeypatch)
+    importlib.reload(pc)
+    monkeypatch.setattr(pc.time, "sleep", lambda n: None)
+    f = tmp_path / "cfg" / ".claude.json"
+    assert pc.login_now()[0] == "unread"                                 # not there: not "signed out"
+    f.write_text("{half")
+    assert pc.login_now() == ("unread", "JSONDecodeError")
+    f.write_text("{}")
+    assert pc.login_now() == ("none", None)                              # an API key, or signed out
+    f.write_text(json.dumps({"oauthAccount": {"accountUuid": "1234-aaaa", "emailAddress": "someone@example.com"}}))
+    kind, mark = pc.login_now()
+    assert kind == "read" and re.fullmatch(r"[0-9a-f]{16}", mark) and "1234" not in mark
+    f.write_text(json.dumps({"oauthAccount": {"accountUuid": "5678-bbbb"}}))
+    assert pc.login_now()[1] != mark
+
+
+def test_G4_104_a_hold_for_the_usage_limit_says_until_when(tmp_path, monkeypatch):
+    w = _fleet(tmp_path, monkeypatch, n=3)
+    monkeypatch.setattr(w.rab, "usage_limit", lambda now: ("at a limit", "the account is at its weekly limit, which resets 2026-12-25T10:00Z"))
+    assert w.run() == [] and "resets 2026-12-25T10:00Z: no session is restarted this run" in w.log()
+    monkeypatch.setattr(w.rab, "usage_limit", lambda now: ("could not tell", w.rab.NO_LIMIT_READ))
+    assert w.run(600) == [] and "read again at the next run: no session is restarted this run" in w.log()
+    monkeypatch.setattr(w.rab, "usage_limit", lambda now: ("not at a limit", ""))
+    assert len(w.run(600)) == 3

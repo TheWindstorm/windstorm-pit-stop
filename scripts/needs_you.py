@@ -67,6 +67,8 @@ RUN_NAME = "(the restart helper's last run)"
 
 
 BOX_CODE = "its input box"
+HELD_NAME = "(no session is restarted for now)"
+LOGIN_CODE = "it started before the login changed"      # G4.104
 
 
 def _rab():
@@ -396,6 +398,8 @@ def collect(sessions, newest, now, panes=None, machine=None, machine_behind_s=No
     waiting, stuck, behind_new, unloaded, nohook, by_hand, untrusted, norestart = [], [], [], [], [], [], [], []
     untold = []      # G2.45 (row P198): its build could not be told; never said to be another install
     reasons, read_at = {}, {}
+    login = rab.login_read(now)                          # G4.104: read only here; the helper's runs write the record
+    oldlogin, held = [], rab.start_hold(now)
     boxes, changed = [], 0      # G4.103: sessions a day or more behind their input box; Claude Code itself changed
     native = pc.newest_installed_version() if newest else None   # G6.30: what a /restart starts
 
@@ -452,6 +456,8 @@ def collect(sessions, newest, now, panes=None, machine=None, machine_behind_s=No
                     "; restart that session yourself once and answer the question; after that Pit Stop restarts it"
                     if trust == "untrusted" and not pc.is_home(s.get("cwd")) else "")
                 code = TRUST_CODES[trust]
+            elif rab.login_skip(s, login["log"]):
+                why, code = rab.login_skip(s, login["log"]), LOGIN_CODE
             elif sw:
                 why, code = sw, "jobs stopped for a restart, still waiting"
             elif jobs:
@@ -487,6 +493,8 @@ def collect(sessions, newest, now, panes=None, machine=None, machine_behind_s=No
                 untrusted.append((name, ver, why))
             elif code == BOX_CODE:
                 boxes.append((name, box["why"]))
+            elif code == LOGIN_CODE:                             # one list, a day after the change
+                (oldlogin if now - login["log"][-1]["from"] >= STUCK_AFTER else behind_new).append(name)
             elif sw or (since is not None and now - since >= STUCK_AFTER):   # G4.79: named at once, with why
                 stuck.append((name, ver, now - (since if since is not None else now), why))
             else:
@@ -504,6 +512,8 @@ def collect(sessions, newest, now, panes=None, machine=None, machine_behind_s=No
     on_newest = (sum(1 for s in sessions if s.get("version") and pc.vkey(s["version"]) >= pc.vkey(newest))
                  if newest or not sessions else None)   # G6.42: with the newest not known, no session counted on or off it
     return {"newest": newest, "total": len(sessions), "on_newest": on_newest, "waiting": waiting, "stuck": stuck, "boxes": boxes, "box_changed": changed,
+            "oldlogin": oldlogin, "login_at": login["log"][-1]["from"] if login["log"] else None,
+            "held": [x for x in (login["said"], rab.start_hold_said(held) if held and held["ends"] > now else None) if x],
             "behind_new": behind_new, "by_hand": by_hand, "untold": untold, "untrusted": untrusted, "norestart": norestart, "unloaded": unloaded, "nohook": nohook, "off_reasons": off_reasons(cfg), "reload_on": bool(cfg.get("reload_plugins")),
             "machine": machine if machine_behind_s is not None and machine_behind_s >= STUCK_AFTER else None,
             "reasons": reasons, "read_at": read_at, "machine_said": machine_said(machine), "machine_two": len((machine or {}).get("running") or []) > 1,
@@ -637,6 +647,13 @@ def render(d, now):
         out += ["", "Not restarted, because Claude Code could ask whether the folder is trusted and the session would wait at "
                     "that question (the helper types no restart into these and never answers it or marks a folder trusted):"]
         out += [f"- {n} (on {v}): {why}{read_said(d, n, now)}" for n, v, why in d["untrusted"]]
+    for h in d.get("held") or []:
+        out += ["", h[0].upper() + h[1:] + "."]
+    if d.get("oldlogin"):
+        names = d["oldlogin"]
+        out += ["", f"{len(names)} session{'s' if len(names) > 1 else ''} started before this computer's Claude login changed "
+                    f"({_clock(d['login_at'])}), so the helper does not restart {'them' if len(names) > 1 else 'it'}. In each: "
+                    f"{_rab().LOGIN_STEP}: {', '.join(names)}."]
     if d.get("box_changed"):
         out += ["", f"No session's input box can be read on Claude Code {d['newest']}; this is for Pit Stop to cure, not for "
                     f"you: {d['box_changed']} sessions. Nothing is typed into them."]
@@ -677,7 +694,7 @@ def render(d, now):
     if not (d["waiting"] or d["stuck"] or d.get("machine") or d.get("open") or d.get("helper_stop") or d.get("by_hand") or d.get("untold")
             or d.get("no_python")
             or d.get("trust") or d.get("untrusted") or d.get("norestart") or d.get("machine_two") or d.get("tunes")
-            or d.get("lost") or d.get("dialogs") or d.get("boxes") or d.get("box_changed") or (d.get("helper") or {}).get("down")
+            or d.get("lost") or d.get("dialogs") or d.get("boxes") or d.get("box_changed") or d.get("held") or d.get("oldlogin") or (d.get("helper") or {}).get("down")
             or d.get("off_allow") or (d.get("last_run") or (None,))[0] == "failed" or d.get("not_read")):
         some = " that could be read" if d.get("unread") else ""    # P227: never "Nothing needs you" over what was not read
         out += ["", f"Nothing else here{some} needs you." if run_said or d.get("login_items") else f"Nothing{some} needs you."]
@@ -715,6 +732,10 @@ def headline(d):
         parts.append(f"{len(d['norestart'])} did not restart when asked")
     if d.get("dialogs"):
         parts.append(f"{len(d['dialogs'])} at a Claude Code settings dialog")
+    if d.get("held"):
+        parts.append("no session is restarted for now")
+    if d.get("oldlogin"):
+        parts.append(f"{len(d['oldlogin'])} started before the login changed")
     if d.get("box_changed"):
         parts.append(f"no session's input box can be read on Claude Code {d['newest']} (for Pit Stop to cure)")
     elif d.get("boxes"):
@@ -827,7 +848,7 @@ def refresh(sessions, newest, now, force=False, panes=None, herdr=None):
         return d
     names = sorted({n for n, _ in d["waiting"]} | {n for n, _, _, why in d["stuck"] if why != NOT_LISTED}
                    | {n for n, _, _ in d.get("trust") or []} | {n for n, _, _ in d.get("untrusted") or []} | ({ALLOW_NAME} if d.get("off_allow") else set())
-                   | ({MACHINE_NAME} if d.get("machine") else set()) | ({OPEN_NAME} if d.get("open") else set())
+                   | ({HELD_NAME} if d.get("held") else set()) | set(d.get("oldlogin") or []) | ({MACHINE_NAME} if d.get("machine") else set()) | ({OPEN_NAME} if d.get("open") else set())
                    | ({RUN_NAME} if d["last_run"][0] == "failed" else set()))
     lastf = os.path.join(rab.BASE, "state", "needs-you.last")
     try:
