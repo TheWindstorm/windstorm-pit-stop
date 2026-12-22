@@ -382,6 +382,16 @@ def settings_dialogs(rab):
     return out
 
 
+def first_said(rab, held, not_asked, movable, now):
+    """G4.105: a hold on all restarts past its end is said too: one session is tried first, or none can be, with the step.
+    MOVABLE: the sessions behind that nothing of their own holds. None: no such hold, or nothing it holds."""
+    over = (held and held["ends"] <= now and not (not_asked and not_asked[0])) or (not_asked and not not_asked[0]
+                                                                                   and not (held and held["ends"] > now))
+    if not over or not movable:
+        return None
+    return rab.TRY_NEXT if any(not rab.not_first(s) for s in movable) else rab.nobody_first(len(movable))
+
+
 def collect(sessions, newest, now, panes=None, machine=None, machine_behind_s=None, herdr=None, open_=None):
     """OPEN_: open_now()'s lines (rule 28), when checked.
     PANES: the helper's map of terminal -> tmux pane, when it has one. With it,
@@ -402,7 +412,7 @@ def collect(sessions, newest, now, panes=None, machine=None, machine_behind_s=No
     login = rab.login_read(now)                          # G4.104: read only here; the helper's runs write the record
     oldlogin, held = [], rab.start_hold(now)
     not_asked = rab.ask_read(now) if not login["said"] else None      # G4.105: a login Claude Code has not asked yet
-    held_any = False            # a session a restart would move: only then does an unread login hold anything
+    held_any, movable = False, []        # a session a restart would move: only then does an unread login hold anything
     boxes, changed = [], 0      # G4.103: sessions a day or more behind their input box; Claude Code itself changed
     native = pc.newest_installed_version() if newest else None   # G6.30: what a /restart starts
 
@@ -487,6 +497,8 @@ def collect(sessions, newest, now, panes=None, machine=None, machine_behind_s=No
                              "no": (NOT_LOOKED, "the helper has not looked at it yet"),
                              "unread": (LOOK_UNREAD, "whether the helper looked could not be read")}[
                     pc.looked(rab.BASE, key, since)]
+            if not stop and code not in (NO_RESTART, LOGIN_CODE, BOX_CODE, *TRUST_CODES.values()):
+                movable.append(s)
             count(code)
             # G8.18: when the reason was read. None: read now, by this status; the helper's own judgement carries its time
             if code == "no break it could use yet":
@@ -526,7 +538,10 @@ def collect(sessions, newest, now, panes=None, machine=None, machine_behind_s=No
     return {"newest": newest, "total": len(sessions), "versions": None if newest else [
                 (s.get("name") or "(no name)", s.get("cwd") or "", s.get("version")) for s in sessions], "on_newest": on_newest, "waiting": waiting, "stuck": stuck, "boxes": boxes, "box_changed": changed,
             "oldlogin": oldlogin, "held_rows": held_rows, "login_at": login["log"][-1]["from"] if login["log"] else None,
-            "held": [x for x in (login["said"] if held_any else None, (not_asked or ("",))[0] if held_any else None, rab.start_hold_said(held) if held and held["ends"] > now else None) if x],
+            "held": [x for x in (login["said"] if held_any else None, (not_asked or ("",))[0] if held_any else None,
+                                 rab.start_hold_said(held) if held and held["ends"] > now else None,
+                                 None if login["said"] else first_said(rab, held, not_asked, movable, now)) if x],
+            "not_first": rab.not_first_names()[1],
             "behind_new": behind_new, "by_hand": by_hand, "untold": untold, "untrusted": untrusted, "norestart": norestart, "unloaded": unloaded, "nohook": nohook, "off_reasons": off_reasons(cfg), "reload_on": bool(cfg.get("reload_plugins")),
             "machine": machine if machine_behind_s is not None and machine_behind_s >= STUCK_AFTER else None,
             "reasons": reasons, "read_at": read_at, "machine_said": machine_said(machine), "machine_two": len((machine or {}).get("running") or []) > 1,
@@ -670,6 +685,8 @@ def render(d, now):
         out += [f"- {n} (on {v}): {why}{read_said(d, n, now)}" for n, v, why in d["untrusted"]]
     for h in d.get("held") or []:
         out += ["", h[0].upper() + h[1:] + "."]
+    if d.get("not_first"):
+        out += ["", d["not_first"] + "."]
     if d.get("oldlogin"):
         names = d["oldlogin"]
         out += ["", f"{len(names)} session{'s' if len(names) > 1 else ''} started before this computer's Claude login changed "
@@ -715,7 +732,7 @@ def render(d, now):
     if not (d["waiting"] or d["stuck"] or d.get("machine") or d.get("open") or d.get("helper_stop") or d.get("by_hand") or d.get("untold")
             or d.get("no_python")
             or d.get("trust") or d.get("untrusted") or d.get("norestart") or d.get("machine_two") or d.get("tunes")
-            or d.get("lost") or d.get("dialogs") or d.get("boxes") or d.get("box_changed") or d.get("held") or d.get("oldlogin") or (d.get("helper") or {}).get("down")
+            or d.get("lost") or d.get("dialogs") or d.get("boxes") or d.get("box_changed") or d.get("held") or d.get("not_first") or d.get("oldlogin") or (d.get("helper") or {}).get("down")
             or (d.get("release") or ("", "ok"))[1] in ("behind", "unread") or d.get("versions")
             or d.get("off_allow") or (d.get("last_run") or (None,))[0] == "failed" or d.get("not_read")):
         some = " that could be read" if d.get("unread") else ""    # P227: never "Nothing needs you" over what was not read
@@ -756,6 +773,8 @@ def headline(d):
         parts.append(f"{len(d['dialogs'])} at a Claude Code settings dialog")
     if d.get("held"):
         parts.append("no session is restarted for now")
+    if d.get("not_first"):
+        parts.append("restart.json's not_first is not a list of names")
     if d.get("oldlogin"):
         parts.append(f"{len(d['oldlogin'])} started before the login changed")
     if d.get("box_changed"):
@@ -833,7 +852,8 @@ def machine_now(now, write):
         return None, None
 
 
-UPDATE_OFF = ("DISABLE_AUTOUPDATER", "DISABLE_UPDATES", "CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC")   # each stops every catalog's
+ANY_VALUE = "CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC"     # any value counts, "0" and "false" too (Claude Code's page env-vars)
+UPDATE_OFF = ("DISABLE_AUTOUPDATER", "DISABLE_UPDATES", ANY_VALUE)   # each stops every catalog's
 SWITCH_ON = ("in Claude Code type /plugin, open the Marketplaces tab, choose {name}, and choose \"Turn on auto-update\"")   # read
 # on the screen of Claude Code 2.1.355 (Linux, 2026-12-22)
 
@@ -861,7 +881,7 @@ def own_updates(env=None):
         both = dict(cfg.get("env") if isinstance(cfg.get("env"), dict) else {}, **env)
         yes = lambda k: str(both.get(k) or "").strip().lower() not in ("", "0", "false", "no", "off")   # noqa: E731
         for k in UPDATE_OFF:
-            if yes(k) and not yes("FORCE_AUTOUPDATE_PLUGINS"):      # the switch is not in the /plugin menu then: never named
+            if (both.get(k) if k == ANY_VALUE else yes(k)) and not yes("FORCE_AUTOUPDATE_PLUGINS"):      # the switch is not in the /plugin menu then: never named
                 return said + f"off for every plugin, because {k} is set. This copy stays as it is until that is taken away.", "off"
         extra = cfg.get("extraKnownMarketplaces")
         for place in (extra if isinstance(extra, dict) else {}, known):
@@ -968,7 +988,7 @@ def refresh(sessions, newest, now, force=False, panes=None, herdr=None):
         rab.log(f"hold file: skip: error {type(e).__name__}: {str(e)[:120]}")
     names = sorted({n for n, _ in d["waiting"]} | {n for n, _, _, why in d["stuck"] if why != NOT_LISTED}
                    | {n for n, _, _ in d.get("trust") or []} | {n for n, _, _ in d.get("untrusted") or []} | ({ALLOW_NAME} if d.get("off_allow") else set())
-                   | ({HELD_NAME} if d.get("held") else set()) | set(d.get("oldlogin") or []) | ({MACHINE_NAME} if d.get("machine") else set()) | ({OPEN_NAME} if d.get("open") else set())
+                   | ({HELD_NAME} if d.get("held") else set()) | ({"restart.json's not_first"} if d.get("not_first") else set()) | set(d.get("oldlogin") or []) | ({MACHINE_NAME} if d.get("machine") else set()) | ({OPEN_NAME} if d.get("open") else set())
                    | ({RUN_NAME} if d["last_run"][0] == "failed" else set()))
     lastf = os.path.join(rab.BASE, "state", "needs-you.last")
     try:

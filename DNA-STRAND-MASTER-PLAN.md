@@ -498,9 +498,9 @@ The helper `scripts/restart_at_break.py` types `/compact`, `/restart` or a short
 
 **G4.104 One session's hold holds no other (open).** A dialog on one session skips that session. A dialog right after the helper's own restart holds all restarts until a named time (1, 4, then 12 hours); then one is tried first, and only a clean one frees the rest. After a login change (`login_now()`, a hash) older sessions are skipped, named together after a day. What cannot be read is said, never guessed. Row P275. Proof: `test_G4_104_a_dialog_on_one_session_holds_that_session_and_no_other`.
 
-**G4.105 A login not asked yet holds restarts for a day (open).** `login_asked()` reads whether Claude Code asked this login about its autocompact default. Not asked: no restart for 24 hours, with cause, end and step; then one idle session, never one of `not_first`, is named and tried first. No record: no hold. Not read: held and said. An account screen after a restart holds all until answered. Row P276. Proof: `test_G4_105_a_login_not_asked_yet_holds_all_for_a_day_then_one_idle_session_is_tried`.
+**G4.105 A login not asked yet holds restarts for a day (open).** `login_asked()` reads whether Claude Code asked this login about its autocompact default. Not asked: no restart for 24 hours, with cause, end and step; then one idle session, never one of `not_first`, is tried first. Nobody to try: said with the step; one restarted by hand cleanly ends it. No record: no hold. Not read: held, said. An account screen holds all until answered. Row P276. Proof: `test_G4_105_a_login_not_asked_yet_holds_all_for_a_day_then_one_idle_session_is_tried`.
 
-**G4.106 What waits is written to the Windstorm hold file (open).** `scripts/hold.py` is the family's writer, byte for byte. Each live run says a machine-wide hold with its end, each list one file for a session a person must free, and `ran` at the end. Causes and steps carry no name. A cause not looked at keeps its file. Undo removes only `pit-stop.*.json`. Row P277. Proof: `test_G4_106_the_hold_file_says_what_waits_and_goes_when_it_is_over`.
+**G4.106 What waits is written to the Windstorm hold file (open).** `scripts/hold.py` is the family's writer, byte for byte. Each live run says a machine-wide hold with its end, each list one file for a session a person must free, and `ran` at the end. Causes and steps are the true ones and carry no name. A cause not looked at keeps its file. Undo removes only `pit-stop.*.json`. Row P277. Proof: `test_G4_106_the_hold_file_says_what_waits_and_goes_when_it_is_over`.
 
 ### G5 Hook reload
 
@@ -972,7 +972,7 @@ The `/pit-stop` skill's frontmatter avoids what strict YAML parsers reject (G12.
 
 **G12.84 A session Pit Stop restarts keeps its name (open).** Before a restart the helper records the session's name from Claude Code's session record (never the pane title); at the session's next idle after the restart it types /rename with that name and reads the name and its source back; a mismatch is named in the needs-you list. Built only after /rename is seen holding on 2.1.351. Row P254. Proof: `test_G12_84_a_session_pit_stop_restarts_keeps_its_name`.
 
-**G12.85 A person knows whether Pit Stop updates itself (open).** Install step 2 says that updates are off until switched on, with the screen's own words. `own_updates()` gives status one of three answers: on, off with the step, could not be read. It names `DISABLE_AUTOUPDATER`, `DISABLE_UPDATES` or `CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC` when one is set. Row P280. Proof: `test_G12_85_status_says_whether_pit_stop_updates_itself`.
+**G12.85 A person knows whether Pit Stop updates itself (open).** Install step 2 says that updates are off until switched on, with the screen's own words. `own_updates()` gives status one of three answers: on, off with the step, could not be read. It names `DISABLE_AUTOUPDATER`, `DISABLE_UPDATES` or `CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC` (any value) when one is set. Row P280. Proof: `test_G12_85_status_says_whether_pit_stop_updates_itself`.
 
 ### G13 Self-update for everyone (open)
 

@@ -15713,7 +15713,7 @@ def _fleet(tmp_path, monkeypatch, n=61, version="2.1.319", newest="2.1.322"):
     clean = _box_rows(rab, *CLEAN)
 
     class World:
-        shows, after, typed, now, notes = {}, {}, [], [time.time()], []
+        shows, after, typed, now, notes = {}, {}, [], [float(int(time.time()))], []     # whole seconds: t * 1000 / 1000 is t
     w = World()
     w.rab, w.pc = rab, pc
     w.sessions = [{"name": f"Lane {i:02d}", "cwd": "/work", "version": version, "sessionId": f"{i:08d}-0000-4000-8000-000000000000",
@@ -15789,7 +15789,7 @@ def test_G4_104_a_test_restart_that_tells_nothing_keeps_the_hold(tmp_path, monke
     w.run()
     w.after.update({f"%{i}": ["a half-drawn screen"] for i in range(5)})
     assert len(w.run(3601)) == 1 and w.run(600) == []
-    assert "whether it came back clean could not be read" in w.log()
+    assert "came back clean could not be read" in w.log()
     w.after.clear()
     assert len(w.run(3601)) == 3
     # with no hold, a screen not read after a restart ends that run's restarts and begins no hold
@@ -15989,6 +15989,124 @@ def test_G4_105_with_nobody_to_try_first_the_hold_stays_and_says_so(tmp_path, mo
     assert w.run(86401) == [] and "no session here can be tried first (2 looked at)" in w.log()
     x = json.load(open(os.path.join(os.environ["WINDSTORM_HOME"], "holds", "pit-stop.start.json")))
     assert x["count"] == 2
+
+
+def _start_file():
+    f = os.path.join(os.environ["WINDSTORM_HOME"], "holds", "pit-stop.start.json")
+    return json.load(open(f, encoding="utf-8")) if os.path.exists(f) else None
+
+
+def test_G4_105_past_its_end_status_says_who_can_be_tried_and_a_restart_by_hand_ends_it(tmp_path, monkeypatch):
+    """Found 2026-12-22 by the maintainer's read: where every session has jobs in the background nobody is ever tried,
+    and past the hold's end only the log said so."""
+    w = _fleet(tmp_path, monkeypatch, n=3)
+    w.after.update({f"%{i}": SETTINGS_DIALOG_ROWS for i in range(3)})
+    first = w.run()[0]
+    w.after.clear()
+    del w.shows[f"%{first}"]                 # its question is answered there: that proves nothing for the next one restarted
+    for s in w.sessions:
+        s["status"] = "shell"
+    left = [i for i in range(3) if i != first]
+    for later in (3601, 5 * 86400):
+        assert w.run(later) == [] and "no session here can be tried first (2 looked at)" in w.log()
+        page = w.needs()
+        assert "no session here can be tried first (2 looked at)" in page and "type /restart yourself" in page and "Nothing needs you" not in page, page
+        x = _start_file()
+        assert "can be tried first" in x["cause"] and "/restart yourself" in x["step"] and "Open that session" not in x["step"], x
+    # sessions that only wait for a break: never "no session can be tried"; the hold still stands, and its file stays
+    for i in left:
+        w.sessions[i]["status"] = "idle"
+    was, real = len(w.log()), w.rab.at_a_break
+    monkeypatch.setattr(w.rab, "at_a_break", lambda *a, **k: (False, "idle 60s"))
+    assert w.run(600) == [] and "can be tried first" not in w.log()[was:]
+    assert "one session is tried first, at its next break" in w.needs()
+    assert "tried first" in _start_file()["cause"] and _start_file()["step"].startswith("Nothing")
+    monkeypatch.setattr(w.rab, "at_a_break", real)
+    for i in left:
+        w.sessions[i]["status"] = "shell"
+    # one restarted by the person: at a question it ends nothing; back without one it ends the hold, and the others follow
+    s = w.sessions[left[0]]
+    s.update(version="2.1.322", startedAt=(w.now[0] + 60) * 1000, status="shell")
+    w.shows[f"%{left[0]}"] = SETTINGS_DIALOG_ROWS
+    assert w.run(600) == [] and os.path.exists(w.rab.start_hold_file())
+    del w.shows[f"%{left[0]}"]
+    w.sessions[left[1]]["status"] = "idle"
+    assert w.run(600) == [left[1]] and not os.path.exists(w.rab.start_hold_file()) and _start_file() is None
+    assert f"Lane {left[0]:02d} was started again since the hold and shows no question" in w.log()
+
+
+def test_G4_105_a_login_not_asked_ends_too_when_the_person_restarts_one(tmp_path, monkeypatch):
+    w = _fleet(tmp_path, monkeypatch, n=2)
+    monkeypatch.setattr(w.pc, "login_asked", lambda: ("not asked", None))
+    w.rab.CFG.update(not_first=["*"])
+    w.run()
+    assert w.run(86401) == [] and "can be tried first" in w.needs()
+    w.sessions[0].update(version="2.1.322", startedAt=(w.now[0] + 60) * 1000)
+    assert w.run(600) == [1] and json.load(open(w.rab.ask_file()))["clean"] is True
+
+
+def test_G4_105_the_hold_file_gives_the_reason_that_is_true(tmp_path, monkeypatch):
+    # a screen that could not be read is never called a question
+    w = _fleet(tmp_path / "a", monkeypatch, n=3)
+    real = w.rab.start_screen
+    monkeypatch.setattr(w.rab, "start_screen", lambda t, reads=None: None)
+    assert len(w.run()) == 1
+    x = _start_file()
+    assert "could not be read" in x["cause"] and "question" not in x["cause"] and "Open that session and answer" not in x["step"], x
+    # nor by the record of the one tried first
+    os.makedirs(os.path.dirname(w.rab.start_hold_file()), exist_ok=True)
+    json.dump({"at": w.now[0], "ends": w.now[0], "n": 1, "what": "a question", "name": "Old", "sid": "x"}, open(w.rab.start_hold_file(), "w"))
+    got = w.run(600)
+    name = f"Lane {got[0]:02d}"
+    assert len(got) == 1 and f"whether {name} came back clean" in w.log() and f"a question in {name}" not in w.log()
+    assert f"whether {name} came back clean" in w.needs() and "a question in" not in w.needs()
+    assert "could not be read" in _start_file()["cause"], _start_file()
+    # a record that cannot be read
+    open(w.rab.start_hold_file(), "w").write("[]")
+    w.run(60)
+    x = _start_file()
+    assert "record" in x["cause"] and "question" not in x["cause"] and "Open that session" not in x["step"], x
+    # and a real question keeps its words
+    w = _fleet(tmp_path / "b", monkeypatch, n=2)
+    monkeypatch.setattr(w.rab, "start_screen", real)
+    w.after.update({f"%{i}": SETTINGS_DIALOG_ROWS for i in range(2)})
+    w.run()
+    x = _start_file()
+    assert "stopped at a question" in x["cause"] and x["step"].startswith("Open that session and answer it")
+
+
+def test_G4_104_a_hold_that_cannot_be_written_still_holds_this_run(tmp_path, monkeypatch):
+    w = _fleet(tmp_path, monkeypatch, n=4)
+    w.after.update({f"%{i}": SETTINGS_DIALOG_ROWS for i in range(4)})
+    real = w.pc.write_json_atomic
+
+    def full(path, *a, **k):
+        if str(path) == str(w.rab.start_hold_file()):
+            raise OSError(28, "No space left on device")
+        return real(path, *a, **k)
+    monkeypatch.setattr(w.pc, "write_json_atomic", full)
+    assert len(w.run()) == 1, w.log()
+    assert "the hold could not be written down (OSError)" in w.log()
+    # the one tried first, not readable, with no room to say so
+    json.dump({"at": w.now[0], "ends": w.now[0], "n": 1, "what": "a question", "name": "Old", "sid": "x"}, open(w.rab.start_hold_file(), "w"))
+    monkeypatch.setattr(w.rab, "start_screen", lambda t, reads=None: None)
+    assert len(w.run(600)) == 1
+
+
+def test_G4_105_not_first_that_is_no_list_is_said(tmp_path, monkeypatch):
+    w = _fleet(tmp_path, monkeypatch, n=1)
+    rab, one = w.rab, {"name": "One", "status": "idle"}
+    rab.CFG.update(not_first="* Boss")                                   # one word: read as one name, never by its letters
+    assert rab.not_first(one) == "" and rab.not_first(dict(one, name="The Boss")) != ""
+    w.run()
+    assert "not_first is one word, not a list" in w.log() and "not_first is one word, not a list" in w.needs()
+    for bad in (7, {"a": 1}, ["ok", 3]):
+        rab.CFG.update(not_first=bad)
+        assert "not a list of names" in rab.not_first(one)               # the person's no is kept until it can be read
+        assert "not_first is not a list of names" in w.needs()
+    for good in ([], None, ["* Boss"]):
+        rab.CFG.update(not_first=good)
+        assert rab.not_first(one) == "" and "not_first" not in w.needs()
 
 
 def test_G4_105_a_record_that_is_not_there_holds_nobody_and_one_not_read_holds_all(tmp_path, monkeypatch):
@@ -16233,7 +16351,9 @@ def test_G12_85_status_says_whether_pit_stop_updates_itself(tmp_path, monkeypatc
     # on, and switched off for every catalog; the one that can be overruled for plugins; in the environment or settings' "env"
     for k in ny.UPDATE_OFF:
         assert ny.own_updates(env={k: "1"})[1] == "off" and k in ny.own_updates(env={k: "1"})[0]
-        assert ny.own_updates(env={k: "0"})[1] == "on"
+        # documented (env-vars page): any value that is not empty counts for the traffic switch, "0" too
+        assert ny.own_updates(env={k: "0"})[1] == ("off" if k == "CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC" else "on"), k
+        assert ny.own_updates(env={k: ""})[1] == "on"
         assert ny.own_updates(env={k: "1", "FORCE_AUTOUPDATE_PLUGINS": "1"})[1] == "on"      # beside any of the three
         assert "/plugin" not in ny.own_updates(env={k: "1"})[0]              # the switch is not in the menu then
     good = json.loads(sp.read_text())
