@@ -6936,6 +6936,7 @@ def test_G12_64_on_a_mac_setup_names_the_login_items_entry(tmp_path, monkeypatch
     monkeypatch.setattr(ny, "machine_now", lambda now, write=False: (None, None))
     monkeypatch.setattr(ny, "open_now", lambda: [])
     monkeypatch.setattr(ny, "last_run_now", lambda tries=5: (None, None))
+    monkeypatch.setattr(ny, "release_now", lambda m, now: ("Newest released: 2.1.322.", "ok", None))      # G6.53's own tests read it
     monkeypatch.setattr(ny.sys, "argv", ["needs_you.py"])
     capsys.readouterr()
     assert ny.main() == 0
@@ -7094,6 +7095,7 @@ def test_G4_48_status_says_when_the_helpers_last_run_failed(tmp_path, monkeypatc
                       (ny, "machine_now", lambda now, write: (None, None)), (ny, "open_now", lambda: []),
                       (rab, "panes", lambda: {}), (rab, "herdr_targets", lambda cfg: {}), (ny, "_rab", lambda: rab),
                       (ny.time, "sleep", lambda s: slept.append(s)),
+                      (ny, "release_now", lambda m, now: ("Newest released: 2.1.322.", "ok", None)),     # G6.53's own tests read it
                       (ny, "login_items_now", lambda: [])):     # the Mac's Login Items block is G12.64's own test
         monkeypatch.setattr(mod, k, v)
     slept, told, darwin = [], [], system == "Darwin"
@@ -11166,15 +11168,15 @@ def test_G4_86_the_version_last_checked_is_never_called_the_newest(tmp_path, mon
 
 
 def test_G4_71_on_windows_fleet_mode_names_claude_codes_reason_and_promises_no_release(monkeypatch, capsys):
-    """Row P139 (W4): Claude Code offers /restart only on macOS and Linux (read in its code, not yet seen on Windows).
+    """Row P139 (W4): Claude Code offers /restart only on macOS and Linux (seen on Windows on 2.1.355).
     --fleet on Windows says in Pit Stop's own words that fleet mode is not on Windows and why, names the Claude Code
-    version read, promises no release of Pit Stop and never names systemd; the README says it was read, not seen."""
+    version seen, promises no release of Pit Stop and never names systemd; the README says the same."""
     import pitstop_common as pc
     su = _windows_setup(monkeypatch)
     said = pc.FLEET_WIN_SAID
     assert said == su.FLEET_WIN_SAID
     assert said.startswith("fleet mode is not on Windows: it restarts a session by typing /restart into it, ")
-    assert "Claude Code (2.1.337, the newest we read) does not offer /restart on Windows" in said
+    assert "Claude Code does not offer /restart on Windows (seen there on 2.1.355)" in said
     assert "end each session at a break and start it again with claude --resume" in said
     for word in ("systemd", "0.6.5", "due in", "tmux", "yet"):        # W4 FALSE (12-04): no release is promised a restart
         assert word not in said, word
@@ -11183,7 +11185,7 @@ def test_G4_71_on_windows_fleet_mode_names_claude_codes_reason_and_promises_no_r
     out = capsys.readouterr().out
     assert code == 0 and "systemd" not in out and out.count("fleet mode is not on Windows:") == 2, out
     readme = open(os.path.join(ROOT, "README.md"), encoding="utf-8").read()
-    assert "Claude Code does not offer `/restart` on Windows, read in Claude Code 2.1.337's code, not yet seen on Windows" in readme
+    assert "Claude Code does not offer `/restart` on Windows, seen there on 2.1.355" in readme
 
 
 def test_G8_16_status_never_shows_a_python_error_as_the_persons_line(monkeypatch):
@@ -16143,6 +16145,7 @@ def test_G6_54_with_the_newest_not_told_each_older_session_is_still_named(tmp_pa
     assert pc.versions_said([("A", "/w", "2.1.355"), ("B", "/w", "2.1.355")]) == [
         "All 2 run 2.1.355; whether that is the newest installed here could not be told."]
     assert "could not be read: A" in pc.versions_said([("A", "/w", None)])[0]
+    assert "- (no name) (in left): on 2.1.340" in pc.versions_said([("(no name)", "/w/left", "2.1.340"), ("B", "/w", "2.1.355")])
 
 
 # ---- G12.85 (row P280): updates on, off, or not read; the README's install step ----
@@ -16165,10 +16168,28 @@ def test_G12_85_status_says_whether_pit_stop_updates_itself(tmp_path, monkeypatc
     for k in ny.UPDATE_OFF:
         assert ny.own_updates(env={k: "1"})[1] == "off" and k in ny.own_updates(env={k: "1"})[0]
         assert ny.own_updates(env={k: "0"})[1] == "on"
-        assert ny.own_updates(env={k: "1", "FORCE_AUTOUPDATE_PLUGINS": "1"})[1] == ("on" if k == "DISABLE_AUTOUPDATER" else "off")
+        assert ny.own_updates(env={k: "1", "FORCE_AUTOUPDATE_PLUGINS": "1"})[1] == "on"      # beside any of the three
+        assert "/plugin" not in ny.own_updates(env={k: "1"})[0]              # the switch is not in the menu then
     good = json.loads(sp.read_text())
     sp.write_text(json.dumps(dict(good, env={"DISABLE_UPDATES": "1"})))
     assert ny.own_updates(env={})[1] == "off"
+    # no switch written: the default of the place the catalog came from; a place not known is not read, never "off"
+    sp.write_text("{}")
+    ai = cd / "plugins" / "known_marketplaces_claudeai.json"
+    for kind, state in (("github", "off"), ("git", "off"), ("somewhere-new", "unread"), (None, "unread")):
+        kn.write_text(json.dumps({"thewindstorm": {"source": {"source": kind}}}))
+        line, got = ny.own_updates(env={})
+        assert got == state and ("could not be read" in line) == (state == "unread"), (kind, line)
+    kn.write_text("{}")
+    assert ny.own_updates(env={})[1] == "unread"                             # in neither record
+    for e, state in (({}, "on"), ({"autoUpdate": False}, "off")):
+        ai.write_text(json.dumps({"thewindstorm": e}))
+        assert ny.own_updates(env={})[1] == state, e
+    ai.write_text("{half")
+    assert ny.own_updates(env={})[1] == "unread"
+    os.remove(ai)
+    sp.write_text(json.dumps(good))
+    kn.write_text(json.dumps({"thewindstorm": src}))
     # each file not read is said as that, never as off
     for f in (sp, kn, cd / "plugins" / "installed_plugins.json"):
         text = f.read_text()

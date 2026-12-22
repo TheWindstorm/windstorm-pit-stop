@@ -588,6 +588,8 @@ def render(d, now):
                    + pc.unread_said(d.get("unread", 0)))
     if d.get("release"):      # G6.53: what is installed here is never said as the newest there is
         out.append(d["release"][0])
+    if d.get("own_updates"):      # G12.85: beside the version lines; the page's last line stays what needs the person
+        out.append(d["own_updates"][0])
     if d.get("versions") and not d.get("not_read"):      # G6.54
         out += [""] + pc.versions_said(d["versions"])
     h = d.get("helper") or {}
@@ -718,8 +720,6 @@ def render(d, now):
             or d.get("off_allow") or (d.get("last_run") or (None,))[0] == "failed" or d.get("not_read")):
         some = " that could be read" if d.get("unread") else ""    # P227: never "Nothing needs you" over what was not read
         out += ["", f"Nothing else here{some} needs you." if run_said or d.get("login_items") else f"Nothing{some} needs you."]
-    if d.get("own_updates"):      # G12.85
-        out += ["", d["own_updates"][0]]
     return "\n".join(out) + "\n"
 
 
@@ -841,7 +841,9 @@ SWITCH_ON = ("in Claude Code type /plugin, open the Marketplaces tab, choose {na
 def own_updates(env=None):
     """G12.85: does Claude Code bring this copy of Pit Stop the next release by itself? (line, "on" | "off" | "unread").
     The person's settings.json speaks first, then Claude Code's own record (its /plugin screen writes both); three
-    settings switch every catalog off, and one of them can be overruled for plugins. Nothing is written."""
+    settings switch every catalog off, unless FORCE_AUTOUPDATE_PLUGINS keeps plugin updates on. With no switch written the
+    default counts: on for a catalog from claude.ai (kept in a file of its own), off for one from GitHub, and any other
+    source is said as not read (Claude Code's page plugins/loading.md, 2026-12-22). Nothing is written."""
     import setup as su
     env = os.environ if env is None else env
     said = "Pit Stop's own updates: "
@@ -859,7 +861,7 @@ def own_updates(env=None):
         both = dict(cfg.get("env") if isinstance(cfg.get("env"), dict) else {}, **env)
         yes = lambda k: str(both.get(k) or "").strip().lower() not in ("", "0", "false", "no", "off")   # noqa: E731
         for k in UPDATE_OFF:
-            if yes(k) and not (k == "DISABLE_AUTOUPDATER" and yes("FORCE_AUTOUPDATE_PLUGINS")):
+            if yes(k) and not yes("FORCE_AUTOUPDATE_PLUGINS"):      # the switch is not in the /plugin menu then: never named
                 return said + f"off for every plugin, because {k} is set. This copy stays as it is until that is taken away.", "off"
         extra = cfg.get("extraKnownMarketplaces")
         for place in (extra if isinstance(extra, dict) else {}, known):
@@ -868,7 +870,16 @@ def own_updates(env=None):
                 on = e["autoUpdate"]
                 break
         else:
-            on = False                            # Claude Code leaves it off for a catalog that is not Anthropic's
+            e = known.get(name) if isinstance(known.get(name), dict) else (extra or {}).get(name) if isinstance(extra, dict) else None
+            src = e.get("source") if isinstance(e, dict) else None
+            if e is None:
+                ai, err4 = pc.read_json_strict(os.path.join(pc.CLAUDE_DIR, "plugins", "known_marketplaces_claudeai.json"))
+                mine = ai.get(name) if isinstance(ai, dict) and not err4 else None
+                on = (mine["autoUpdate"] if isinstance(mine.get("autoUpdate"), bool) else True) if isinstance(mine, dict) else None
+            else:
+                on = False if isinstance(src, dict) and src.get("source") in ("github", "git", "url") else None
+            if on is None:
+                return said + f"whether they are on could not be read (Pit Stop does not know the default for catalog {name}).", "unread"
         if on:
             return said + f"on (catalog {name}).", "on"
         return said + f"off, so this copy stays as it is. To switch them on: {SWITCH_ON.format(name=name)}.", "off"
