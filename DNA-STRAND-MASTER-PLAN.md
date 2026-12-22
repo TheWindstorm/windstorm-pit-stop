@@ -250,6 +250,12 @@ An automatic compaction is held by a PreCompact hook until the session reaches a
 
 **G2.54 Every text read or written names its encoding (open).** Every text file Pit Stop opens, and every program output it reads a folder's name from, is UTF-8 by name, so a user or folder name outside plain English is found and said as it is. An older line in another encoding stops nothing and is not dropped in silence. Row P258. Proof: `test_G2_54_every_text_open_names_its_encoding`.
 
+**G2.55 The idle point waits between its moves (open).** It keeps its own record of moves: after one it waits for 3 automatic compactions at the new point, or 14 days, before the next, never moves back within that time, and the tune log says when it waits. Row P266. Proof: `test_G2_55_the_idle_point_waits_between_its_moves`.
+
+**G2.56 An idle session is on the newest within a day, or named with its cause (open).** Where the restart helper runs, a session idle at a clean prompt is on the newest installed Claude Code within 24 hours of its install; status names each older one with the cause it waits for, and says it where no helper is running. Row P281. Proof: `test_G2_56_an_idle_session_is_on_the_newest_within_a_day_or_named_with_its_cause`.
+
+**G2.57 A `tune_folders` that is no list tunes no folder (open).** Where config.json cannot be read, or its `tune_folders` is there and is not a list of folder paths, no folder is tuned by setup, the daily tune or the helper; setup and the tune log name the file, the fault and the one step. Absent, null or empty: every folder. A good path beside a bad entry counts; the bad one is named. Row P288. Proof: `test_G2_57_a_tune_folders_that_is_no_list_tunes_no_folder`.
+
 ### G3 Shared readers
 One shared module, `scripts/pitstop_common.py`, plus the hook generation file, reads Claude Code's transcripts, session listings, plugin records and Pit Stop's own state the same way for every part of the plugin.
 
