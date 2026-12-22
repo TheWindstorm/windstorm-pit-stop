@@ -15423,3 +15423,212 @@ def test_G6_47_the_compaction_hook_reads_a_config_json_with_a_byte_order_mark(tm
     monkeypatch.setattr(hook, "STATE", str(tmp_path))
     (tmp_path / "config.json").write_bytes(b"\xef\xbb\xbf" + '{"compact_instructions": false, "note": "é"}'.encode())
     assert hook.user_config().get("compact_instructions") is False and hook.instructions(False) == ""
+
+
+# ---- G4.103 (row P273): a message over the screen never misreads the input box ----
+
+_LINE, _P = "\u2500" * 40, "\u276f"
+
+
+def _box_rows(rab, rows, cursor):
+    r = rab.Rows(rows)
+    r.cursor = cursor
+    return r
+
+
+def _tmux_world(rab, monkeypatch, shows, size="@1 80 24 0", own="", slow=()):
+    """A stand-in tmux: SHOWS[pane] is a list of (rows, cursor row); a resize back to full height moves to the next one."""
+    calls, clock = [], [1000.0]
+
+    def tmux(*a):
+        calls.append(a)
+        if a[0] in slow:
+            clock[0] += rab.REDRAW_SLOW + 1
+        if a[0] == "capture-pane":
+            rows, at = shows[a[a.index("-t") + 1]][0]
+            return _Run("\n".join(rows) + (f"\n{rab.CURSOR_MARK}{at}" if "display-message" in a else "") + "\n")
+        if a[0] == "display-message":
+            return _Run((size if "window_id" in a[-1] else "0") + "\n")
+        if a[0] == "show-options":
+            return _Run(own + "\n")
+        if a[0] == "resize-window" and a[-1] == size.split()[2]:
+            for v in shows.values():
+                if len(v) > 1:
+                    v.pop(0)
+        return _Run("")
+    monkeypatch.setattr(rab, "tmux", _keyed(tmux))
+    monkeypatch.setattr(rab, "LIVE", True)
+    monkeypatch.setattr(rab, "notify", lambda m: None)
+    monkeypatch.setattr(rab.time, "sleep", lambda n: None)
+    monkeypatch.setattr(rab.time, "time", lambda: clock[0])
+    rab.TARGETS[:] = list(shows)
+    for x in (rab.BOX_CHANGED, rab.BOX_SEEN):
+        x.clear()
+    del rab.REDRAW_STOP[:], rab.TMUX_SILENT[:]
+    return calls
+
+
+CLEAN = ([_LINE, _P + " ", _LINE, "  status"], 1)
+TEXT = ([_LINE, _P + " my words", _LINE, "  status"], 1)
+COVERED = ([_LINE, _P + " ", "The system will power off now!" + "\u2500" * 12, "  status"], 1)
+ELSEWHERE = ([_LINE, _P + " ", _LINE, "  status", "The system will power off", "my words"], 5)
+RESIZES = ("resize-window", "set-option")
+
+
+def test_G4_103_a_message_over_the_screen_never_misreads_the_input_box(tmp_path, monkeypatch):
+    rab = _rab(tmp_path, monkeypatch)
+    read = lambda v: rab.input_box_text(_box_rows(rab, *v))                                                   # noqa: E731
+    assert read(CLEAN) == "" and read(TEXT) == "my words"
+    assert read(COVERED) is None and read(ELSEWHERE) is None                      # neither empty nor text
+    assert read((CLEAN[0], None)) is None                                         # the cursor not read
+    assert read((["a reply"], 0)) is None and rab.box_kind(_box_rows(rab, ["a reply"], 0)) == "covered"
+    # an earlier prompt in the talk, the box's own prompt row under a message: the top border is not its bottom one
+    old = ([_P + " an earlier prompt", "a reply", _LINE, "The system will power off", _LINE, "  status"], 3)
+    assert read(old) is None
+    wrapped = ([_LINE, _P + " " + "a" * 38, "  bbb", "  ccc", _LINE, "  status"], 3)
+    assert rab.same_text(read(wrapped), "a" * 38 + "bbbccc")
+    # Herdr gives no cursor: a plain list is read as before
+    assert rab.input_box_text(CLEAN[0]) == "" and rab.input_box_text(TEXT[0]) == "my words"
+    # the cursor is found by its place in the pane, empty rows counted
+    calls = _tmux_world(rab, monkeypatch, {"%1": [(["", "", _LINE, _P + " ", _LINE, ""], 3)]})
+    assert rab.screen("%1", escapes=True).cursor == 1 and rab.input_empty("%1")
+    assert not [c for c in calls if c[0] in RESIZES]
+
+
+@pytest.mark.parametrize("cover", [COVERED, ELSEWHERE])
+@pytest.mark.parametrize("under,types", [(CLEAN, True), (TEXT, False)])
+def test_G4_103_a_covered_box_is_drawn_again_once_then_read(tmp_path, monkeypatch, cover, under, types):
+    rab = _rab(tmp_path, monkeypatch)
+    calls = _tmux_world(rab, monkeypatch, {"%1": [cover, under], "%2": [CLEAN]})
+    assert rab.input_empty("%1") is types
+    done = [c for c in calls if c[0] in RESIZES]
+    assert done == [("resize-window", "-t", "@1", "-x", "80", "-y", "23"), ("resize-window", "-t", "@1", "-x", "80", "-y", "24"),
+                    ("set-option", "-w", "-u", "-t", "@1", "window-size")]
+    assert not [c for c in calls if c[0] == "send-keys"]
+    assert not os.path.exists(rab.redraw_file("%1"))                              # read: a later cover may be drawn again
+
+
+def test_G4_103_still_covered_no_key_no_second_redraw(tmp_path, monkeypatch):
+    rab = _rab(tmp_path, monkeypatch)
+    calls = _tmux_world(rab, monkeypatch, {"%1": [COVERED], "%2": [CLEAN]}, own="window-size manual")
+    for text in ("/restart", "/compact", "/reload-plugins", "a note"):
+        assert rab.type_line("%1", text) == (False, "busy")
+    assert not [c for c in calls if c[0] == "send-keys"]
+    done = [c for c in calls if c[0] in RESIZES]
+    assert len(done) == 3 and done[-1] == ("set-option", "-w", "-t", "@1", "window-size", "manual")   # as it was found
+    # after typing: covered in that second, so no Enter and no Ctrl-U; marked for the next run
+    calls = _tmux_world(rab, monkeypatch, {"%2": [CLEAN]})
+    real = rab.tmux
+
+    def tmux(*a):
+        r = real(*a)
+        if a[0] == "send-keys":
+            shown[0] = COVERED
+        return r
+    shown = [CLEAN]
+    monkeypatch.setattr(rab, "tmux", tmux)
+    monkeypatch.setattr(rab, "screen", lambda t, escapes=False: _box_rows(rab, *shown[0]) if escapes else shown[0][0])
+    assert rab.type_line("%2", "/restart") == (False, "mismatch")
+    assert [c[-1] for c in calls if c[0] == "send-keys"] == ["/restart"]
+    assert os.path.exists(os.path.join(rab.BASE, "state", "stalled", "_2.json"))
+
+
+@pytest.mark.parametrize("world", [{"size": "@1 80 24 1"}, {"size": "nothing"}, {"own": "window-size odd"},
+                                   {"slow": ("display-message",)}, {"slow": ("show-options",)}])
+def test_G4_103_no_redraw_where_it_could_not_be_put_back(tmp_path, monkeypatch, world):
+    rab = _rab(tmp_path, monkeypatch)
+    calls = _tmux_world(rab, monkeypatch, {"%1": [COVERED, CLEAN], "%2": [CLEAN]}, **world)
+    assert not rab.input_empty("%1") and rab.BOX_SEEN["%1"] == "unread"
+    assert not [c for c in calls if c[0] in RESIZES]
+    if "slow" in world:
+        assert rab.REDRAW_STOP
+
+
+def test_G4_103_off_by_the_persons_word_and_in_a_dry_run(tmp_path, monkeypatch):
+    rab = _rab(tmp_path, monkeypatch)
+    calls = _tmux_world(rab, monkeypatch, {"%1": [COVERED, CLEAN], "%2": [CLEAN]})
+    monkeypatch.setitem(rab.CFG, "redraw_box", False)
+    assert not rab.input_empty("%1")
+    monkeypatch.setitem(rab.CFG, "redraw_box", True)
+    monkeypatch.setattr(rab, "LIVE", False)
+    assert not rab.input_empty("%1") and not [c for c in calls if c[0] in RESIZES]
+    monkeypatch.setattr(rab, "LIVE", True)
+    assert rab.input_empty("%1")                                                  # the count above can see one
+
+
+def test_G4_103_a_slow_answer_ends_the_redraws_but_the_window_is_put_back(tmp_path, monkeypatch):
+    rab = _rab(tmp_path, monkeypatch)
+    calls = _tmux_world(rab, monkeypatch, {"%1": [COVERED], "%2": [COVERED], "%3": [CLEAN]}, slow=("resize-window",))
+    rab.input_empty("%1")
+    rab.input_empty("%2")
+    done = [c for c in calls if c[0] in RESIZES]
+    assert [c[-1] for c in done] == ["23", "24", "window-size"]
+
+
+def test_G4_103_a_redraw_cut_off_in_the_middle_is_put_right_by_the_next_run(tmp_path, monkeypatch):
+    rab = _rab(tmp_path, monkeypatch)
+    calls = _tmux_world(rab, monkeypatch, {"%1": [COVERED], "%2": [CLEAN]})
+    monkeypatch.setattr(rab, "put_back", lambda d: (_ for _ in ()).throw(KeyboardInterrupt()))
+    with pytest.raises(KeyboardInterrupt):
+        rab.input_empty("%1")
+    monkeypatch.undo()
+    monkeypatch.setenv("CLAUDE_CONFIG_DIR", str(tmp_path / "cfg"))
+    calls = _tmux_world(rab, monkeypatch, {"%1": [COVERED], "%2": [CLEAN]})
+    rab.mend_redraws({"%1", "%2"})
+    assert [c[-1] for c in calls if c[0] in RESIZES] == ["24", "window-size"]
+    rab.mend_redraws({"%1", "%2"})
+    assert len([c for c in calls if c[0] in RESIZES]) == 2                        # once
+    rab.mend_redraws({"%2"})
+    assert not os.path.exists(rab.redraw_file("%1"))                              # its pane is gone
+
+
+def test_G4_103_when_no_box_has_the_cursor_claude_code_changed(tmp_path, monkeypatch):
+    rab = _rab(tmp_path, monkeypatch)
+    calls = _tmux_world(rab, monkeypatch, {f"%{i}": [ELSEWHERE, CLEAN] for i in range(3)})
+    assert [rab.input_empty(f"%{i}") for i in range(3)] == [False] * 3
+    assert rab.BOX_CHANGED["n"] == 3 and not [c for c in calls if c[0] in RESIZES + ("send-keys",)]
+    # one screen read well: that one session's screen, not Claude Code
+    calls = _tmux_world(rab, monkeypatch, {"%0": [ELSEWHERE, CLEAN], "%1": [CLEAN]})
+    assert rab.input_empty("%0") and rab.BOX_CHANGED["n"] == 0
+    # the only session: drawn again first, and only then said to be Claude Code's change
+    calls = _tmux_world(rab, monkeypatch, {"%0": [ELSEWHERE]})
+    assert not rab.input_empty("%0") and rab.BOX_CHANGED["n"] == 1 and [c for c in calls if c[0] in RESIZES]
+
+
+def test_G4_103_a_day_at_the_box_stands_in_needs_you(tmp_path, monkeypatch):
+    rab = _rab(tmp_path, monkeypatch)
+    import importlib
+    import needs_you
+    importlib.reload(needs_you)
+    import pitstop_common as pc
+    monkeypatch.setattr(rab, "LIVE", True)
+    now = 2_000_000_000.0
+    ss = [dict(_sess(name=f"S{i}"), sessionId=SID + f"{i:02d}", version="2.1.300", status="idle", pid=1) for i in range(3)]
+    sids = [pc.safe_id(s["sessionId"]) for s in ss]
+
+    def list_now(at):
+        d = needs_you.collect(ss, "2.1.319", at)
+        return d, needs_you.render(d, at)
+    for sid, why in zip(sids, ("unread", "unread", "text")):
+        rab.BOX_SEEN["t"] = why
+        assert rab.box_skip(sid, "t", now - 90000) == rab.BOX_WORDS[why]
+        rab.box_skip(sid, "t", now)                                               # said again: since stays
+    d, page = list_now(now)
+    assert "2 sessions: the input box could not be read, for a day or more" in page and "Ctrl+L" in page and "S0, S1" in page
+    assert "1 session: text in the input box, for a day or more" in page and "Nothing needs you" not in page
+    assert "waiting at their input box" in needs_you.headline(d)
+    # under a day: not in the list. The box read empty: the record is gone
+    rab.box_free(sids[2])
+    d, page = list_now(now - 90000 + 3600)
+    assert not d["boxes"]
+    d, page = list_now(now)
+    assert "text in the input box" not in page
+    # Claude Code changed: the same day, as Pit Stop's to cure, never a step for the person
+    rab.BOX_CHANGED["n"] = 3
+    rab.BOX_SEEN["t"] = "unread"
+    for sid in sids:
+        rab.box_free(sid)
+        rab.box_skip(sid, "t", now)
+    d, page = list_now(now + 60)
+    assert "No session's input box can be read on Claude Code 2.1.319; this is for Pit Stop to cure, not for you: 3 sessions" in page
+    assert "Ctrl+L" not in page

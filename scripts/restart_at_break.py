@@ -117,6 +117,8 @@ Config (optional) ~/.claude/pit-stop/restart.json:
                                    # running session the helper may touch once a day ("tune_every_days"), one folder per run, in the
                                    # background, and not while the machine is busy (see start_tune)
    "mismatch_backoff": 1800, "mismatch_backoff_max": 43200,
+   "redraw_box": true,             # an input box that cannot be read (a message lies over it): have that screen drawn
+                                   # again once, its window one row lower and back; false: never resize a window
    "notify_command": null}         # e.g. ["notify-send", "pit-stop"]; gets the message as last arg
 Sessions come from Claude Code's local registry (~/.claude/sessions/*.json,
 not a public interface); if it gives nothing usable the documented
@@ -155,7 +157,7 @@ CFG = {"tmux_socket": None, "herdr": False, "allow_names": [], "deny_names": [],
        "claude_updates": "off", "claude_update_after": 7200, "claude_update_retry": 21600,
        "reload_plugins": False, "reload_only_names": [], "reload_warm": False, "reload_retry": 21600,
        "needs_you": True, "fleet_tune": True,
-       "mismatch_backoff": 1800, "mismatch_backoff_max": 43200, "run_every_min": None}
+       "mismatch_backoff": 1800, "mismatch_backoff_max": 43200, "run_every_min": None, "redraw_box": True}
 _DEFAULTS = dict(CFG)
 RESTART_JSON = os.path.join(pc.STATE_DIR, "restart.json")
 
@@ -451,13 +453,33 @@ def pid_tty(pid):
         return f"/dev/{t}" if t and t != "??" else None
 
 
+CURSOR_MARK = "pit-stop-cursor "
+
+
+class Rows(list):
+    """A tmux screen's rows with the cursor: CURSOR is the index of the row it stands on, None when it could not be read
+    or stands on an empty row. A plain list (Herdr, which gives no cursor) is judged by its rows alone (G4.103)."""
+    cursor = None
+
+
 def screen(target, escapes=False):
     if is_herdr(target):
         out = herdr("pane", "read", target[len(HERDR):], "--lines", "60", *(["--ansi"] if escapes else [])).stdout
-    else:
-        out = tmux(*(["capture-pane", "-p", "-t", target] + (["-e"] if escapes else []))).stdout
-    rows = [l for l in out.splitlines() if ANSI.sub("", l).strip()]
-    return rows[-40:]
+        return [l for l in out.splitlines() if ANSI.sub("", l).strip()][-40:]
+    if not escapes:
+        out = tmux("capture-pane", "-p", "-t", target).stdout
+        return [l for l in out.splitlines() if ANSI.sub("", l).strip()][-40:]
+    # G4.103: the box is judged with the terminal's cursor, read in the same tmux command, on the row it stands on
+    out = tmux("capture-pane", "-p", "-e", "-t", target, ";", "display-message", "-p", "-t", target,
+               CURSOR_MARK + "#{cursor_y}").stdout
+    lines, at = out.splitlines(), None
+    if lines and lines[-1].startswith(CURSOR_MARK):
+        said = lines.pop()[len(CURSOR_MARK):]
+        at = int(said) if said.isdigit() else None
+    kept = [(i, l) for i, l in enumerate(lines) if ANSI.sub("", l).strip()][-40:]
+    rows = Rows(l for _, l in kept)
+    rows.cursor = next((n for n, (i, _) in enumerate(kept) if i == at), None)
+    return rows
 
 
 def only_a_suggestion(row):
@@ -498,10 +520,26 @@ def only_a_suggestion(row):
             and all(d and not v for _, d, v in cells[1:]))
 
 
+def box_kind(rows):
+    """G4.103 (row P273): can the input box on a tmux screen be read? "ok"; "covered" (no prompt row, or its bottom
+    border is not whole: another program's message lies over it, and what stands under the prompt row is not the box);
+    "cursor" (a whole border, and the terminal's cursor on no row of the box: what is typed shows elsewhere). Pure."""
+    rows, at = [ANSI.sub("", l).rstrip() for l in rows], getattr(rows, "cursor", None)
+    starts = [i for i, l in enumerate(rows) if l.startswith(PROMPT)]
+    if not starts:
+        return "covered"
+    end = next((i for i in range(starts[-1] + 1, len(rows)) if "\u2500" * 4 in rows[i] or "\u2501" * 4 in rows[i]), None)
+    if end is None or not re.fullmatch(r"[\u2500\u2501]{10,}", rows[end]):
+        return "covered"
+    return "ok" if at is not None and starts[-1] <= at < end else "cursor"
+
+
 def input_box_text(rows):
     """The text in the input box: from the last prompt row down to the box's
     bottom border, dimmed suggestion text removed, as one string. A box of one row that holds only Claude Code's own
-    suggestion reads as empty."""
+    suggestion reads as empty. None: the box could not be read (G4.103), whatever its prompt row shows."""
+    if isinstance(rows, Rows) and box_kind(rows) != "ok":
+        return None
     raw = list(rows)
     rows = [ANSI.sub("", DIM_SEG.sub("", l.replace("\u00a0", " ").replace("\u202f", " "))) for l in rows]
     starts = [i for i, l in enumerate(rows) if l.startswith(PROMPT)]
@@ -524,7 +562,7 @@ def is_ours(got, text, least=OURS_MIN):
     """G4.84 (row P207): the box holds a note of ours alone only when its letters, spaces
     aside, are the whole of TEXT or a beginning of it at least OURS_MIN letters long. A part of ours is always its
     beginning: send-keys types in order, Ctrl-U takes lines off the end, and the box is read from its prompt row
-    down, so a long note that wraps shows its beginning first (no prompt row: "no input box found", left alone).
+    down, so a long note that wraps shows its beginning first (no prompt row: "the input box could not be read", left alone).
     Letters found anywhere in the note are not enough: a person's "no" stands in "note". In doubt, not ours: a
     note left is an annoyance, a person's draft taken is a loss. LEAST is 1 only inside clear_ours, right after the box
     was read as ours: what Ctrl-U leaves of it is a shorter beginning of the same note."""
@@ -542,8 +580,134 @@ def same_text(a, b):
     return a is not None and "".join(a.split()) == "".join(b.split())
 
 
+BOX_WORDS = {"unread": "the input box could not be read", "text": "text in the input box"}
+BOX_SEEN = {}         # {target: "empty", "text" or "unread"}: what input_empty read last, for the log and the record
+REDRAW_STOP = []      # why no more screens are drawn again in this run
+REDRAW_SLOW = 2       # seconds: a tmux call that takes longer ends the redraws of this run
+TARGETS = []          # the panes of this run's sessions (for the look at all of them, box_changed)
+BOX_CHANGED = {}      # {"n": sessions} once a run finds a whole border and no cursor in the box on every screen
+
+
 def input_empty(target):
-    return input_box_text(screen(target, escapes=True)) == ""
+    """True only for a box read as empty. A box that could not be read is drawn again once, then read again (G4.103)."""
+    rows = screen(target, escapes=True)
+    got = input_box_text(rows)
+    if got is None and isinstance(rows, Rows) and redraw(target):
+        rows = screen(target, escapes=True)
+        got = input_box_text(rows)
+        if got is None and box_kind(rows) == "cursor" and len(TARGETS) == 1:   # the only session, and a fresh screen
+            BOX_CHANGED["n"] = 1
+    if got is not None:
+        forget_redraw(target)
+    BOX_SEEN[target] = "empty" if got == "" else "unread" if got is None else "text"
+    return got == ""
+
+
+def redraw_file(target):
+    return os.path.join(BASE, "state", "redrawn", re.sub(r"[^A-Za-z0-9_.-]", "_", target) + ".json")
+
+
+def forget_redraw(target):
+    """The box was read: a later cover may be drawn again once more."""
+    f = redraw_file(target)
+    if LIVE and os.path.exists(f) and (pc.read_json(f, None) or {}).get("done"):
+        os.remove(f)
+
+
+def timed_tmux(*args):
+    """One tmux call for a redraw: its answer, or None when tmux said no. A slow answer ends this run's redraws."""
+    began = time.time()
+    r = tmux(*args)
+    if time.time() - began > REDRAW_SLOW and not REDRAW_STOP:
+        REDRAW_STOP.append(f"tmux took more than {REDRAW_SLOW} s to answer")
+        log(f"no more screens are drawn again this run: {REDRAW_STOP[0]}")
+    return None if getattr(r, "returncode", 0) else r.stdout.rstrip("\n")
+
+
+def box_changed(target):
+    """G4.103: True when Claude Code changed, not a session: every screen this run could read has a whole border and no
+    cursor in its box. Read once a run, and with one session only after its own redraw did not help."""
+    if "n" not in BOX_CHANGED:
+        kinds = [box_kind(screen(t, escapes=True)) for t in TARGETS if not is_herdr(t)]
+        BOX_CHANGED["n"] = len(kinds) if len(kinds) > 1 and set(kinds) == {"cursor"} else 0
+        if BOX_CHANGED["n"]:
+            log(f"no session's input box can be read ({len(kinds)} read: a whole border, the cursor in none): nothing "
+                f"is typed and no screen is drawn again; this is for Pit Stop to cure")
+    return bool(BOX_CHANGED["n"])
+
+
+def redraw(target):
+    """G4.103: have the program in TARGET draw its screen again: its window one row lower and back, never narrower or
+    wider, no key sent. Once per cover (the mark goes when the box is read again). The window's own window-size option,
+    which a resize writes over, is read first and left as found. Written down before it starts, so a run cut off in the
+    middle is put right by the next (mend_redraws). True when it was done."""
+    if not LIVE or not CFG.get("redraw_box", True) or is_herdr(target) or REDRAW_STOP or os.path.exists(redraw_file(target)):
+        return False
+    if box_changed(target):
+        return False
+    got = timed_tmux("display-message", "-p", "-t", target, "#{window_id} #{window_width} #{window_height} #{pane_in_mode}")
+    m = re.fullmatch(r"(@\d+) (\d+) (\d+) 0", got or "")
+    if not m or int(m[3]) < 3 or REDRAW_STOP:
+        return False                          # the size could not be read, or the pane is in copy mode
+    own = timed_tmux("show-options", "-w", "-t", m[1], "window-size")
+    if own is None or not re.fullmatch(r"(window-size (largest|smallest|manual|latest))?", own) or REDRAW_STOP:
+        return False
+    d = {"target": target, "window": m[1], "width": int(m[2]), "height": int(m[3]), "own": own[len("window-size "):], "at": time.time()}
+    os.makedirs(os.path.dirname(redraw_file(target)), exist_ok=True)
+    pc.write_json_atomic(redraw_file(target), d)
+    try:
+        timed_tmux("resize-window", "-t", d["window"], "-x", str(d["width"]), "-y", str(d["height"] - 1))
+        time.sleep(0.5)
+    finally:
+        put_back(d)
+    time.sleep(1)                             # the program draws; also the pause before the next window
+    log(f"{target}: the input box could not be read; its screen was drawn again (one row lower and back, no key sent)")
+    return True
+
+
+def put_back(d):
+    """The window's height and its own window-size option as they were before a redraw."""
+    timed_tmux("resize-window", "-t", d["window"], "-x", str(d["width"]), "-y", str(d["height"]))
+    if d["own"]:
+        timed_tmux("set-option", "-w", "-t", d["window"], "window-size", d["own"])
+    else:
+        timed_tmux("set-option", "-w", "-u", "-t", d["window"], "window-size")
+    pc.write_json_atomic(redraw_file(d["target"]), dict(d, done=True))
+
+
+def mend_redraws(targets):
+    """A redraw an earlier run did not finish is finished first; a mark whose pane is gone is put away."""
+    folder = os.path.dirname(redraw_file("x"))
+    for n in sorted(os.listdir(folder)) if LIVE and os.path.isdir(folder) else []:
+        f = os.path.join(folder, n)
+        d = pc.read_json(f, None)
+        if not isinstance(d, dict) or d.get("target") not in targets:
+            os.remove(f)
+        elif not d.get("done"):
+            put_back(d)
+            log(f"{d['target']}: a redraw an earlier run did not finish: its window is put back as it was")
+
+
+def box_file(sid):
+    return os.path.join(BASE, "state", str(sid) + ".box")
+
+
+def box_skip(sid, target, now):
+    """The words for a session skipped for its input box, kept with since when (needs-you.md names it after a day)."""
+    why = BOX_SEEN.get(target) if BOX_SEEN.get(target) in BOX_WORDS else "text"
+    if LIVE and sid:
+        old = pc.read_json(box_file(sid), None)
+        since = old["since"] if isinstance(old, dict) and old.get("why") == why and isinstance(old.get("since"), (int, float)) else now
+        os.makedirs(os.path.dirname(box_file(sid)), exist_ok=True)
+        pc.write_json_atomic(box_file(sid), {"why": why, "since": since, "at": now,
+                                             "changed": BOX_CHANGED.get("n", 0) if why == "unread" else 0})
+    return BOX_WORDS[why]
+
+
+def box_free(sid):
+    """Its box was read as empty, or it is no longer behind: no wait for its box is on record."""
+    if LIVE and sid and os.path.exists(box_file(sid)):
+        os.remove(box_file(sid))
 
 
 def trust_words(rows):
@@ -618,7 +782,7 @@ def type_line(target, text):
     except subprocess.TimeoutExpired:
         return stalled(target, text)
     if not same_text(got, text):
-        read = "no input box found" if got is None else f"read {len(''.join(got.split()))} chars"
+        read = "the input box could not be read" if got is None else f"read {len(''.join(got.split()))} chars"
         why = f"input box did not match the typed text ({read}, typed {len(''.join(text.split()))})"
         # G4.90 (row P226): no key on a box not read as ours. Nothing of ours to tell by yet (no box, an empty box, a
         # beginning of ours too short to tell from a person's typing, drawn late on a slow machine): marked, so the
@@ -693,7 +857,7 @@ def stalled(target, text):
             mark_stalled(target, text, "unread", time.time())
             seen = "its screen gives no answer either; the next run reads it again"
         else:
-            seen = ("no input box found" if got is None else
+            seen = ("the input box could not be read" if got is None else
                     "the input box holds " + SHORT_OURS if is_ours(got, text, least=1) else   # G4.90: never "not the helper's"
                     "the input box holds text that is not the helper's")
     if got == "":
@@ -790,8 +954,9 @@ def read_again(targets, now):
                 f"its mark is kept for the next run")
             return
         head = f"{t}: read again{after}"
-        read_at = time.time()
         try:
+            input_empty(t)   # G4.103: a covered box is drawn again once before it is judged
+            read_at = time.time()
             got = input_box_text(screen(t, escapes=True))
         except subprocess.TimeoutExpired:
             log(f"{head}: the terminal gives no answer; the next run reads it again")
@@ -828,7 +993,7 @@ def read_again(targets, now):
                 continue
             seen = f"our {noun} was still in the box: not sent; clearing did not empty it"
         else:
-            seen = ("no input box found" if got is None else
+            seen = ("the input box could not be read" if got is None else
                     "the input box holds " + SHORT_OURS if is_ours(got, text, least=1) else   # G4.90
                     "the input box holds text that is not the helper's")
         log(f"{head}: {seen}; left as it is" + (f"; its list of jobs is kept in {jobs}" if kept else ""))
@@ -895,7 +1060,7 @@ def clear_left_restart(target):
         return ("its /restart was still in the input box: not sent; clearing did not empty it",
                 "its /restart is still in the input box, not sent, and clearing did not empty it; "
                 "Ctrl-U clears it, one line at a press, before anyone presses Enter there")
-    seen = "no input box found" if got is None else "the box holds text the helper did not leave"
+    seen = "the input box could not be read" if got is None else "the box holds text the helper did not leave"
     return f"{seen}; left as it is", f"{seen}; it was left as it is. Look at its input box before pressing Enter there"
 
 
@@ -1586,8 +1751,12 @@ def handle_ask(s, key, target, ver, newest, okf, l, now):
         log(f"{name}: {ver}->{newest} skip: ask not typed now (idle {int(l['idle'])}s, context {l['ctx']}: a typed "
             f"note starts a turn, so only while the cache is warm or the context small, and after {CFG['min_idle']}s idle)")
         return
-    if not input_empty(target) or screen_busy(target):
-        log(f"{name}: {ver}->{newest} skip: text in the input box or a dialog on screen")
+    if not input_empty(target):
+        log(f"{name}: {ver}->{newest} skip: {box_skip(sid, target, now)}")
+        return
+    box_free(sid)
+    if screen_busy(target):
+        log(f"{name}: {ver}->{newest} skip: a dialog or work on screen, or the pane is in tmux copy mode")
         return
     note = ask_note(newest, ver, okf, escalate_days(first, now))
     # G4.50: one delivery. The ask is marked delivered BEFORE the note is typed (the turn it starts ends in the same
@@ -2050,6 +2219,7 @@ def handle(s, newest, target, now, counts):
     if not behind:
         if LIVE:
             keep_tries(sid, None)
+            box_free(sid)
         # Up to date. A re-arm list still here means it was restarted (late, or by hand) and never told.
         if os.path.isfile(okf):
             mtime = os.path.getmtime(okf)
@@ -2180,8 +2350,9 @@ def handle(s, newest, target, now, counts):
                 stamp(notef, now)
         return
     if not input_empty(target):
-        log(f"{tag} skip: text in the input box")
+        log(f"{tag} skip: {box_skip(sid, target, now)}")
         return
+    box_free(sid)
     if screen_busy(target):
         log(f"{tag} skip: a dialog or work on screen, or the pane is in tmux copy mode")
         return
@@ -2902,6 +3073,14 @@ def main():
             except Exception as e:
                 log(f"needs-you list: skip: error {type(e).__name__}: {str(e)[:120]}")
         return
+    del REDRAW_STOP[:]
+    BOX_SEEN.clear()
+    BOX_CHANGED.clear()
+    TARGETS[:] = [t for t in (tty_map.get(pid_tty(s.get("pid")) or "") for s in sessions) if t]
+    try:   # G4.103: before any screen is read
+        mend_redraws(set(tty_map.values()))
+    except Exception as e:
+        log(f"unfinished redraw: skip: error {type(e).__name__}: {str(e)[:120]}")
     try:   # G4.69: boxes marked after a stall last run are read again before anything is typed
         read_again(set(tty_map.values()) | set(hmap.values()), now)
     except Exception as e:

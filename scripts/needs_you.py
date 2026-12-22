@@ -66,6 +66,9 @@ OPEN_NAME = "(writable by another account)"
 RUN_NAME = "(the restart helper's last run)"
 
 
+BOX_CODE = "its input box"
+
+
 def _rab():
     import restart_at_break as rab   # reads its own options from sys.argv; imported late on purpose
     return rab
@@ -393,6 +396,7 @@ def collect(sessions, newest, now, panes=None, machine=None, machine_behind_s=No
     waiting, stuck, behind_new, unloaded, nohook, by_hand, untrusted, norestart = [], [], [], [], [], [], [], []
     untold = []      # G2.45 (row P198): its build could not be told; never said to be another install
     reasons, read_at = {}, {}
+    boxes, changed = [], 0      # G4.103: sessions a day or more behind their input box; Claude Code itself changed
     native = pc.newest_installed_version() if newest else None   # G6.30: what a /restart starts
 
     def count(code):
@@ -431,6 +435,9 @@ def collect(sessions, newest, now, panes=None, machine=None, machine_behind_s=No
                          f"with claude --resume"), "this machine cannot /restart")
             elif panes and not panes.get(rab.pid_tty(s.get("pid")) or "") and not (herdr or {}).get(s.get("sessionId") or ""):
                 stop = "it is not in a tmux pane or a Herdr pane the helper can type into", "no pane the helper reaches"
+            box = pc.read_json(rab.box_file(sid), None)
+            box = box if isinstance(box, dict) and box.get("why") in rab.BOX_WORDS and isinstance(box.get("since"), (int, float)) else None
+            changed = max(changed, int(box.get("changed") or 0) if box else 0)
             in_flight = tried == "held" and rec["answer"] == "pending" and now - max(rec["tries"] + rec["refused"]) < rab.TRY_WAIT
             if stop and (tried == "none" or in_flight):
                 why, code = stop
@@ -449,6 +456,8 @@ def collect(sessions, newest, now, panes=None, machine=None, machine_behind_s=No
                 why, code = sw, "jobs stopped for a restart, still waiting"
             elif jobs:
                 why, code = jobs, "background jobs: question waits for a turn"
+            elif box and now - box["since"] >= STUCK_AFTER:     # G4.103
+                why, code = f"{rab.BOX_WORDS[box['why']]} for {hours(now - box['since'])}", BOX_CODE
             elif st == "waiting":
                 why, code = "it is waiting on a question or permission prompt", "a question on screen"
             elif st == "shell":
@@ -476,6 +485,8 @@ def collect(sessions, newest, now, panes=None, machine=None, machine_behind_s=No
                 norestart.append((name, ver, why))
             elif code in TRUST_CODES.values():
                 untrusted.append((name, ver, why))
+            elif code == BOX_CODE:
+                boxes.append((name, box["why"]))
             elif sw or (since is not None and now - since >= STUCK_AFTER):   # G4.79: named at once, with why
                 stuck.append((name, ver, now - (since if since is not None else now), why))
             else:
@@ -492,7 +503,7 @@ def collect(sessions, newest, now, panes=None, machine=None, machine_behind_s=No
                     nohook.append(name)
     on_newest = (sum(1 for s in sessions if s.get("version") and pc.vkey(s["version"]) >= pc.vkey(newest))
                  if newest or not sessions else None)   # G6.42: with the newest not known, no session counted on or off it
-    return {"newest": newest, "total": len(sessions), "on_newest": on_newest, "waiting": waiting, "stuck": stuck,
+    return {"newest": newest, "total": len(sessions), "on_newest": on_newest, "waiting": waiting, "stuck": stuck, "boxes": boxes, "box_changed": changed,
             "behind_new": behind_new, "by_hand": by_hand, "untold": untold, "untrusted": untrusted, "norestart": norestart, "unloaded": unloaded, "nohook": nohook, "off_reasons": off_reasons(cfg), "reload_on": bool(cfg.get("reload_plugins")),
             "machine": machine if machine_behind_s is not None and machine_behind_s >= STUCK_AFTER else None,
             "reasons": reasons, "read_at": read_at, "machine_said": machine_said(machine), "machine_two": len((machine or {}).get("running") or []) > 1,
@@ -626,6 +637,14 @@ def render(d, now):
         out += ["", "Not restarted, because Claude Code could ask whether the folder is trusted and the session would wait at "
                     "that question (the helper types no restart into these and never answers it or marks a folder trusted):"]
         out += [f"- {n} (on {v}): {why}{read_said(d, n, now)}" for n, v, why in d["untrusted"]]
+    if d.get("box_changed"):
+        out += ["", f"No session's input box can be read on Claude Code {d['newest']}; this is for Pit Stop to cure, not for "
+                    f"you: {d['box_changed']} sessions. Nothing is typed into them."]
+    for why, step in (("unread", "press Ctrl+L in that session"), ("text", "send the text or clear it in that session")):
+        names = [n for n, w in d.get("boxes") or [] if w == why]
+        if names and not (why == "unread" and d.get("box_changed")):
+            out += ["", f"{len(names)} session{'s' if len(names) > 1 else ''}: {_rab().BOX_WORDS[why]}, for a day or more, so "
+                        f"the helper types nothing there; {step}: {', '.join(names[:12])}{', ...' if len(names) > 12 else ''}."]
     if d["stuck"]:
         out += ["", "Cannot be updated by Pit Stop (behind for a day or more):"]
         out += [f"- {n} (on {v}, {hours(a)}): {why}{read_said(d, n, now)}" for n, v, a, why in sorted(d["stuck"], key=lambda x: -x[2])
@@ -658,7 +677,7 @@ def render(d, now):
     if not (d["waiting"] or d["stuck"] or d.get("machine") or d.get("open") or d.get("helper_stop") or d.get("by_hand") or d.get("untold")
             or d.get("no_python")
             or d.get("trust") or d.get("untrusted") or d.get("norestart") or d.get("machine_two") or d.get("tunes")
-            or d.get("lost") or d.get("dialogs") or (d.get("helper") or {}).get("down")
+            or d.get("lost") or d.get("dialogs") or d.get("boxes") or d.get("box_changed") or (d.get("helper") or {}).get("down")
             or d.get("off_allow") or (d.get("last_run") or (None,))[0] == "failed" or d.get("not_read")):
         some = " that could be read" if d.get("unread") else ""    # P227: never "Nothing needs you" over what was not read
         out += ["", f"Nothing else here{some} needs you." if run_said or d.get("login_items") else f"Nothing{some} needs you."]
@@ -696,6 +715,10 @@ def headline(d):
         parts.append(f"{len(d['norestart'])} did not restart when asked")
     if d.get("dialogs"):
         parts.append(f"{len(d['dialogs'])} at a Claude Code settings dialog")
+    if d.get("box_changed"):
+        parts.append(f"no session's input box can be read on Claude Code {d['newest']} (for Pit Stop to cure)")
+    elif d.get("boxes"):
+        parts.append(f"{len(d['boxes'])} waiting at their input box")
     if d.get("lost"):
         parts.append(f"{len(d['lost'])} restarted while waiting out a usage limit")
     if d.get("untrusted"):
