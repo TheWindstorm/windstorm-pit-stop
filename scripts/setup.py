@@ -2122,7 +2122,12 @@ def undo(ledger=None, run_cmd=None, word=False):
     # the folders this setup made, by the record only, with rmdir only: never a recursive remove (rule 23)
     n = 8 if gone else 7
     for d in sorted((x for x in (rec.get("made_dirs") or []) if isinstance(x, str)), key=len, reverse=True):
-        if not os.path.isdir(d) or os.path.islink(d):
+        if pc.is_link(d):                    # G13.8: rmdir would take a junction away, and it is not one setup made
+            out.append(f"{n}. left {home(d)} in place: it is a link now, not the folder setup made; whoever put it there "
+                       "since can remove it, and the folder it leads to was not removed")
+            n += 1
+            continue
+        if not os.path.isdir(d):
             continue
         try:
             os.rmdir(d)
@@ -2516,9 +2521,10 @@ def main():
         tcfg, (held, why) = pc.config(), pc.held_paths()
         out_ = {d: "not in config.json's tune_folders list" for d in folders if not pc.tune_wanted(d, tcfg)}
         for d in folders:
-            if why or pc.held_path(d, held):
-                out_[d] = (f"restart.json could not be read ({why}), so the held folders are not known" if why else
-                           "held (deny_paths in restart.json)")
+            said = f"restart.json could not be read ({why}), so the held folders are not known" if why else \
+                pc.held_why(d, held)
+            if said:
+                out_[d] = said
         folders = [d for d in folders if d not in out_]
         print(f"2. Tune now: {len(folders)} folder(s)")
         for d, said in sorted(out_.items()):

@@ -2130,14 +2130,17 @@ def test_G4_53_folder_trust_answers_as_claude_code_was_seen_to(tmp_path, monkeyp
     assert pc.folder_trust(r + "/plain") == no
 
 
-GIT_ON_WINDOWS = ("On Windows, step 1 needs Git: Claude Code fetches the catalog with git. If it says git was not found, "
-                  "install Git for Windows from git-scm.com (your own install), then do step 1 again.")
+GIT_ON_WINDOWS = ("On Windows, step 1 needs Git: Claude Code fetches the catalog with git. If step 1 ends "
+                  "\"Command 'git' not found or is in an unsafe location\", install Git for Windows from git-scm.com "
+                  "(your own install). Then open a new terminal, since the one you had does not see git yet, start Claude "
+                  "Code there and do step 1 again.")
 GIT_PATH_LINE = "`$env:Path += ';C:\\Program Files\\Git\\cmd'`"
-GIT_NOT_ON_PATH = ("If Git is installed and step 1 still says that 'git' was not found, Git is not on the PATH. In a PowerShell "
+GIT_NOT_ON_PATH = ("If Git is installed and step 1 still ends \"Command 'git' not found or is in an unsafe location\" "
+                   "(from reading Claude Code's own program; not yet seen in this case), Git is not on the PATH. In a PowerShell "
                    "window, type " + GIT_PATH_LINE + ", then steps 1 and 2 as their terminal lines in that same window; "
                    "if your Git is in another folder, type the folder that holds `git.exe`. That lasts for that window only, "
                    "and a later update of the catalog needs Git too: to keep it, look in Windows' Environment Variables and "
-                   "add that folder to the PATH there.")
+                   "add that folder to the PATH there, then open a new terminal, start Claude Code there and do step 1 again.")
 
 
 def test_G2_47_on_windows_the_catalog_add_says_git_is_needed():
@@ -8797,6 +8800,50 @@ def test_G12_17_undo_leaves_the_home_as_it_was_before_setup(tmp_path):
     assert f"kept the folder {tilde('.claude', 'pit-stop')} (setup made it): it holds" in r.stdout and "config.json" in r.stdout
 
 
+def test_G13_8_undo_never_removes_a_link_a_person_made(tmp_path, monkeypatch):
+    """Setup made ~/.claude/pit-stop; the person then moved it away and left a link in its place. On Windows that link is
+    a real junction, made as a person makes one (mklink /J): os.path.islink says no to it, and os.rmdir takes it away."""
+    home, proj, moved = tmp_path / "home", tmp_path / "proj", tmp_path / "moved here"
+    home.mkdir()
+    proj.mkdir()
+    empty = tmp_path / "no programs"         # the child's PATH: no tmux, no claude, no service manager of this machine
+    empty.mkdir()
+    env = _child_env({"TMUX_TMPDIR": os.environ["TMUX_TMPDIR"], "HOME": str(home), "PATH": str(empty),
+                      "CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC": "1"})
+    if os.name == "nt":
+        env.update(USERPROFILE=str(home), SYSTEMROOT=os.environ.get("SYSTEMROOT", r"C:\Windows"))
+    setup = lambda *x: subprocess.run([sys.executable, "-I", os.path.join(ROOT, "scripts", "setup.py"), *x], cwd=str(proj),   # noqa: E731
+                                      env=env, capture_output=True, text=True, encoding="utf-8", timeout=120)
+    r = setup("--apply")
+    assert r.returncode == 0, r.stdout[-600:] + r.stderr[-600:]
+    state = home / ".claude" / "pit-stop"
+    os.rename(state, moved)
+    (moved / "notes of mine.txt").write_text("mine")
+    if os.name == "nt":
+        subprocess.run(["cmd", "/c", "mklink", "/J", str(state), str(moved)], check=True, capture_output=True)
+        assert not os.path.islink(state)                         # the world itself: a junction is no symbolic link
+    else:
+        os.symlink(moved, state)
+    assert (state / "config.json").is_file()                     # and it opens
+    r = setup("--undo")
+    assert r.returncode == 0, r.stdout[-600:] + r.stderr[-600:]
+    assert os.path.lexists(state), r.stdout                      # the link stays
+    assert (state / "notes of mine.txt").read_text() == "mine" == (moved / "notes of mine.txt").read_text()
+    named = os.path.join("~", ".claude", "pit-stop")
+    assert (f"left {named} in place: it is a link now, not the folder setup made; whoever put it there since can remove it, "
+            f"and the folder it leads to was not removed") in r.stdout, r.stdout
+    assert f"removed the folder {named} " not in r.stdout
+
+    # what Windows answers, on any system: a junction and a symbolic link carry the bit, a OneDrive folder does not
+    import stat
+    import types
+    import pitstop_common as pc
+    plain = types.SimpleNamespace(st_mode=stat.S_IFDIR | 0o755)
+    for tag, link in ((0xA0000003, True), (0xA000000C, True), (0x9000001A, False), (0, False)):
+        monkeypatch.setattr(pc.os, "lstat", lambda p, t=tag: types.SimpleNamespace(st_reparse_tag=t, **vars(plain)))
+        assert pc.is_link("anything") is link, hex(tag)
+
+
 # A child's first words (row P67): it opens its own Python's folder only where that folder's real path is the folder
 # its first argument names, or below it. Anywhere else it changes nothing and ends with this code before anything more.
 NOT_THE_FOLDER = 93
@@ -14230,6 +14277,7 @@ def test_G6_44_a_cmd_file_command_prompt_would_misread_is_not_started_and_why_is
     """G6.44 (seen 2026-12-14 on a Windows 11 test account): Windows starts a .cmd or .bat through Command Prompt, even
     from a list call. In a folder named "a&echo.X" claude.cmd never started, the echo ran as a command of its own and the
     call ended 0; with ( ) ^ % = or , it did not start either. Both reads answered nothing, with no reason."""
+    import stat
     import types
     sys.path.insert(0, os.path.join(ROOT, "scripts"))
     import install_method as im
@@ -16224,3 +16272,51 @@ def test_G12_85_the_install_steps_say_that_updates_are_off_and_how_to_switch_the
     step = readme[at:readme.index("**Step 3.**", at)]
     for x in ("does not update this plugin by itself", "`/plugin`", "Marketplaces tab", "`thewindstorm`", '"Turn on auto-update"'):
         assert x in step, x
+
+
+def test_G2_51_a_deny_paths_entry_that_cannot_be_read_holds(tmp_path, monkeypatch):
+    """Row P240 (seen 2026-12-15 on Windows 11 at ssh logons, and again 2026-12-20 on a Windows 11 test seat at an ssh
+    logon: a link the account made cannot be followed there, os.path.realpath raises OSError with Windows error 448,
+    and held_path kept the path as written, so a held folder reached through a link, or a hold written as a link, was
+    not held). Where os.path.realpath of the folder, or of any deny_paths entry, raises OSError, the folder is held:
+    the fleet helper and the daily tune leave it out, and the daily tune's line names the path and the error. An entry
+    that cannot be read so holds every folder. With no entries nothing is held. Linux's realpath does not raise on a
+    link it cannot follow, so this is steered: a stand-in realpath raises as Windows did, for any path through WAY."""
+    import pitstop_common as pc
+    import autotune as at
+    held, free, way = tmp_path / "held" / "proj", tmp_path / "free", tmp_path / "way"
+    for d in (held, free):
+        d.mkdir(parents=True)
+    real_rp = os.path.realpath
+
+    class Untrusted(OSError):
+        winerror = 448
+
+    def rp(p, *a, **k):
+        s = os.fspath(p)
+        if s == str(way) or s.startswith(str(way) + os.sep):
+            raise Untrusted(22, "The path cannot be traversed because it contains an untrusted mount point", s)
+        return real_rp(p, *a, **k)
+    monkeypatch.setattr(os.path, "realpath", rp)
+    W, R = str(way / "proj"), str(tmp_path / "held")
+    unread = "held, the hold could not be resolved here (WinError 448: {})"
+    assert pc.held_path(W, [R]) is True and pc.held_why(W, [R]) == unread.format(W)             # (W, R)
+    assert pc.held_path(str(held), [str(way)]) is True and pc.held_why(str(held), [str(way)]) == unread.format(str(way))
+    assert pc.held_path(str(free), [str(way)]) is True                     # an entry that cannot be read holds every folder
+    assert pc.held_path(W, []) is False and pc.held_why(W, []) is None    # no entries: nothing is held
+    assert pc.held_why(str(held), [R]) == "held (deny_paths in restart.json)"                     # as before
+    assert pc.held_path(str(free), [R]) is False and pc.held_why(str(free), [R]) is None
+    rab = _rab(tmp_path / "rab", monkeypatch)
+    cfg = dict(rab.CFG, deny_paths=[R])
+    assert rab.allowed("s", W, cfg) is False and rab.allowed("s", str(free), cfg) is True
+    state = tmp_path / "cfg" / "pit-stop"
+    state.mkdir(parents=True)
+    (state / "config.json").write_text(json.dumps({"auto_tune": True}))
+    (state / "restart.json").write_text(json.dumps({"deny_paths": [R]}))
+    monkeypatch.setattr(pc, "STATE_DIR", str(state))
+    monkeypatch.setattr(pc, "CONFIG", str(state / "config.json"))
+    monkeypatch.setattr(at, "LOG", str(state / "autotune.log"))
+    monkeypatch.setattr(sys, "argv", ["autotune.py", "--project", W])
+    assert at.main() == 0
+    assert (state / "autotune.log").read_text(encoding="utf-8").splitlines()[-1].endswith(
+        f"{W}: left out: {unread.format(W)}; nothing was written")
