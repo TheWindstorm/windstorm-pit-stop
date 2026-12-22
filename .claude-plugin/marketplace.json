@@ -21,8 +21,8 @@
       "source": {
         "source": "url",
         "url": "https://github.com/TheWindstorm/windstorm-pit-board.git",
-        "ref": "v0.1.5",
-        "sha": "1a845a1d87be1e2b7d37b7574a70ee336251badd"
+        "ref": "v0.1.6",
+        "sha": "70e4ffaf28da2f720e279bb2a6ca22cfc4ddf446"
       },
       "description": "Windstorm Pit Board: every ask an agent needs from you, out of the scroll. Per-lane log, status line count, `pb` board, reminder after compaction."
     },
