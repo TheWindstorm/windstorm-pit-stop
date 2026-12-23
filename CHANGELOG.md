@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased (0.6.5)
+## 0.6.5 (unreleased)
 
 Daily tuning (read this if Pit Stop has tuned your folders):
 - **The copy of a folder's settings from before Pit Stop's first write is kept** (G3.17, row P267; tested, and seen on a lab home before the fix). Daily tuning writes a folder's `.claude/settings.local.json` on every run and makes a backup first. 0.6.4.1 and earlier then kept only the newest three backups, so on the fourth day the one copy that held your own window and idle point was deleted. Now pruning keeps the oldest backup and the newest two. **A folder tuned on four or more days before 0.6.5 may already have lost its own two values, and 0.6.5 cannot bring them back.** If you know them, hold the folder first, or the next daily tune moves them again: add the folder to `deny_paths` in `~/.claude/pit-stop/restart.json` (daily tuning then writes nothing there, and fleet mode types nothing into its sessions), or set `"auto_tune": false` in `~/.claude/pit-stop/config.json` to stop daily tuning in every folder. Then set your two values again under `env` in that folder's `.claude/settings.local.json`: `CLAUDE_CODE_AUTO_COMPACT_WINDOW` and `CLAUDE_CODE_IDLE_COMPACT_MIN_TOKENS`. They take effect at a session's next start. A folder `setup --apply` tuned when it ran keeps its two values in setup's undo record, and `setup --undo` puts them back.
