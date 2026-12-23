@@ -151,6 +151,8 @@ If Claude Code says it does not know `/pit-stop`, type `/reload-plugins` and pre
 claude plugin marketplace add TheWindstorm/windstorm-pit-stop
 ```
 
+*On Windows, when `claude` is not found there:* Claude Code's native installer was seen, on 2.1.346, to leave `%USERPROFILE%\.local\bin` off your user PATH and say so when it finished. Add that folder to your user PATH and open a new terminal, or run it by its full path, `%USERPROFILE%\.local\bin\claude.exe` (in PowerShell: `& "$env:USERPROFILE\.local\bin\claude.exe"`).
+
 ```bash
 claude plugin install windstorm-pit-stop@thewindstorm
 ```
@@ -243,6 +245,8 @@ What works where: holding refreshes for a break, tuning, the checkup and the nee
 
 **Known in 0.6.4.1 and earlier, fixed in 0.6.5: a message written over all terminals.** A program can write a message over all terminals, such as a planned shutdown, and an idle Claude Code does not clean it off its screen. Pit Stop could then take the empty input box for typed in, and that session was no longer updated or compacted; or, seen only in our own test, take a box with your words in it for empty and add `/restart` behind them, without sending it. If you find a `/restart` you did not type in a session's box, delete it.
 
+**Known on Linux and macOS in 0.6.5 and earlier, due 0.6.7: a question under certain words.** If Claude Code asks a question right after Pit Stop restarted it, and the reply above it happens to contain the words "esc to interrupt", Pit Stop takes that session for working and goes on to the next one. Each such session keeps running and waits for your answer; none is closed.
+
 **Known in 0.6.5 and earlier, due 0.6.6: a hook file that cannot be read stops automatic compaction.** Where your account may not read `hooks/precompact_wait_for_break.py` in Pit Stop's folder, Claude Code takes the failed start for a hold, every time, with no end; Pit Stop says nothing of it. How you can tell: "auto-compact next" stays under the input box, answer after answer. At the model's own limit the session stops with "Context limit reached" and stands still until you type `/compact`. `/compact` compacts at once. To end it on Linux and macOS, let your account read the file again; the session that is open compacts by itself after its next question:
 ```
 find ~/.claude/plugins/cache -name precompact_wait_for_break.py -exec chmod u+r {} +
@@ -289,6 +293,8 @@ Pit Stop is updated by Claude Code itself, like any plugin from a marketplace. C
 claude plugin marketplace update thewindstorm
 claude plugin update windstorm-pit-stop@thewindstorm
 ```
+
+*On Windows, when `claude` is not found there:* Claude Code's native installer was seen, on 2.1.346, to leave `%USERPROFILE%\.local\bin` off your user PATH and say so when it finished. Add that folder to your user PATH and open a new terminal, or run it by its full path, `%USERPROFILE%\.local\bin\claude.exe` (in PowerShell: `& "$env:USERPROFILE\.local\bin\claude.exe"`).
 
 The new version loads the next time you start Claude Code, or at once in an open session when you type `/reload-plugins` there. Then type `/pit-stop setup`: that switches auto-update on, so you need not do this again.
 
@@ -384,6 +390,7 @@ In a folder Pit Stop tunes, its window wins over your /autocompact choice. To ta
 - **Capped ceilings.** A ceiling from a profile or the environment is clamped to 1.5x the first hold and 95% of the model's context size, so a cloned repo cannot hold compaction until the context overflows.
 - **Backups first.** Every file is backed up before it is written. Only the keys Pit Stop owns are changed.
 - **Undone by one command, before the uninstall.** `python3 -I scripts/setup.py --undo` (for Linux and macOS, in the plugin's folder, which `~/.claude/plugins/installed_plugins.json` names as `installPath` under `windstorm-pit-stop@thewindstorm`; on Windows, in PowerShell, `$env:PYTHON_MANAGER_AUTOMATIC_INSTALL='0'; py -3 -I scripts/setup.py --undo`, or, where a Python is on PATH, `$env:PYTHON_MANAGER_AUTOMATIC_INSTALL='0'; python -I scripts/setup.py --undo`) puts back what `/pit-stop setup` changed: the timer and launcher, `auto_tune` and `budget`, the marketplace's auto-update entry, and the two points of each folder setup tuned. A value you changed after setup is yours and stays. A folder the daily tune changed after setup is not put back: its `.claude/settings.local.json` keeps `CLAUDE_CODE_AUTO_COMPACT_WINDOW` and `CLAUDE_CODE_IDLE_COMPACT_MIN_TOKENS`; remove those two there to take your own choice back; where daily tuning is still on after the undo (`config.json` held `auto_tune` true before setup, or you set it since), first add that folder to `deny_paths` in `~/.claude/pit-stop/restart.json`, or the next tune writes them back (the undo says this too). With fleet mode on it stops the timer first, waits for a run in flight to end (it never cuts one; you can leave with Ctrl-C), and reads the timer and its service off before it removes anything; where it cannot read them off it removes nothing, says what it read, and gives the one line to run. It lists each step; what stays is named there, and the history files it leaves are in `~/.claude/pit-stop/`. It leaves the backups of `~/.claude/settings.json` and of each tuned folder's `settings.local.json` in place and names each one (see What Pit Stop changes on your computer).
+  - *On Windows, when `claude` is not found there:* Claude Code's native installer was seen, on 2.1.346, to leave `%USERPROFILE%\.local\bin` off your user PATH and say so when it finished. Add that folder to your user PATH and open a new terminal, or run it by its full path, `%USERPROFILE%\.local\bin\claude.exe` (in PowerShell: `& "$env:USERPROFILE\.local\bin\claude.exe"`).
   - **To leave Pit Stop**, run the undo first, then `claude plugin uninstall windstorm-pit-stop@thewindstorm`. The plugin uninstall alone does not take fleet mode's timer off, and neither the undo nor the uninstall takes those two keys out of a folder only the daily tune changed. If you already uninstalled first, this takes it off on Linux:
 
     ```
@@ -429,7 +436,7 @@ Open an issue at [github.com/TheWindstorm/windstorm-pit-stop/issues](https://git
 - what it printed, and its exit code where there is one;
 - your system and its version (for example Windows 11, macOS 14, Ubuntu 24.04);
 - your Python version (for Linux and macOS `python3 --version`, or on Windows, in PowerShell, `$env:PYTHON_MANAGER_AUTOMATIC_INSTALL='0'; py -3 --version`);
-- your Claude Code version (`claude --version`);
+- your Claude Code version (`claude --version`). *On Windows, when `claude` is not found in a terminal:* Claude Code's native installer was seen, on 2.1.346, to leave `%USERPROFILE%\.local\bin` off your user PATH and say so when it finished. Add that folder to your user PATH and open a new terminal, or run it by its full path, `%USERPROFILE%\.local\bin\claude.exe` (in PowerShell: `& "$env:USERPROFILE\.local\bin\claude.exe"`).;
 - your Pit Stop version: the name of the folder under `~/.claude/plugins/cache/thewindstorm/windstorm-pit-stop/`.
 
 Issues are public: leave out keys, the paths of your key files, and any name you keep private.

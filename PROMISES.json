@@ -3013,12 +3013,12 @@
    "issue": 303,
    "owner": "maintainer",
    "first_ship_in": "0.6.6",
-   "ship_in": "0.6.6",
+   "ship_in": "0.6.5",
    "seen": "2026-12-12, seen three times on lab Windows 11 seats with Claude Code 2.1.346 from Anthropic's native installer, once at a desktop logon (by another skill's walk) and twice at a network logon over ssh by install.ps1, on seats read clean first: the installer finished and said \"Native installation exists but C:\\Users\\<account>\\.local\\bin is not in your PATH. Add it by opening: System Properties → Environment Variables → Edit User PATH → New → Add the path above. Then restart your terminal.\", and the user PATH read after held no .local\\bin. So in a terminal there `claude` is not found by name until that hand step and a new terminal. Read the same day in the README at the 0.6.5 rows head: the terminal form of steps 1 and 2 (`claude plugin marketplace add`, `claude plugin install`), the two update lines, the uninstall line and the issue list's `claude --version` run `claude` by name and say nothing of it.",
    "promise": "Beside each README line a person runs in a terminal that starts `claude` by name (the terminal form of steps 1 and 2, the two update lines, the uninstall line, and `claude --version` in the issue list), the README says what to do on Windows when `claude` is not found: Claude Code's native installer was seen, on 2.1.346, to leave `%USERPROFILE%\\.local\\bin` off the user PATH and say so when it finished; add that folder to the user PATH and open a new terminal, or run `claude` by its full path, `%USERPROFILE%\\.local\\bin\\claude.exe`. The words say what was seen and on which version, never that the installer always does it.",
    "test": "test_G2_48_on_windows_each_claude_line_says_what_to_do_when_claude_is_not_found",
    "proven": "",
-   "moved_why": "",
+   "moved_why": "Moved to 0.6.5 on 2026-12-23 by the maintainer's word: the README's words were written, and they help the people this release is for.",
    "moved_by_person": ""
   },
   {
