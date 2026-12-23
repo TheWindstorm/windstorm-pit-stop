@@ -243,6 +243,12 @@ What works where: holding refreshes for a break, tuning, the checkup and the nee
 
 **Known in 0.6.4.1 and earlier, fixed in 0.6.5: a message written over all terminals.** A program can write a message over all terminals, such as a planned shutdown, and an idle Claude Code does not clean it off its screen. Pit Stop could then take the empty input box for typed in, and that session was no longer updated or compacted; or, seen only in our own test, take a box with your words in it for empty and add `/restart` behind them, without sending it. If you find a `/restart` you did not type in a session's box, delete it.
 
+**Known in 0.6.5 and earlier, due 0.6.6: a hook file that cannot be read stops automatic compaction.** Where your account may not read `hooks/precompact_wait_for_break.py` in Pit Stop's folder, Claude Code takes the failed start for a hold, every time, with no end; Pit Stop says nothing of it. How you can tell: "auto-compact next" stays under the input box, answer after answer. `/compact` compacts at once. To end it on Linux and macOS, let your account read the file again; the session that is open compacts by itself after its next question:
+```
+find ~/.claude/plugins/cache -name precompact_wait_for_break.py -exec chmod u+r {} +
+```
+Seen on Linux with Claude Code 2.1.357 and a stand-in for the model (December 23, 2026), with a file we had closed ourselves; nobody has reported it. On Windows, or where that does not help, uninstall Pit Stop in `/plugin` and install it again (not tried for this).
+
 **Other known edges**, each read from the code at this release and not yet changed there:
 - **A status line that starts with `❯`.** Fleet mode finds the input box by the last line on the screen that starts with Claude Code's prompt mark, `❯`. If your status line starts with it too, fleet mode reads the status line as the input box. It sees text in the box and never types into that session, so the session is not restarted.
 - **On Windows, npm's `claude.cmd` in a folder with a sign such as `&`, `%` or `#` in its name.** Command Prompt, which runs every .cmd file, can read such a sign as part of a command. Pit Stop does not start that file: it says which sign it saw, and gives neither Claude Code's version nor the list of sessions there.
