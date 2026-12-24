@@ -32,10 +32,19 @@ Rules:
     (~/.claude/pit-stop/folders/, written by /pit-stop optimize; the 0.1.x
     file <project>/.claude/pit-stop.json is still read); else 110% of the context size at the
     first hold of this compaction (a safe default for any model size).
-    Any configured ceiling is CLAMPED to at most 1.5x the first hold and 95% of
-    the model's context size (1M if the first hold is over 200K, else 200K), so
-    a project file shipped in a cloned repo can never hold compaction until the
-    context overflows.
+    Any ceiling is CLAMPED to at most 1.5x the first hold and to a size under
+    the point where Claude Code itself stops a task ("Context limit reached"):
+    175,000 tokens for a 200K model, which stops at 177,000 (seen on 2.1.358),
+    and 950,000 for a 1M model (one whose first hold is over 200K). What came
+    in since the newest count, a long file just read, is added to it by its
+    length. So no ceiling, not even one in a project file shipped in a cloned
+    repo, holds compaction until the context overflows.
+  - TOO LONG ALREADY (G1.6)                  -> go ahead: the newest message was
+    sent and refused, and this compaction is how Claude Code gets over that.
+    Held, the task would end there. Seen as an api-request line after the
+    newest message in the transcript.
+  - a HELPER AGENT's own compaction (agent_id) is never held: held after a
+    refusal, the helper's work ends.
   - anything unexpected (no transcript, bad JSON, any error) -> go ahead
 When an automatic compaction goes ahead at a break, a checkpoint or the ceiling, the hook
 prints a short list of what the summary must keep (the task in progress, open
@@ -116,7 +125,7 @@ STATE = os.path.join(CLAUDE_DIR, "pit-stop")
 LOG = os.path.join(STATE, "precompact.log")
 DEFAULT_FLEX = 1.10     # with no configured ceiling: 1.10x the first hold; no setting changes it (G1.3)
 MAX_FLEX = 1.5          # a configured ceiling is at most 1.5x the first hold
-MAX_SHARE = 0.95        # ... and at most 95% of the model's context size
+SMALL, LARGE = 175_000, 950_000   # ... and at most this on a 200K model and on a 1M model (G1.6)
 LOG_MAX_BYTES = 5_000_000
 KEEP = ("Pit Stop notes for this summary. Keep, in this order: "
         "(1) the task in progress and its exact next step; "
@@ -166,6 +175,7 @@ def log(session, trigger, tokens, decision, why):
         pass
 
 
+SENT = False    # G1.6: the newest message of the last tail read was already sent to the model (an api-request line follows it)
 UNREADABLE = 0  # tail lines json could not load, in the last tail read; the log line counts them (no text)
 SETTLE = None   # G1.23: how long the last automatic decision waited for the transcript to settle (ms, hit the limit)
 SETTLE_STEP, SETTLE_QUIET, SETTLE_LIMIT = 0.05, 0.2, 1.0
@@ -190,14 +200,14 @@ def settle(path):
 
 
 def tail_messages(path):
-    global UNREADABLE
+    global UNREADABLE, SENT
     size = os.path.getsize(path)
     with open(path, "rb") as f:
         f.seek(max(0, size - TAIL_BYTES))
         lines = f.read().split(b"\n")  # a record ends at a line feed only: not at U+2028, U+2029, NEL or CR
     if size > TAIL_BYTES:
         lines = lines[1:]
-    out, UNREADABLE = [], 0
+    out, UNREADABLE, SENT = [], 0, False
     for line in lines:
         if not line:
             continue
@@ -208,6 +218,9 @@ def tail_messages(path):
             continue
         if isinstance(o, dict) and o.get("type") in ("user", "assistant") and not o.get("isSidechain"):
             out.append(o)
+            SENT = False
+        elif isinstance(o, dict) and o.get("type") == "api-request":
+            SENT = True
     return out
 
 
@@ -233,6 +246,27 @@ def context_tokens(msgs):
             if t > 0:
                 return t
     return None
+
+
+def not_counted(msgs):
+    """About how many tokens came in after the newest count: the text of the messages behind it, 3 characters a token
+    (more than there are, so the hold ends early rather than late), and 2,000 for a picture."""
+    n = 0
+    for o in reversed(msgs):
+        if o.get("type") == "assistant" and context_tokens([o]):
+            break
+        m = o.get("message")
+        left = [m.get("content") if isinstance(m, dict) else None]
+        while left:
+            c = left.pop()
+            if isinstance(c, str):
+                n += len(c)
+            elif isinstance(c, list):
+                left += c
+            elif isinstance(c, dict):
+                n += 6000 if c.get("type") == "image" else 0
+                left += [c.get("text"), c.get("content")]
+    return n // 3
 
 
 def blocks(entry, kind):
@@ -321,12 +355,15 @@ def configured_ceiling(payload):
     return None, None
 
 
+def room_end(first):
+    return LARGE if first > 200_000 else SMALL
+
+
 def ceiling_for(payload, tokens):
     first = first_hold(payload, tokens)
     if first is None:
         return tokens, "unwritable"  # cannot track holds: never hold
-    limit = 1_000_000 if first > 200_000 else 200_000
-    cap = int(min(first * MAX_FLEX, limit * MAX_SHARE))
+    cap = int(min(first * MAX_FLEX, room_end(first)))
     c, src = configured_ceiling(payload)
     if c is None:
         return min(int(first * DEFAULT_FLEX), cap), "default"
@@ -395,10 +432,15 @@ def decide(payload):
         mid, why = True, "mid-action:thinking"
     if not mid:
         return 0, trigger, tokens, why
+    if SENT and not payload.get("agent_id"):     # a helper's question says nothing of the session's own last message
+        return 0, trigger, tokens, "refused:too-long"
     ceiling, src = ceiling_for(payload, tokens)
     if tokens >= ceiling:
         return 0, trigger, tokens, f"ceiling>={ceiling}({src})"
     first = first_hold(payload, tokens)
+    end, more = room_end(first or tokens), not_counted(msgs)
+    if tokens + more >= end:
+        return 0, trigger, tokens, f"ceiling>={end}(with about {more} not counted yet)"
     if (first is not None and ceiling > first and tokens >= first + (ceiling - first) * CHECKPOINT_AFTER
             and user_config().get("checkpoint_break", True) is not False):
         cp = checkpoint(said or msgs)
@@ -422,12 +464,14 @@ def main():
         return 0
     if code == 0:
         clear_hold(payload.get("session_id"))
+    elif payload.get("agent_id"):       # G1.6: never held; the session's own hold stays as it is
+        code, why = 0, f"helper-agent, not held ({why})"
     log(payload.get("session_id"), trigger, tokens, "HOLD" if code == 2 else "ALLOW",
         why + (f" unreadable-lines={UNREADABLE}" if UNREADABLE else "")
         + (f" settle={SETTLE[0]}ms" + (" settle: limit" if SETTLE[1] else "") if SETTLE else ""))
     if code == 2:
         sys.stderr.write(f"pit-stop: holding auto-compact until a break (context ~{tokens} tokens)\n")
-    elif trigger == "auto" and why.startswith(("break:", "ceiling", "checkpoint:")):
+    elif trigger == "auto" and why.startswith(("break:", "ceiling", "checkpoint:", "refused:")):
         sys.stdout.write(instructions(mid=not why.startswith("break:")))
     return code
 

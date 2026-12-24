@@ -599,19 +599,48 @@ def test_G2_2_optimizer_recommends_within_bounds(tmp_path, monkeypatch):
 
 
 def test_G1_6_hook_clamps_a_huge_project_ceiling(tmp_path):
-    # a cloned repo ships ceiling 10M: clamped to 1.5x the first hold (and 95% of the window)
+    # a cloned repo ships ceiling 10M: clamped to 1.5x the first hold (and under where Claude Code stops the task)
     proj = tmp_path / "proj"
     (proj / ".claude").mkdir(parents=True)
     (proj / ".claude" / "pit-stop.json").write_text(json.dumps({"ceiling": 10_000_000}))
     pay = {"trigger": "auto", "session_id": "clamp", "cwd": str(proj)}
     p1 = transcript(tmp_path, "c1", [a("tool_use", 160000)])
     assert run_hook(dict(pay, transcript_path=p1), tmp_path)[0] == 2      # first hold at 160K
-    p2 = transcript(tmp_path, "c2", [a("tool_use", 189000)])
-    assert run_hook(dict(pay, transcript_path=p2), tmp_path)[0] == 2      # cap = min(240K, 190K)
-    p3 = transcript(tmp_path, "c3", [a("tool_use", 190000)])
-    assert run_hook(dict(pay, transcript_path=p3), tmp_path)[0] == 0      # never past 190K
+    p2 = transcript(tmp_path, "c2", [a("tool_use", 174000)])
+    assert run_hook(dict(pay, transcript_path=p2), tmp_path)[0] == 2      # cap = min(240K, 175K)
+    p3 = transcript(tmp_path, "c3", [a("tool_use", 175000)])
+    assert run_hook(dict(pay, transcript_path=p3), tmp_path)[0] == 0      # never past 175K
     log = (tmp_path / "cfg" / "pit-stop" / "precompact.log").read_text()
     assert "profile-clamped" in log
+
+
+def test_G1_6_a_hold_never_ends_the_task(tmp_path):
+    """Seen with the real Claude Code 2.1.358 on a stand-in model, 2026-12-24: held past 177,000 tokens on a 200K model, a
+    task ended at "Context limit reached"; a request refused as too long ended it too, and a helper agent "failed: Prompt
+    is too long". Without the hold Claude Code compacted and went on each time. So none of the three is held."""
+    def result(text):
+        return {"type": "user", "message": {"content": [{"type": "tool_result", "tool_use_id": "t", "content": text}]}}
+    sent = [{"type": "api-request-blob"}, {"type": "api-request", "querySource": "repl_main_thread"}]
+
+    def ask(name, rows, **more):
+        got = run_hook(dict({"trigger": "auto", "session_id": name, "transcript_path": transcript(tmp_path, name, rows)}, **more), tmp_path)
+        return got[0], got[1], (tmp_path / "cfg" / "pit-stop" / "precompact.log").read_text().splitlines()[-1]
+    small = "x" * 3000
+    assert ask("fits", [a("tool_use", 168000), result(small)])[0] == 2
+    code, said, line = ask("long", [a("tool_use", 168000), result("x" * 30000)])           # what came in is counted too
+    assert code == 0 and "ceiling>=175000(with about 10000 not counted yet)" in line and "middle of a task" in said, line
+    assert ask("parts", [a("tool_use", 168000), result([{"type": "text", "text": "x" * 30000}])])[0] == 0
+    assert ask("big", [a("tool_use", 940000), result("x" * 60000)])[0] == 0 and ask("big2", [a("tool_use", 640000), result(small)])[0] == 2
+    # the newest message was sent and refused: an api-request line stands after it; one before it is the last step's
+    code, said, line = ask("refused", [a("tool_use", 140000), result(small)] + sent)
+    assert code == 0 and "ALLOW refused:too-long" in line and "middle of a task" in said, line
+    assert ask("before", sent + [a("tool_use", 140000), result(small)])[0] == 2
+    # a helper agent's own: never held, and the session's hold is left as it is
+    assert ask("own", [a("tool_use", 140000), result(small)])[0] == 2
+    hold = tmp_path / "cfg" / "pit-stop" / "holds" / "own"
+    first = hold.read_text()
+    code, said, line = ask("own", [a("tool_use", 150000), result(small)], agent_id="a1", agent_type="general-purpose")
+    assert code == 0 and "ALLOW helper-agent" in line and said == "" and hold.read_text() == first, line
 
 
 def test_G1_8_hook_log_rotates(tmp_path):

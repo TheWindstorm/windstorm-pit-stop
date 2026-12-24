@@ -3935,6 +3935,20 @@
    "proven": "",
    "moved_why": "Kind FALSE, which by its rule holds the release it is found in. Due 0.6.6 by one named exception of the maintainer's reviewer, 2026-12-22: two empty folders, nothing is lost and nothing runs, and 0.6.5's README, changelog and page say that the folder stays.",
    "moved_by_person": ""
+  },
+  {
+   "id": "P364",
+   "codon": "G1.6",
+   "issue": "",
+   "owner": "maintainer",
+   "first_ship_in": "0.6.5",
+   "ship_in": "0.6.5",
+   "seen": "2026-12-24, the real Claude Code 2.1.358 on Linux with a stand-in model, no person's session: on a model with a 200K context, a refresh held past 177,000 tokens ended the task at \"Context limit reached\"; one held after a request was refused as too long ended it as well, and a helper agent failed with \"Prompt is too long\". Without the hold Claude Code compacted and went on each time. By the code every version up to 0.6.4.1 does this. No person has reported it.",
+   "promise": "A hold never ends the task: it stops before the size where Claude Code itself stops, with what came in since the newest count added, and a request already refused as too long, or a helper agent's own refresh, is not held.",
+   "test": "test_G1_6_a_hold_never_ends_the_task",
+   "proven": "",
+   "moved_why": "",
+   "moved_by_person": ""
   }
  ],
  "declined": []
