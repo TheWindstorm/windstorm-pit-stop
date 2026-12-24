@@ -1,6 +1,6 @@
 # Changelog
 
-## 0.6.5 (unreleased)
+## 0.6.5 (2026-12-24)
 
 The refresh at a break (read this if you use a model with a 200K context, or helper agents):
 - **A held refresh no longer ends a task** (G1.6, row P364; seen with the real Claude Code 2.1.358 on a stand-in model, 2026-12-24; by the code, every version up to 0.6.4.1 has it). Updating cures all three cases; a session already open gets the cure when you type `/reload-plugins` there or start it again. On a model with a 200K context, Claude Code stops a task at about 177,000 tokens with "Context limit reached", and Pit Stop held the refresh past that point; now it holds to 175,000 at most, and counts a long file that was just read. On any model, when a request is refused as too long, Claude Code compacts and goes on, but Pit Stop held that refresh too, and the task ended; now it never holds it. The same ended a helper agent's work ("failed: Prompt is too long"); a helper agent's own refresh is no longer held.
