@@ -2354,27 +2354,62 @@ def trust_wait(name, key, target, cwd, now, head, tried=False):
            else "The helper sends no key there") + ": open that session and answer the question yourself")
 
 
-HOME_REST = 86400       # after an answer that did not go through, no home-folder session is restarted for a day
+HOME_REST = 86400       # after one answer that did not go through, no home-folder session is restarted for a day
 
 
 def home_file():
     return os.path.join(BASE, "state", pc.HOME_FAILED)
 
 
+def own_version():
+    """This Pit Stop's version, or "" when its plugin.json cannot be read."""
+    d = pc.read_json(os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), ".claude-plugin", "plugin.json"), {})
+    return str(d.get("version") or "") if isinstance(d, dict) else ""
+
+
+def home_record():
+    """The answers in a row that did not go through, as home_failed() wrote them, or None: none, or another Pit Stop's (a newer
+    one may know the question's new words). A record that cannot be read counts as two."""
+    if not os.path.lexists(home_file()):
+        return None
+    d, own = pc.read_json(home_file(), None), own_version()
+    if not isinstance(d, dict) or not isinstance(d.get("at"), (int, float)) or not isinstance(d.get("n"), int):
+        return {"at": 0, "n": 2}
+    return None if own and d.get("version") and d["version"] != own else d
+
+
 def home_failed(name, now):
     """G4.118: write down that NAME's folder question could not be answered, so the next one is not left standing too."""
     try:
-        pc.write_json_atomic(home_file(), {"name": name, "at": now})
+        pc.write_json_atomic(home_file(), {"name": name, "at": now, "n": (home_record() or {"n": 0})["n"] + 1, "version": own_version()})
     except OSError as e:
         log(f"that could not be written down ({type(e).__name__})")
 
 
+def home_went_through():
+    """G4.118: an answer that went through ends the count."""
+    try:
+        os.remove(home_file())
+    except OSError:
+        pass
+
+
+HOME_TWICE = ("Pit Stop's answer to the home folder question did not go through twice in a row, so it restarts no session there "
+              "until you say \"Pit Stop, answer the home folder question\" to Claude again, or a newer Pit Stop is installed")
+
+
 def home_rests(now=None):
-    """When the day after a failed answer ends, or None."""
-    d = pc.read_json(home_file(), None)
-    at = d.get("at") if isinstance(d, dict) else None
-    now = time.time() if now is None else now
-    return at + HOME_REST if isinstance(at, (int, float)) and at <= now < at + HOME_REST else None
+    """Why no session is restarted in the home folder after answers that did not go through, or None: one rests a day, two in
+    a row until the person says it again or another Pit Stop is installed."""
+    d, now = home_record(), time.time() if now is None else now
+    if d is None:
+        return None
+    if d["n"] >= 2:
+        return HOME_TWICE
+    if not d["at"] <= now < d["at"] + HOME_REST:
+        return None
+    return ("Pit Stop's last answer to the home folder question did not go through, so it restarts no session there before "
+            + time.strftime("%a %H:%M", time.localtime(d["at"] + HOME_REST)))
 
 
 def home_switched(kind, cwd, cfg=None):
@@ -2383,17 +2418,13 @@ def home_switched(kind, cwd, cfg=None):
 
 def home_answered(kind, cwd, cfg=None):
     """G4.118: will the helper itself answer the folder question a restart of this session meets? Only in the home folder,
-    only with the person's switch on, and not in the day after an answer that did not go through."""
+    only with the person's switch on, and not while home_rests() holds it."""
     return home_switched(kind, cwd, cfg) and home_rests() is None
 
 
 def trust_why(kind, what, cwd, cfg=None):
-    """pc.trust_said(), or in that day what holds a home-folder session with the switch on."""
-    ends = home_rests() if home_switched(kind, cwd, cfg) else None
-    if ends is None:
-        return pc.trust_said(kind, what, cwd)
-    return ("Pit Stop's last answer to the home folder question did not go through, so it restarts no session there before "
-            + time.strftime("%a %H:%M", time.localtime(ends)))
+    """pc.trust_said(), or what holds a home-folder session with the switch on."""
+    return (home_rests() if home_switched(kind, cwd, cfg) else None) or pc.trust_said(kind, what, cwd)
 
 
 def trust_waits():
@@ -2918,13 +2949,15 @@ def handle(s, newest, target, now, counts):
     got = unknown_rows(screen(target)) <= seen and confirm_restart(s, newest, target=target)
     mine = got == "trust" and home_answered("untrusted", cwd)      # G4.118
     if mine:
-        answer_home(name, target)
+        pressed = answer_home(name, target)
         for _ in range(3):                         # a busy machine can still show the question after its answer
             got = confirm_restart(s, newest, target=target)
             if got != "trust":
                 break
         if got == "trust":
             home_failed(name, now)
+        elif pressed and got is True:
+            home_went_through()
     if got == "trust":
         keep_tries(sid, None)
         trust_wait(name, key, target, s.get("cwd"), now, f"{name}: restarted, and", tried=mine)

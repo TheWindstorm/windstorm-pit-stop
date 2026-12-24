@@ -2359,16 +2359,18 @@ def test_G4_118_a_home_folder_session_moves_when_the_person_switched_it_on(tmp_p
     home = str(tmp_path / "home")
     os.makedirs(home)
 
-    def world(name, first, on=True, cwd=home, late=False, draws=0, mode=False, failed=None):
+    def world(name, first, on=True, cwd=home, late=False, draws=0, mode=False, failed=None, version=None):
         """A session whose restart comes back at FIRST; a key moves the screen as Claude Code's does, DRAWS reads later
-        (None: never). FAILED: how long ago an answer did not go through."""
+        (None: never). FAILED: how long ago each answer in a row did not go through; VERSION: the Pit Stop that runs now."""
         rab, typed = _live(tmp_path / name, monkeypatch, ctx=20_000, idle=90, compact_age=200)
         monkeypatch.setattr(rab.pc, "HOME", home)
         monkeypatch.setattr(rab.pc, "folder_trust", lambda c: ("untrusted", None))
         rab.CFG["answer_home_trust"] = on
         at, keys, told = {"rows": [], "next": None, "left": 0}, [], []
-        if failed is not None:
-            rab.home_failed("Before", time.time() - failed)
+        for ago in failed or ():
+            rab.home_failed("Before", time.time() - ago)
+        if version:
+            monkeypatch.setattr(rab, "own_version", lambda: version)
 
         def type_line(t, text):
             typed.append(text)
@@ -2431,9 +2433,27 @@ def test_G4_118_a_home_folder_session_moves_when_the_person_switched_it_on(tmp_p
     typed, keys, out, waits = world("copy", other, mode=True)
     assert keys == [] and "tmux copy mode" in out and len(waits) == 1, out
     # after one that did not go through, no other home-folder session is left at the question for a day
-    typed, keys, out, waits = world("rest", other, failed=3600)
+    typed, keys, out, waits = world("rest", other, failed=[3600])
     assert typed == [] and keys == [] and waits == [] and "did not go through, so it restarts no session there before" in out, out
-    assert world("rested", other, failed=90000)[1] == ["Down", "Enter"]
+    assert world("rested", other, failed=[90000])[1] == ["Down", "Enter"]
+    # two in a row: Claude Code may have changed the question, so no further try until the person says so or a newer Pit Stop
+    typed, keys, out, waits = world("twice", other, failed=[180000, 172800])
+    assert typed == [] and keys == [] and waits == [] and "twice in a row" in out and "a newer Pit Stop is installed" in out, out
+    assert world("newer", other, failed=[180000, 172800], version="9.9.9")[1] == ["Down", "Enter"]
+    typed, keys, out, waits = world("second", other, failed=[90000], draws=None)              # the day over, and it fails again
+    assert keys == ["Down"] and len(waits) == 1
+    import restart_at_break as rab
+    assert rab.home_record()["n"] == 2 and rab.home_rests(time.time() + 2 * 86400) == rab.HOME_TWICE
+    os.remove(rab.home_file())                                                               # what --home-folder on does
+    assert rab.home_rests() is None
+    world("between", other, failed=[90000])                                                   # one went through between two failures
+    import restart_at_break as rab
+    assert rab.home_record() is None
+    rab.home_failed("After", time.time())
+    assert rab.home_record()["n"] == 1 and "before" in rab.home_rests() and rab.home_rests(time.time() + 90000) is None
+    with open(rab.home_file(), "w") as f:
+        f.write("{")
+    assert rab.home_rests() == rab.HOME_TWICE                                                 # not read is not "none"
 
 
 def test_G4_118_the_switch_is_the_person_s_word_and_setup_asks_once(tmp_path, monkeypatch, capsys):
@@ -2468,7 +2488,8 @@ def test_G4_118_the_switch_is_the_person_s_word_and_setup_asks_once(tmp_path, mo
     failed = st / "restart" / "state" / su.pc.HOME_FAILED
     failed.parent.mkdir(parents=True)
     failed.write_text("{}")
-    assert "nothing changed" in su.home_folder(True)[1] and len(backups) == 1 and not failed.exists()   # said again: tried again
+    assert "tries again" in su.home_folder(True)[1] and len(backups) == 1 and not failed.exists()        # said again: tried again
+    assert "nothing changed" in su.home_folder(True)[1] and len(backups) == 1
     assert su.home_folder(False)[0] == 0 and json.loads(rj.read_text()) == {"deny_names": ["A"]}
     (tmp_path / "ny").mkdir()
     for on in (False, True):

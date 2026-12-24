@@ -1539,11 +1539,13 @@ def home_folder(on):
     if d is None:
         return 1, f"{word}: nothing was changed: restart.json, {why or 'there is none: set fleet mode up first'}."
     failed = os.path.join(pc.STATE_DIR, "restart", "state", pc.HOME_FAILED)
-    if on and os.path.isfile(failed):                   # said again: the day after a failed answer is over
+    if on and os.path.lexists(failed):                  # said again: what rests after failed answers is over
         try:
             os.remove(failed)
-        except OSError:
-            pass
+        except OSError as e:
+            return 1, f"{word}: NOT done: {failed.replace(pc.HOME, '~', 1)} could not be removed ({type(e).__name__})."
+        if d.get("answer_home_trust") is True:
+            return 0, f"{word}: it was on; Pit Stop tries again after its last answer did not go through."
     if (d.get("answer_home_trust") is True) == on:
         return 0, f"{word}: it is so already; nothing changed."
     why = edit_restart((lambda x: x.update(answer_home_trust=True)) if on else (lambda x: x.pop("answer_home_trust", None)))
