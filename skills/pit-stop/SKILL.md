@@ -19,7 +19,7 @@ Claude Code compacts in two ways, and each folder gets a point for each:
 ## Commands
 
 ### `/pit-stop checkup` (read-only; the first thing after installing)
-1. Run `<python> -I <scripts>/checkup.py` (add `--share` if the user wants a page without project and session names to show others). It reads this computer's sessions and their history (counts and times only), calls no model, and sends nothing anywhere. On a big history it can take a minute or two.
+1. Run `<python> -I <scripts>/checkup.py` (add `--share` if the user wants a page to show others: it leaves out session names and numbers the projects, but three lines can still name a folder, so tell the user to look it over before sending it). It reads this computer's sessions and their history (counts and times only), calls no model, and sends nothing anywhere. On a big history it can take a minute or two.
 2. Show the user the report as it is, then sum it up in three or four plain lines: what needs them now (waiting, behind), how many refreshes landed mid-task, the modelled saving (always say "modelled", it is an estimate), and what Pit Stop will do about each. Give them the path of the page with charts it prints.
 3. If it shows "Since your first checkup", lead with that: it is this computer's own before and after.
 4. Then offer `/pit-stop setup` if it is not set up yet.

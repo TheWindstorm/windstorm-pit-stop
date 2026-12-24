@@ -1985,12 +1985,12 @@
    "issue": 223,
    "owner": "maintainer",
    "first_ship_in": "0.6.5",
-   "ship_in": "0.6.7",
+   "ship_in": "0.6.6",
    "seen": "2026-12-05, once, on one Windows 11 laptop in a test account, with Claude Code 2.1.336 and 2.1.337 from Anthropic's native installer: the native installer on Windows keeps each version as a file and its claude.exe is a copy, not a link. The install reading names a native install only by a real path inside .local/share/claude/, so it reads ~\\.local\\bin\\claude.exe as \"installed in a way Pit Stop does not know\", and status and setup cannot name the native install on Windows.",
    "promise": "On Windows a native install of Claude Code, reached through ~\\.local\\bin\\claude.exe, is named as Anthropic's native installer with its version, and the one command that moves it is named where Pit Stop knows it.",
    "test": "",
    "proven": "",
-   "moved_why": "Moved by the maintainer's ruling 2026-12-10: kind MISS, and only a fault that loses something, runs something not asked for or says something false holds a release. Moved to 0.6.7 by the maintainer's reviewer on 2026-12-22: 0.6.6 first holds the rows that lose something, run something not asked for or say something false, and those 0.6.5's own words promise for it.",
+   "moved_why": "Moved by the maintainer's ruling 2026-12-10: kind MISS, and only a fault that loses something, runs something not asked for or says something false holds a release. Moved to 0.6.7 by the maintainer's reviewer on 2026-12-22: 0.6.6 first holds the rows that lose something, run something not asked for or say something false, and those 0.6.5's own words promise for it. Back to 0.6.6 by the same reviewer's ruling later on 2026-12-22: kind FALSE, because the line about a package manager is wrong on every Windows computer with Anthropic's own installer.",
    "moved_by_person": ""
   },
   {
