@@ -104,9 +104,9 @@ Config (optional) ~/.claude/pit-stop/restart.json:
    "plugin_updates": "off",        # "pit-stop": keep this plugin up to date; "all": every plugin installed for the
                                    # user; with Claude Code's own commands, before restarting anyone (see update_plugins)
    "plugin_update_every": 86400,
-   "answer_home_trust": false,     # true, only at your own word (setup.py --home-folder on): a session this helper just
-                                   # restarted in your home folder gets its folder question answered Yes, for that one
-                                   # start (Claude Code asks there at each start); no other question, no other folder
+   "answer_home_trust": false,     # true, only at your own word (setup.py --home-folder on): should Claude Code ask its
+                                   # folder question after this helper restarted a session in your home folder, it gets
+                                   # Yes, for that one start; no other question, no other folder
    "claude_updates": "off",        # "auto": when this machine's Claude Code is behind the newest release, run the
                                    # one update its install method allows (claude update, brew, mise; never sudo,
                                    # never a project's pin, never against hold_claude_version in config.json or a
@@ -2394,13 +2394,15 @@ def home_went_through():
         pass
 
 
-HOME_TWICE = ("Pit Stop's answer to the home folder question did not go through twice in a row, so it restarts no session there "
-              "until you say \"Pit Stop, answer the home folder question\" to Claude again, or a newer Pit Stop is installed")
+HOME_CAME = "Claude Code asked its folder-trust question after Pit Stop's last restart in your home folder, and Pit Stop did not get past it"
+HOME_OWN = "a session in a folder of its own is restarted as before"
+HOME_TWICE = (f"{HOME_CAME}, twice in a row, so it restarts no session there until you say \"Pit Stop, answer the home folder "
+              f"question\" to Claude (also if you said it before) or a newer Pit Stop is installed; {HOME_OWN}")
 
 
 def home_rests(now=None):
-    """Why no session is restarted in the home folder after answers that did not go through, or None: one rests a day, two in
-    a row until the person says it again or another Pit Stop is installed."""
+    """Why no session is restarted in the home folder after the question came there and was not got past, or None: once rests
+    a day, twice in a row until the person says the word or another Pit Stop is installed."""
     d, now = home_record(), time.time() if now is None else now
     if d is None:
         return None
@@ -2408,23 +2410,22 @@ def home_rests(now=None):
         return HOME_TWICE
     if not d["at"] <= now < d["at"] + HOME_REST:
         return None
-    return ("Pit Stop's last answer to the home folder question did not go through, so it restarts no session there before "
-            + time.strftime("%a %H:%M", time.localtime(d["at"] + HOME_REST)))
+    return (f"{HOME_CAME}, so it restarts no session there before "
+            + time.strftime("%a %H:%M", time.localtime(d["at"] + HOME_REST)) + f"; {HOME_OWN}")
 
 
-def home_switched(kind, cwd, cfg=None):
-    return kind == "untrusted" and (CFG if cfg is None else cfg).get("answer_home_trust") is True and pc.is_home(cwd)
+HOME_OPEN = {}           # {"name": ...}: the home-folder session this run restarted and has not seen back without the question
 
 
-def home_answered(kind, cwd, cfg=None):
-    """G4.118: will the helper itself answer the folder question a restart of this session meets? Only in the home folder,
-    only with the person's switch on, and not while home_rests() holds it."""
-    return home_switched(kind, cwd, cfg) and home_rests() is None
+def home_moves(kind, cwd):
+    """G4.118: a session in the home folder is restarted though that folder is never marked trusted: its person answered the
+    question when they started it, and /restart did not ask again (seen 2026-12-24). Not while home_rests() holds it."""
+    return kind == "untrusted" and pc.is_home(cwd) and home_rests() is None
 
 
-def trust_why(kind, what, cwd, cfg=None):
-    """pc.trust_said(), or what holds a home-folder session with the switch on."""
-    return (home_rests() if home_switched(kind, cwd, cfg) else None) or pc.trust_said(kind, what, cwd)
+def trust_why(kind, what, cwd):
+    """pc.trust_said(), or what holds a home-folder session after the question came there."""
+    return (home_rests() if kind == "untrusted" and pc.is_home(cwd) else None) or pc.trust_said(kind, what, cwd)
 
 
 def trust_waits():
@@ -2803,9 +2804,11 @@ def handle(s, newest, target, now, counts):
         blocked = f"a restart was tried by this helper {int(last_age)}s ago (waits {CFG['restart_cooldown']}s)"
     if behind:   # G4.53: read before anything is typed toward a restart; the flag is never written
         kind, what = pc.folder_trust(cwd)
-        if kind != "trusted" and not home_answered(kind, cwd):
+        if kind != "trusted" and not home_moves(kind, cwd):
             blocked = f"{trust_why(kind, what, cwd)}; nothing typed (the person's choice, in that folder)"
             untrusted = True
+        elif kind != "trusted" and HOME_OPEN:              # G4.118: one at a time there, until the first is seen back
+            blocked = f"{HOME_OPEN['name']}, also in your home folder, was restarted in this run and is not seen back yet; next run"
         tried, rec = restart_tries(sid, s.get("pid"))      # G4.64: what this process did when it was asked before
         stopped = tried == "unread" or (tried == "held" and no_more_tries(rec))
         if stopped:
@@ -2931,6 +2934,9 @@ def handle(s, newest, target, now, counts):
     if not sent:
         return
     counts["restart"] += 1
+    home = pc.is_home(cwd) and pc.folder_trust(cwd)[0] == "untrusted"
+    if home:
+        HOME_OPEN["name"] = name
     stamp(lastf, now)  # tried: whatever happens next, leave it alone for restart_cooldown
     if lost[0] != "none":   # nothing typed for it: a note now would meet Claude Code's limit dialog; needs-you says it
         log(f"{lost_said(name, lost[1])}: type a prompt there" if lost[0] == "lost"
@@ -2947,16 +2953,19 @@ def handle(s, newest, target, now, counts):
         notify(f"pit-stop: {name} refused /restart; see its pane")
         return
     got = unknown_rows(screen(target)) <= seen and confirm_restart(s, newest, target=target)
-    mine = got == "trust" and home_answered("untrusted", cwd)      # G4.118
+    asked, pressed = got == "trust" and home, False      # G4.118: not expected after /restart, answered only at the person's word
+    mine = asked and CFG.get("answer_home_trust") is True
     if mine:
         pressed = answer_home(name, target)
         for _ in range(3):                         # a busy machine can still show the question after its answer
             got = confirm_restart(s, newest, target=target)
             if got != "trust":
                 break
-        if got == "trust":
-            home_failed(name, now)
-        elif pressed and got is True:
+    if asked and got == "trust":
+        home_failed(name, now)
+    elif got is True and home:
+        HOME_OPEN.clear()
+        if pressed or not asked:
             home_went_through()
     if got == "trust":
         keep_tries(sid, None)

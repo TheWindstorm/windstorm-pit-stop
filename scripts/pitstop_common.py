@@ -1163,8 +1163,7 @@ def trust_said(kind, why, cwd=None):
     if kind == "untrusted" and is_home(cwd):
         return ("Claude Code asked the folder-trust question for the home folder at each start seen where the home "
                 "folder is not marked trusted, so Pit Stop does not restart this session; run it in a folder of its own and "
-                "answer that folder's question once" + ("" if sys.platform == "win32" else ", or let Pit Stop answer it for the "
-                "sessions it restarts: say \"Pit Stop, answer the home folder question\" to Claude"))
+                "answer that folder's question once")
     return ("a restart would stop at Claude Code's folder-trust question: its folder is not marked trusted" if
             kind == "untrusted" else f"whether a restart would stop at Claude Code's folder-trust question could not be read "
                                      f"({why})")

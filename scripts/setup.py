@@ -1523,9 +1523,9 @@ def this_session_name():
     return None, "this does not run inside a session (give the session's name)"
 
 
-HOME_ASK = ("Claude Code asks \"do you trust this folder\" each time a session starts in your home folder, so Pit Stop cannot "
-            "restart a session there alone. May Pit Stop answer Yes for you? Only for a session it has just restarted, only for "
-            "your home folder, never another question. Then nobody looks at that question at those restarts.")
+HOME_ASK = ("Pit Stop restarts them too. Claude Code asks \"do you trust this folder\" at each new start there; at the one restart "
+            "seen it did not ask again. If it ever does, the session waits until you answer. May Pit Stop answer Yes for you then? "
+            "Only for a session it has just restarted, only for your home folder, never another question; nobody looks at it then.")
 
 
 def home_folder(on):
@@ -1551,8 +1551,8 @@ def home_folder(on):
     why = edit_restart((lambda x: x.update(answer_home_trust=True)) if on else (lambda x: x.pop("answer_home_trust", None)))
     if why:
         return 1, f"{word}: NOT done: restart.json, {why}."
-    return 0, (f"{word}: done (restart.json was backed up first). Pit Stop now answers Yes to the folder question of your home "
-               "folder, only for a session it has just restarted there. Take it back with: --home-folder off." if on else
+    return 0, (f"{word}: done (restart.json was backed up first). If Claude Code asks its folder question for your home "
+               "folder after a restart by Pit Stop, Pit Stop answers Yes, only for that session. Take it back with: --home-folder off." if on else
                f"{word}: done (restart.json was backed up first). Pit Stop answers no folder question.")
 
 
@@ -1561,7 +1561,7 @@ def home_lines(sessions):
     n = sum(1 for s in sessions if pc.is_home(s.get("cwd")) and pc.folder_trust(s.get("cwd"))[0] == "untrusted")
     d, _ = restart_settings()
     if (d or {}).get("answer_home_trust") is True and sys.platform != "win32":
-        return ["   Pit Stop answers the folder question of your home folder for the sessions it restarts there (you switched "
+        return ["   Pit Stop answers the folder question of your home folder, should it come after a restart there (you switched "
                 "this on). Take it back with: --home-folder off."]
     if not n or sys.platform == "win32":
         return []

@@ -467,8 +467,8 @@ def collect(sessions, newest, now, panes=None, machine=None, machine_behind_s=No
                 why, code = "the helper is restarting it right now", "a restart is being tried"
             elif tried != "none":        # G4.64 (said at once, in its own list)
                 why, code = rab.tries_said(tried, rec), NO_RESTART
-            elif trust != "trusted" and not rab.home_answered(trust, s.get("cwd"), cfg):     # G4.53 (said at once, in its own list, not after a day)
-                why = rab.trust_why(trust, t_why, s.get("cwd"), cfg) + (
+            elif trust != "trusted" and not rab.home_moves(trust, s.get("cwd")):     # G4.53 (said at once, in its own list, not after a day)
+                why = rab.trust_why(trust, t_why, s.get("cwd")) + (
                     "; restart that session yourself once and answer the question; after that Pit Stop restarts it"
                     if trust == "untrusted" and not pc.is_home(s.get("cwd")) else "")
                 code = TRUST_CODES[trust]
@@ -624,7 +624,8 @@ def render(d, now):
         out += ["", NO_PYTHON]
     if d.get("trust"):   # G4.51 (row P101): first, before everything else
         out += ["", f"{rab_trust_said()[0].upper()}{rab_trust_said()[1:]} (the helper sends no key there; open each "
-                    f"session and answer the question yourself):"]
+                    f"session and answer the question yourself: the cursor stands on No, which ends it; after Yes the "
+                    f"conversation comes back):"]
         out += [f"- {n}" + (f" ({c})" if c else "") + f": {hours(a)}" for n, c, a in d["trust"]]
     if d.get("off_allow"):
         out += ["", "Left out by a list written by hand:"] + [f"- {x}" for x in allow_list_lines(d["off_allow"])]

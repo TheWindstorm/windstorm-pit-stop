@@ -2972,10 +2972,10 @@
    "first_ship_in": "0.6.6",
    "ship_in": "0.6.5.1",
    "seen": "2026-12-11, on a Linux machine of ours: after Claude Code 2.1.346 came out, a fleet run skipped all three sessions there, each running in the home folder, which Claude Code asks to trust at every start. Pit Stop never answers that question, by design, and gets no switch to answer it. Read in the code of 4ca5c1e (`trust_said()` in `scripts/pitstop_common.py`): the fleet log's skip line and the needs-you list (`/pit-stop status`) say \"Claude Code asked the folder-trust question for the home folder at each start seen where the home folder is not marked trusted, so Pit Stop does not restart this session; restart it yourself\". The cause is named, but the next step is \"restart it yourself\", which leaves the session where the next update meets the same question. The way on is to run the session in a folder of its own and answer that folder's question once.",
-   "promise": "For a session skipped because its folder is the home folder, the fleet log and /pit-stop status name the cause (Claude Code asks the folder-trust question for the home folder at each start) and the one next step: run that session in a folder of its own.",
+   "promise": "For a home-folder session that is held because the folder question came up after a restart there, the fleet log and /pit-stop status name the cause and the way on: until when no session is restarted there, and that a session in a folder of its own is restarted.",
    "test": "test_G4_87_a_home_folder_session_is_told_to_run_in_a_folder_of_its_own",
    "proven": "",
-   "moved_why": "Moved earlier, 2026-12-24: the words ship with the home folder switch (P363).",
+   "moved_why": "Moved earlier, 2026-12-24: the words ship with the home folder's restarts (P363).",
    "moved_by_person": ""
   },
   {
@@ -3957,10 +3957,10 @@
    "owner": "maintainer",
    "first_ship_in": "0.6.5.1",
    "ship_in": "0.6.5.1",
-   "seen": "2026-12-24, four machines of the maintainer's: 17 of 17 sessions behind the Claude Code installed there run in the home folder, where Claude Code asks at every start whether the folder is trusted; the helper restarts none of them and moved nobody in seven days.",
-   "promise": "A session that runs in the person's home folder moves to the newest Claude Code by itself once the person has switched that on, in their own words: the helper answers Yes to that folder's question, only for a session it has just restarted, and to no other question. Off until then.",
-   "test": "test_G4_118_a_home_folder_session_moves_when_the_person_switched_it_on",
-   "proven": "PARTIAL (2026-12-24: the real Claude Code 2.1.358 with a stand-in model, on Linux and on macOS 13: the home folder's question answered Yes, another folder's left alone, no trust mark written; a whole restart by the helper of a signed-in session is not yet seen)",
+   "seen": "2026-12-24, four machines of the maintainer's: 17 of 17 sessions behind the Claude Code installed there run in the home folder; the helper restarted none of them in seven days, because Claude Code asks at every start there whether the folder is trusted. Seen the same day: at a new start and at --resume it asks, in permission modes default and bypassPermissions (2.1.357 and 2.1.358, a stand-in model, no sign-in); after a /restart typed by the helper it did not ask.",
+   "promise": "A session that runs in the person's home folder is restarted onto the newest Claude Code like any other, with no switch. Should Claude Code ask its folder question after that restart, no key is pressed, the person is told, and no other session is restarted in the home folder for a day; twice in a row, not until the person says so or another Pit Stop is installed. Only at the person's own word, given before, does the helper answer Yes there, and no other question.",
+   "test": "test_G4_118_a_home_folder_session_moves_without_a_switch",
+   "proven": "PARTIAL (2026-12-24 6:21 PM ET, Linux, signed in, tmux, permission mode bypassPermissions, by the kit of 515b2bf: one session in a home folder not marked trusted, 2.1.356 to 2.1.357, same session, no question came. The answer Yes: seen with 2.1.358 and a stand-in model on Linux and macOS 13. Not seen: permission mode default, a Mac, a second restart of the same session)",
    "moved_why": "",
    "moved_by_person": ""
   },
