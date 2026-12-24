@@ -769,7 +769,7 @@ def trust_question(rows):
     return trust_words(rows) and ("enter to confirm" in rows[-1].lower() or any(w in rows[-1] for w in TRUST_WORDS))
 
 
-HOME_ONCE = "This is your home folder, so Yes lasts for this session only."   # seen on 2.1.341 and 2.1.358, Linux
+HOME_ONCE = "This is your home folder, so Yes lasts for this session only."   # seen on 2.1.341 (Linux) and 2.1.358 (Linux, macOS)
 HOME_HEADS = ("Accessing workspace:", "Trust this folder?")                   # the question's first row, on each of the two
 HOME_READS = 9        # more reads of that screen, a second apart: a busy machine draws the moved cursor late
 

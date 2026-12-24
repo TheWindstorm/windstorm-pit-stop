@@ -3960,7 +3960,7 @@
    "seen": "2026-12-24, four machines of the maintainer's: 17 of 17 sessions behind the Claude Code installed there run in the home folder, where Claude Code asks at every start whether the folder is trusted; the helper restarts none of them and moved nobody in seven days.",
    "promise": "A session that runs in the person's home folder moves to the newest Claude Code by itself once the person has switched that on, in their own words: the helper answers Yes to that folder's question, only for a session it has just restarted, and to no other question. Off until then.",
    "test": "test_G4_118_a_home_folder_session_moves_when_the_person_switched_it_on",
-   "proven": "",
+   "proven": "PARTIAL (2026-12-24: the real Claude Code 2.1.358 with a stand-in model, on Linux and on macOS 13: the home folder's question answered Yes, another folder's left alone, no trust mark written; a whole restart by the helper of a signed-in session is not yet seen)",
    "moved_why": "",
    "moved_by_person": ""
   },
