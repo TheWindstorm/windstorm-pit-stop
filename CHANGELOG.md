@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.6.5.1 (unreleased)
+
+Fleet mode:
+- **A session in your home folder can move to the newest Claude Code by itself, if you say so** (G4.118, row P363; Linux and macOS; the answer itself seen with the real Claude Code 2.1.358 on Linux, 2026-12-24; not yet a whole restart). Claude Code asks "trust this folder?" at every start in the home folder, so Pit Stop left such sessions alone: 17 of 17 sessions on four machines stood on an old version for that reason. Say "Pit Stop, answer the home folder question" to Claude, or run setup with `--home-folder on`. Then Pit Stop answers Yes, only for a session it has just restarted, only for your home folder; any other question gets no key. If an answer does not go through, it presses no Enter, tells you, and restarts no home-folder session for a day. It is off until you say so; `--home-folder off` and undo take it back.
+- **Every session left alone is named in the log once a day, with the reason** (G4.150, row P365; tested; the silence seen on a Linux machine, 2026-12-24). A session the helper compared with the wrong version, or could not reach, stood on an old Claude Code for two days with no word in the log. Now one line a day names them by reason, and for those not behind, the version they were compared with.
+
 ## 0.6.5 (2026-12-24)
 
 The refresh at a break (read this if you use a model with a 200K context, or helper agents):

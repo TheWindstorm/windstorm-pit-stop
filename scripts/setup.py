@@ -13,6 +13,11 @@
                               (its name goes on deny_names in restart.json, backed
                               up first); no NAME: the session this runs in
   setup.py --leave-in [NAME]  take it back the same way
+  setup.py --home-folder on|off
+                              fleet mode, Linux and macOS: may Pit Stop answer
+                              Yes to Claude Code's "trust this folder" question
+                              for a session it has just restarted in your home
+                              folder? off, as it is until you say so
 Options:
   --no-auto-tune              leave tuning as it is (switches nothing off)
   --plugin-updates pit-stop|all|off
@@ -1518,6 +1523,49 @@ def this_session_name():
     return None, "this does not run inside a session (give the session's name)"
 
 
+HOME_ASK = ("Claude Code asks \"do you trust this folder\" each time a session starts in your home folder, so Pit Stop cannot "
+            "restart a session there alone. May Pit Stop answer Yes for you? Only for a session it has just restarted, only for "
+            "your home folder, never another question. Then nobody looks at that question at those restarts.")
+
+
+def home_folder(on):
+    """G4.118 (row P363): the person's word whether fleet mode answers the folder question for the sessions it restarts in
+    their home folder: (exit code, line). One key in restart.json, after a backup; off takes the key away. No hook and no
+    run of the helper calls this."""
+    word = "--home-folder " + ("on" if on else "off")
+    if sys.platform == "win32":
+        return 1, f"{word}: not on Windows yet; nothing was changed. Run such a session in a folder of its own there."
+    d, why = restart_settings()
+    if d is None:
+        return 1, f"{word}: nothing was changed: restart.json, {why or 'there is none: set fleet mode up first'}."
+    failed = os.path.join(pc.STATE_DIR, "restart", "state", pc.HOME_FAILED)
+    if on and os.path.isfile(failed):                   # said again: the day after a failed answer is over
+        try:
+            os.remove(failed)
+        except OSError:
+            pass
+    if (d.get("answer_home_trust") is True) == on:
+        return 0, f"{word}: it is so already; nothing changed."
+    why = edit_restart((lambda x: x.update(answer_home_trust=True)) if on else (lambda x: x.pop("answer_home_trust", None)))
+    if why:
+        return 1, f"{word}: NOT done: restart.json, {why}."
+    return 0, (f"{word}: done (restart.json was backed up first). Pit Stop now answers Yes to the folder question of your home "
+               "folder, only for a session it has just restarted there. Take it back with: --home-folder off." if on else
+               f"{word}: done (restart.json was backed up first). Pit Stop answers no folder question.")
+
+
+def home_lines(sessions):
+    """The one question of setup --fleet, where a session runs in the home folder and the switch is not on; or that it is on."""
+    n = sum(1 for s in sessions if pc.is_home(s.get("cwd")) and pc.folder_trust(s.get("cwd"))[0] == "untrusted")
+    d, _ = restart_settings()
+    if (d or {}).get("answer_home_trust") is True and sys.platform != "win32":
+        return ["   Pit Stop answers the folder question of your home folder for the sessions it restarts there (you switched "
+                "this on). Take it back with: --home-folder off."]
+    if not n or sys.platform == "win32":
+        return []
+    return [f"   {n} session(s) run in your home folder. {HOME_ASK} Yes: run this setup with --home-folder on."]
+
+
 def leave(name, out):
     """G12.55 (row P97): the person's word to leave one session out of the helper's restarts (OUT), or to take it back:
     (exit code, lines). One change, on deny_names in restart.json, after a backup; nothing when it is already so; a
@@ -1904,6 +1952,10 @@ def undo(ledger=None, run_cmd=None, word=False):
             switch_said.append("2. claude_updates in restart.json: " + (f"NOT put back: {why}" if why else (
                 f"back to {json_word(cu.get('value'))}" if cu.get("had") else "removed (it was not set)")
                 + " (backed up first)"))
+    if (restart_settings()[0] or {}).get("answer_home_trust") is True:       # G4.118: a Yes for fleet mode ends with it
+        why = edit_restart(lambda x: x.pop("answer_home_trust", None))
+        switch_said.append("2. the home folder answer in restart.json: " + (f"NOT switched off: {why}" if why else
+                                                                          "switched off (backed up first)"))
     rj = rec.get("restart_json") if isinstance(rec.get("restart_json"), dict) else None
     rj_ours = bool(rj and os.path.exists(rj.get("path") or "") and sha(rj["path"]) == rj.get("sha256"))
     unread = [u for u in schedule_read()[1] if u not in (svc, tmr, PLIST)] if not others and (
@@ -2363,6 +2415,8 @@ def fleet_writes(a, sessions, servers, best, closed, read=True):
                                       **({"run_every_min": every} if every else {})})
             FLEET_MADE.append(rj)
             note(UNDO, "restart_json", {"path": rj, "sha256": sha(rj)})
+    for line in home_lines(sessions):       # G4.118: asked once, here; nothing is switched on by it
+        print(line)
     hits, unread, said = schedule_read(cron_none_said=a.crontab_has_no_pit_stop_line)
     placed = True
     for f in mac_systemd_files():     # G12.76: named, never taken for what runs the helper here
@@ -2425,6 +2479,8 @@ def main():
     one = ap.add_mutually_exclusive_group()
     one.add_argument("--leave-out", nargs="?", const="", metavar="NAME", help="leave one session out of fleet mode's restarts")
     one.add_argument("--leave-in", nargs="?", const="", metavar="NAME", help="take it back")
+    one.add_argument("--home-folder", choices=("on", "off"), help="let fleet mode answer Claude Code's folder question for a "
+                     "session it restarted in your home folder (on), or never (off, as it is until you say so)")
     ap.add_argument("--claude-updates", choices=("auto",),
                     help="fleet mode: let the helper run Claude Code's update at a quiet time")
     ap.add_argument("--crontab-has-no-pit-stop-line", action="store_true",
@@ -2433,6 +2489,10 @@ def main():
     if a.leave_out is not None or a.leave_in is not None:
         code, lines = leave((a.leave_out if a.leave_out is not None else a.leave_in).strip(), a.leave_out is not None)
         print("\n".join(lines))
+        return code
+    if a.home_folder:                 # G4.118: the person's word, as above
+        code, line = home_folder(a.home_folder == "on")
+        print(line)
         return code
     if a.timer_is_off and not a.undo:
         ap.error(f"{OFF_WORD} goes with --undo; nothing was done")

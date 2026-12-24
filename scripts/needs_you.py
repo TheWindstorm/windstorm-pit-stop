@@ -467,8 +467,8 @@ def collect(sessions, newest, now, panes=None, machine=None, machine_behind_s=No
                 why, code = "the helper is restarting it right now", "a restart is being tried"
             elif tried != "none":        # G4.64 (said at once, in its own list)
                 why, code = rab.tries_said(tried, rec), NO_RESTART
-            elif trust != "trusted":     # G4.53 (said at once, in its own list, not after a day)
-                why = pc.trust_said(trust, t_why, s.get("cwd")) + (
+            elif trust != "trusted" and not rab.home_answered(trust, s.get("cwd"), cfg):     # G4.53 (said at once, in its own list, not after a day)
+                why = rab.trust_why(trust, t_why, s.get("cwd"), cfg) + (
                     "; restart that session yourself once and answer the question; after that Pit Stop restarts it"
                     if trust == "untrusted" and not pc.is_home(s.get("cwd")) else "")
                 code = TRUST_CODES[trust]
