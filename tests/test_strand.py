@@ -274,7 +274,7 @@ def plan_form_problems(text, changelog):
         problems.append(f"genes do not run G1, G2, G3 with no gaps or repeats: {seen_genes}")
     for g, nums in genes.items():
         held = [n for ln in re.findall(r"^Held for later releases: (.*)\.$", text, re.M)
-                for a, b in re.findall(rf"G{g}\.(\d+) to G{g}\.(\d+)", ln) for n in range(int(a), int(b) + 1)]
+                for a, b in re.findall(rf"G{g} (\d+) to (\d+)\b", ln) for n in range(int(a), int(b) + 1)]
         if nums != [n for n in range(1, len(nums) + len(held) + 1) if n not in held]:
             problems.append(f"codons of G{g} do not run 1, 2, 3 with no gaps or repeats: {nums}")
     # 4, 5. every invariant has a Proof, numbered 1, 2, 3
@@ -368,7 +368,7 @@ def test_G19_4_ci_runs_the_plan_check():
         "starts like a codon": text.replace(first, first.replace(".**", "**", 1)),
         "is not under the heading of gene": text.replace(first, first.replace("**G1.1 ", "**G2.1 ", 1)),
         "do not run 1, 2, 3": text.replace(first, first.replace("**G1.1 ", "**G1.99 ", 1)),
-        "codons of G4 do not run 1, 2, 3": text.replace("G4.117, G4.119", "G4.116, G4.119", 1),
+        "codons of G4 do not run 1, 2, 3": text.replace("to 117, G4 119", "to 116, G4 119", 1),
         "has no Proof: naming test_INV1": text.replace(inv1, re.sub(r" Proof: `[^`]+`\.?", "", inv1)),
         "G99.1 is named but not in the plan": text.replace(first, first + " See G99.1."),
         "Needs: loops": text.replace(first, first.replace(" Proof:", " Needs: G1.1. Proof:", 1)),

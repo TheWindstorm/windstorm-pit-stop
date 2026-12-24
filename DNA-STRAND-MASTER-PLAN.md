@@ -301,7 +301,7 @@ One shared module, `scripts/pitstop_common.py`, plus the hook generation file, r
 
 The helper `scripts/restart_at_break.py` types `/compact`, `/restart` or a short note into a session's tmux pane, or, when switched on, its Herdr pane (G4.35 to G4.38), only when the session is at a break and its input box is free, so every session moves to the newest Claude Code without a person.
 
-Held for later releases: G4.107 to G4.117, G4.119 to G4.149.
+Held for later releases: G4 107 to 117, G4 119 to 149.
 
 **G4.1 Read the input box.** `input_box_text(rows)` in `scripts/restart_at_break.py` returns the text from the last row starting with `❯` down to the next border row (10 or more `─`), rows joined by spaces, prompt removed, dimmed (`\x1b[2m`) suggestion text dropped: a box holding only a dim suggestion reads `""`, and rows with no `❯` row give `None`. `same_text(a, b)` compares with all whitespace removed, so a note wrapped over three rows matches and the same rows with added text do not. Proof: `test_G4_1_restart_helper_reads_the_input_box`.
 
