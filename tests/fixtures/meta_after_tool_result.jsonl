@@ -1,0 +1,4 @@
+{"type": "user", "timestamp": "2026-11-22T06:36:52.876Z", "message": {"content": [{"type": "tool_result", "tool_use_id": "t"}]}}
+{"type": "assistant", "timestamp": "2026-11-22T06:36:55.596Z", "message": {"content": [{"type": "tool_use", "id": "t", "name": "Read", "input": {}}], "id": "m1", "usage": {"input_tokens": 2, "cache_read_input_tokens": 336737, "cache_creation_input_tokens": 1364, "output_tokens": 136}}}
+{"type": "user", "timestamp": "2026-11-22T06:36:55.705Z", "message": {"content": [{"type": "tool_result", "tool_use_id": "t"}]}}
+{"type": "user", "timestamp": "2026-11-22T06:36:55.702Z", "isMeta": true, "message": {"content": "(text removed)"}}

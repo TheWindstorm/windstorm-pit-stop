@@ -34,7 +34,6 @@ if sys.version_info < (3, 9):   # row P66: the floor, read before anything else;
 import json
 import os
 import re
-import shutil
 import subprocess
 sys.dont_write_bytecode = True   # rule 23: no __pycache__ beside the plugin's code (G12.9)
 os.umask(os.umask(0) | 0o022)   # rule 28: nothing we make has group or other write (G12.12)
@@ -123,15 +122,65 @@ def version_from_path(real, method):
     return None
 
 
+_BY_RUNNING = {}
+
+
+def mise_version(path, folder=None, env=None):
+    """G6.35 (row P159): the version a mise claude at PATH starts, read from the names in mise's installs folder, with
+    nothing run: the pinned version when it is there, else the newest there that the pin allows ("latest", no pin, or a
+    prefix such as 2.1). None when that cannot be read so."""
+    env = os.environ if env is None else env
+    n = _norm(path)
+    i = n.lower().find("/mise/shims/")
+    if i >= 0:
+        data = n[:i + len("/mise")]
+    else:
+        data = env.get("MISE_DATA_DIR") or os.path.join(env.get("XDG_DATA_HOME") or os.path.join(pc.HOME, ".local", "share"), "mise")
+    have = []
+    for name in ("claude", "claude-code"):
+        d = os.path.join(data, "installs", name)
+        try:
+            have += [v for v in os.listdir(d) if VER.fullmatch(v) and os.path.isdir(os.path.join(d, v))
+                     and not os.path.islink(os.path.join(d, v))]
+        except OSError:
+            continue
+    pin = tool_pin("mise", folder)[1]
+    if pin and VER.fullmatch(pin):
+        return pin if pin in have else None
+    if pin and pin != "latest":
+        if not re.fullmatch(r"\d+(?:\.\d+)?", pin):
+            return None
+        have = [v for v in have if v.startswith(pin + ".")]
+    return max(have, key=pc.vkey) if have else None
+
+
 def version_by_running(path, run=None):
-    """`claude --version`, read as x.y.z; None when it fails or says something else."""
-    run = run or (lambda c: subprocess.run(c, capture_output=True, text=True, timeout=20, stdin=subprocess.DEVNULL))
-    try:
-        r = run([path, "--version"])
-        m = VER.search(r.stdout or "") if r.returncode == 0 else None
-        return m.group(0) if m else None
-    except Exception:
+    """`claude --version`, read as x.y.z; None when it fails or says something else. G6.35 (row P159): where PATH runs
+    mise (its program, or a shim, which is mise itself), nothing is run and the version is read from mise's installs
+    folder (mise_version). Else one run of a program per read, its answer kept while the program file is the same."""
+    if pc.runs_mise(path):
+        return mise_version(path)
+    if pc.cmd_refused(path):      # G6.44: never started; describe() says why
         return None
+    key = None
+    if run is None:
+        try:
+            st = os.stat(path)
+            key = (path, st.st_ino, st.st_size, st.st_mtime_ns)
+        except (OSError, TypeError, ValueError):
+            key = None
+        if key in _BY_RUNNING:
+            return _BY_RUNNING[key]
+    go = run or (lambda c: subprocess.run(c, capture_output=True, text=True, timeout=20, stdin=subprocess.DEVNULL))
+    try:
+        r = go([path, "--version"])
+        m = VER.search(r.stdout or "") if r.returncode == 0 else None
+        v = m.group(0) if m else None
+    except Exception:
+        v = None
+    if key is not None:
+        _BY_RUNNING[key] = v
+    return v
 
 
 # G6.19 (row P17): which Claude Code a person's sessions really run. What running sessions execute comes first;
@@ -170,8 +219,8 @@ def _is_claude(path):
 
 
 def _ps(pid, what):
-    r = subprocess.run(["ps", "-ww", "-o", f"{what}=", "-p", str(pid)], capture_output=True, text=True, timeout=10,
-                       stdin=subprocess.DEVNULL)
+    r = subprocess.run(pc.by_full_path(["ps", "-ww", "-o", f"{what}=", "-p", str(pid)]), capture_output=True, text=True,
+                       timeout=10, stdin=subprocess.DEVNULL)
     return (r.stdout or "").strip()
 
 
@@ -214,18 +263,14 @@ def session_programs(program=None):
     A session in an editor or a desktop app runs that app's own copy, which is not this machine's install: not
     counted. A list that cannot be read is never "no sessions"."""
     program = program or program_of
-    if os.name == "nt":
-        return [], 0, None                    # no timer runs there: the person's own PATH answers
-    try:
-        names = sorted(os.listdir(pc.SESSIONS))
-    except FileNotFoundError:
-        return [], 0, None
-    except OSError as e:
-        return [], 1, f"Claude Code's list of running sessions could not be read ({type(e).__name__})"
+    win = os.name == "nt"                     # G6.42: the list is read there too; a session's program is not, yet
+    state, names = pc.sessions_listing()      # P227: the one listing; a folder not listed is never "none running"
+    if state == "missing":
+        return [], 0, None                    # no update is stopped for it (G6.19); none_running_said() says why
+    if state != "listed":
+        return [], 1, names
     progs, unread = [], 0
     for n in names:
-        if not n.endswith(".json"):
-            continue
         try:
             with open(os.path.join(pc.SESSIONS, n)) as f:
                 row = json.load(f)
@@ -238,11 +283,17 @@ def session_programs(program=None):
         if not pc.pid_alive(pid) or _pid_reused(row) or row.get("kind") not in (None, "interactive") \
                 or row.get("entrypoint") not in (None, "cli"):
             continue
+        if win:
+            unread += 1
+            continue
         p = program(pid)
         if p:
             progs.append(p)
         elif pc.pid_alive(pid):
             unread += 1
+    if win and unread:
+        return progs, unread, (f"{unread} running session(s) are listed, and on Windows this Pit Stop does not read the "
+                               "program a session runs yet")
     return progs, unread, (f"the program {unread} running session(s) execute could not be read" if unread else None)
 
 
@@ -272,7 +323,7 @@ def _places(path_env=None):
              os.path.join(h, ".nix-profile", "bin"), *SYSTEM_PLACES]
     out = []
     for d in dirs:
-        p = shutil.which("claude", path=d) if d and os.path.isabs(d) else None
+        p = pc.on_path("claude", d) if d and os.path.isabs(d) else None
         if p and p not in out:
             out.append(p)
     return out
@@ -280,6 +331,22 @@ def _places(path_env=None):
 
 def _newest(reals, method):
     return max(reals, key=lambda r: (os.path.exists(r), pc.vkey(version_from_path(r, method) or "0")))
+
+
+def none_running_said():
+    """P227 (G6.42): the words for no session's program found, by how this process last read the list of sessions:
+    "no session is running" only where it was read and held none. Run on its own, this process has read no list yet:
+    it reads the folder first (no other program is asked)."""
+    if pc.LAST_READ is None:
+        pc.live_sessions(use_cli=False)
+    last = pc.LAST_READ
+    if last[0] != "not read" and not last[1] and not pc.UNREAD_PIDS:
+        return "no session is running to read it from"
+    if last[0] == "not read":
+        if pc.CLI_NOT_READ:
+            return pc.CLI_NOT_READ[0].lower() + pc.CLI_NOT_READ[1:]
+        return last[2] or "the list of running sessions was not read"    # the folder's reason, from that same read
+    return "the program a running session executes was not read"
 
 
 def find_install(path_env=None, programs=None):
@@ -292,7 +359,9 @@ def find_install(path_env=None, programs=None):
     for p in progs:
         groups.setdefault(install_key(p), []).append(p)
     state, kept, kept_why = kept_claude()
-    own = shutil.which("claude", path=path_env) if path_env is not None or os.name == "nt" else None
+    own = pc.on_path("claude", path_env) if path_env is not None or os.name == "nt" else None
+    if os.name == "nt" and not progs and (own or kept):
+        why = None      # G6.42: there the list's reason counts only where neither own nor kept told which claude it is
     places = ([own] if own else []) + ([kept] if kept else []) + _places(path_env)
     # a group's path and version are its NEWEST session's: "mixed" names the groups whose sessions run several versions
     mixed = sorted(k for k, v in groups.items() if len({version_from_path(r, k[0]) for r in v}) > 1)
@@ -324,7 +393,7 @@ def find_install(path_env=None, programs=None):
         d.update(path=p, real=os.path.realpath(p), key=install_key(os.path.realpath(p), p),
                  source="path" if own and os.name == "nt" and path_env is None else "setup")
     else:
-        d["why"] = f"{why or 'no session is running to read it from'}, and {kept_why or 'setup kept none'}"
+        d["why"] = f"{why or none_running_said()}, and {kept_why or 'setup kept none'}"
     seen = {d["key"]} | {k for k, _, _ in running}
     for p in places:
         r = os.path.realpath(p)
@@ -421,7 +490,10 @@ def channel(method, real=None, settings=None):
 
 def release_check_allowed(env=None, cfg=None):
     env = os.environ if env is None else env
-    cfg = pc.config() if cfg is None else cfg
+    if cfg is None:
+        cfg, unread = pc.config_read()
+        if unread:      # G6.47: it may switch this check off
+            return False
     if any(env.get(k) for k in ("CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC", "DISABLE_UPDATES")):
         return False
     return cfg.get("release_check", True) is not False
@@ -441,7 +513,13 @@ def fetch_release(chan, opener=None):
 
 
 def newest_released(chan, now=None, fetch=None, path=None, allowed=None, write=True):
-    """The newest version on CHAN and when Pit Stop first saw it: (version, first_seen) or (None, None).
+    """The newest version on CHAN and when Pit Stop first saw it: (version, first_seen) or (None, None)."""
+    return release_answer(chan, now, fetch, path, allowed, write)[:2]
+
+
+def release_answer(chan, now=None, fetch=None, path=None, allowed=None, write=True):
+    """newest_released(), with when that answer was read from the server (None: not known) and whether the server was
+    asked now and gave none (G6.53): (version, first_seen, read_at, failed).
     Asked at most every RELEASE_EVERY; the last answer is kept for when the server cannot be reached.
     WRITE False: never write the cache file (a hand run that promises to write nothing)."""
     now = time.time() if now is None else now
@@ -450,8 +528,10 @@ def newest_released(chan, now=None, fetch=None, path=None, allowed=None, write=T
     data = data if isinstance(data, dict) else {}
     row = data.get(chan) if isinstance(data.get(chan), dict) else {}
     fresh = isinstance(row.get("checked"), (int, float)) and now - row["checked"] < RELEASE_EVERY
+    failed = False
     if not fresh and (release_check_allowed() if allowed is None else allowed):
         v = (fetch or fetch_release)(chan)
+        failed = not v
         if v:
             if v != row.get("version"):
                 row = {"version": v, "first_seen": now}
@@ -464,7 +544,45 @@ def newest_released(chan, now=None, fetch=None, path=None, allowed=None, write=T
             except OSError:
                 pass
     v = row.get("version")
-    return (v, row.get("first_seen")) if isinstance(v, str) and VER.fullmatch(v) else (None, None)
+    at = row.get("checked") if isinstance(row.get("checked"), (int, float)) and not isinstance(row.get("checked"), bool) else None
+    return (v, row.get("first_seen"), at, failed) if isinstance(v, str) and VER.fullmatch(v) else (None, None, None, failed)
+
+
+def release_check_off(env=None):
+    """What switched the release check off, for a person to read, or None: it is on (or whether it is could not be read)."""
+    env = os.environ if env is None else env
+    for k in ("CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC", "DISABLE_UPDATES"):
+        if env.get(k):
+            return f"{k} is set"
+    cfg, unread = pc.config_read()
+    return None if unread or cfg.get("release_check", True) is not False else "\"release_check\": false in ~/.claude/pit-stop/config.json"
+
+
+def release_said(m, now):
+    """G6.53: (the line that says what the newest RELEASED Claude Code is and when that was read, state): "ok", "behind",
+    "off" (its check is switched off) or "unread". The newest installed here is never said as the newest there is."""
+    if not m:
+        return "Newest released: could not be read.", "unread"
+    rel, at = m.get("released"), m.get("released_at")
+    off = release_check_off()
+    if off:
+        return f"Newest released: not checked, because release checks are switched off ({off}).", "off"
+    if not rel:
+        return "Newest released: could not be read (the download server gave no answer).", "unread"
+    when = "read at an unknown time" if at is None or at > now + 60 else f"read at {time.strftime('%a %Y-%m-%d %H:%M %Z', time.localtime(at))}"
+    if m.get("released_failed") or at is None or now - at > 86400:
+        return f"Newest released: could not be read now; {rel} was the newest when last {when}.", "behind" if m.get("behind") else "unread"
+    if not m.get("installed"):
+        return f"Newest released: {rel}, {when}. Which Claude Code this machine has could not be told.", "unread"
+    return f"Newest released: {rel}, {when}.", "behind" if m.get("behind") else "ok"
+
+
+def released_read(chan, path=None):
+    """When Pit Stop last read the newest release on CHAN (the kept answer's time), or None (G6.40)."""
+    data = pc.read_json(path or RELEASED_FILE, {})
+    row = data.get(chan) if isinstance(data, dict) and isinstance(data.get(chan), dict) else {}
+    t = row.get("checked")
+    return t if isinstance(t, (int, float)) and not isinstance(t, bool) else None
 
 
 def updater_state(method, env=None, settings=None):
@@ -501,7 +619,7 @@ def machine(folder=None, now=None, fetch=None, path_env=None, run=None, allowed=
     if not installed and method == "native":
         installed = pc.newest_installed_version()
     chan = channel(method, real)
-    released, seen = newest_released(chan, now, fetch, allowed=allowed, write=write)
+    released, seen, read_at, failed = release_answer(chan, now, fetch, allowed=allowed, write=write)
     pin = tool_pin(method, folder)
     who, cmd = METHODS.get(method, METHODS["unknown"])
     admin = bool(real) and needs_admin(method, real)
@@ -515,16 +633,15 @@ def machine(folder=None, now=None, fetch=None, path_env=None, run=None, allowed=
     if method == "mise" and pin[0] and pin[0] != os.path.join(pc.HOME, ".config", "mise", "config.toml"):
         cmd = f"mise use claude@latest (in {os.path.dirname(pin[0]).replace(pc.HOME, '~')})"
     behind = bool(installed and released and pc.vkey(installed) < pc.vkey(released))
-    import platform as _p
     wsl = False
     try:
         with open("/proc/version") as f:
             wsl = "microsoft" in f.read().lower()
     except OSError:
         pass
-    restart_ok = (any(k[0] == "native" for k, _, _ in d["running"]) if d["running"] else method == "native") and _p.system() in ("Darwin", "Linux") and not wsl
+    restart_ok = (any(k[0] == "native" for k, _, _ in d["running"]) if d["running"] else method == "native") and (sys.platform == "darwin" or sys.platform.startswith("linux")) and not wsl
     return {"method": method, "path": link, "real": real, "installed": installed, "channel": chan,
-            "released": released, "released_seen": seen, "behind": behind, "pin": list(pin), "who": who,
+            "released": released, "released_seen": seen, "released_at": read_at, "released_failed": failed, "behind": behind, "pin": list(pin), "who": who,
             "update": cmd, "updater": updater_state(method), "restart_ok": restart_ok, "admin": admin,
             "key": list(d["key"] or []), "source": d["source"], "told": d["source"] is not None, "why": d["why"],
             "mark": list(update_mark()), "blocked": d["blocked"], "running": [[list(k), r, n] for k, r, n in d["running"]],
@@ -535,8 +652,12 @@ def machine(folder=None, now=None, fetch=None, path_env=None, run=None, allowed=
 def held_by_owner(cfg=None):
     """The owner's word to leave Claude Code's version alone: "hold_claude_version" in
     ~/.claude/pit-stop/config.json, true (hold whatever is installed) or a version string
-    (hold that one). Returns the reason, or None."""
-    cfg = pc.config() if cfg is None else cfg
+    (hold that one). Returns the reason, or None. G6.47: a config.json that is there and cannot be read may hold
+    that word, so it is a reason too."""
+    if cfg is None:
+        cfg, unread = pc.config_read()
+        if unread:
+            return f"{unread}, so whether its owner holds the version is not known"
     h = cfg.get("hold_claude_version")
     if h is True:
         return "held by its owner (hold_claude_version in ~/.claude/pit-stop/config.json)"
@@ -561,7 +682,7 @@ def switched_off_by_owner(env=None, settings=None):
     return None
 
 
-def update_plan(m, cfg=None, which=shutil.which, env=None, settings=None):
+def update_plan(m, cfg=None, which=pc.on_path, env=None, settings=None):
     """What Pit Stop may run to bring this machine's Claude Code to the newest release:
     (argv, None) or (None, why not). Never sudo, never a project's own pin, never against the
     owner's word (hold_claude_version, or Claude Code's updater switched off). Pure but for CFG
@@ -600,7 +721,8 @@ def update_plan(m, cfg=None, which=shutil.which, env=None, settings=None):
         if f and f not in (os.path.join(pc.HOME, ".config", "mise", "config.toml"),):
             return None, f"pinned in a project's own file ({f.replace(pc.HOME, '~')}); Pit Stop moves only the global pin"
         if v and not VER.fullmatch(v):   # "latest" or a prefix: install what it now resolves to
-            return [mise, "upgrade", "claude"], None
+            # G6.34 (row P158): --no-prune, so the version a session still runs is not scheduled for removal
+            return [mise, "upgrade", "--no-prune", "claude"], None
         return [mise, "use", "-g", f"claude@{rel}"], None
     if method == "winget":
         return None, "WinGet updates run on Windows, where the helper does not run yet"
@@ -639,12 +761,13 @@ def behind_for(m, now=None, path=None, write=True):
     return max(0, now - since)
 
 
-def describe(m, now=None, paths=True):
+def describe(m, now=None, paths=True, behind_s=None):
     """Plain lines about M (from machine()) for a person; the last line says what to do, when anything.
     PATHS False: no file paths (a page to show others: a project's own pin file names the project)."""
     now = time.time() if now is None else now
     name = NAMES.get(m["method"])
-    out = [f"Claude Code here: {m['installed'] or 'version unknown'}"
+    no = pc.cmd_refused(m.get("path"))      # G6.44
+    out = [f"Claude Code here: {m['installed'] or ('version not read: ' + no if no else 'version unknown')}"
            + (f", installed with {name}" if name else ", installed in a way Pit Stop does not know")
            + (f" ({m['real'].replace(pc.HOME, '~')})" if m.get("real") and paths else "" if m.get("real")
               else " (no claude found on PATH)")]
@@ -652,15 +775,25 @@ def describe(m, now=None, paths=True):
         out = [f"Claude Code here: could not be told which one your sessions run: {m['why']}. "
                f"Run /pit-stop setup from one of your sessions"]
     out += disagreement(m, paths)
+    kept = m.get("released_from") == "kept"   # G6.40: a read that asks no server says how old its answer is
     if m["released"]:
-        out.append(f"Newest on the {m['channel']} channel: {m['released']}"
-                   + (" (this machine has it)" if not m["behind"] and m.get("installed") else ""))   # G6.20
+        read = m.get("released_read")
+        when = ("" if not kept else ", as Pit Stop last read it at an unknown time" if read is None or read > now
+                else ", as Pit Stop last read it under an hour ago" if now - read < 3600
+                else f", as Pit Stop last read it {hours(now - read)} ago")
+        out.append(f"Newest on the {m['channel']} channel: {m['released']}" + when
+                   + ("" if m["behind"] or not m.get("installed") else " (this machine has it)" if not kept or (
+                       read is not None and 0 <= now - read < 86400) else " (this machine had it then)"))   # G6.20, G6.53
+    elif kept:
+        out.append("Newest release: could not tell (Pit Stop holds no answer it can read; the checkup asks no server)")
     else:
         out.append("Newest release: not checked (switched off, or the download server could not be reached)")
     if m["behind"]:
         age = (now - m["released_seen"]) if m.get("released_seen") else None
         held = m["pin"][0] and m["pin"][1] and VER.fullmatch(m["pin"][1] or "")
-        why = (f"held at {m['pin'][1]} by " + (m['pin'][0].replace(pc.HOME, '~') if paths else f"a {m['method']} config file")
+        why = (HELD_TWO + (f"; behind for {hours(behind_s)}" if behind_s else "")      # G6.41 (row P222)
+               if len(m.get("running") or []) > 1 else
+               f"held at {m['pin'][1]} by " + (m['pin'][0].replace(pc.HOME, '~') if paths else f"a {m['method']} config file")
                if held else
                "it is installed where only an administrator can change it" if m.get("admin") else
                "Claude Code's own updater is " + m["updater"] if m["who"] == "self" else
@@ -671,6 +804,8 @@ def describe(m, now=None, paths=True):
 
 
 TAKES_AWAY = "Claude Code's own update of an npm copy can remove the native install's claude command"
+HELD_TWO = ("Pit Stop holds the update: this machine's sessions run more than one Claude Code, and it updates none of "
+            "them until they run one")     # G6.41 (row P222): the reason, never Claude Code's own updater then
 
 
 def takes_native_away(m):

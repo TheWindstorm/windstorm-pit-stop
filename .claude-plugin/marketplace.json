@@ -14,7 +14,7 @@
         "ref": "v0.6.4.1",
         "sha": "3caaffc00bc41574e928ac2456c66491ec83639f"
       },
-      "description": "Windstorm Pit Stop, a context optimizer for Claude Code: compact at a break, at points fitted to each folder; restart onto the newest version at a break; clean reload."
+      "description": "Windstorm Pit Stop, a context optimizer for Claude Code: compact at a break, at points fitted to each folder; on Linux and macOS, with fleet mode switched on, restart tmux sessions onto the newest installed version at a break; clean reload."
     },
     {
       "name": "windstorm-pit-board",

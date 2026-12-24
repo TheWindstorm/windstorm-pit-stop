@@ -40,9 +40,10 @@ def main():
     if a.project:
         sessions = [{"name": "-", "cwd": os.path.abspath(a.project), "version": "-", "status": "-"}]
     else:
-        sessions, _ = pc.live_sessions()
+        sessions, source = pc.live_sessions()
         if not sessions:
-            print(("No running sessions found; use --project DIR." if not pc.UNREAD_PIDS else
+            print((f"{pc.CLI_NOT_READ}. Use --project DIR." if source == "not read" else
+                   "No running sessions found; use --project DIR." if not pc.UNREAD_PIDS else
                    f"No session could be read as running.{pc.unread_said(pc.UNREAD_PIDS)} Use --project DIR."))
             return 1
     for s in sorted(sessions, key=lambda x: (x.get("name") or "", x.get("cwd") or "")):
@@ -68,7 +69,7 @@ def main():
         print(f"{r['name']:28} {ver:>9} {r['state']:>7} {idle:>7} {pc.fmt_k(r['window']):>7} {mem:>7} {r['optimized']:>10}  {r['folder']}")
     waiting = sum(r["update_waiting"] for r in rows)
     cut = sum(r["memory_lines"] > pc.MEMORY_LOAD_LINES for r in rows)
-    print(f"\n{len(rows)} sessions; newest installed {newest}; {waiting} waiting for a restart (*); "
+    print(f"\n{len(rows)} sessions; newest installed {newest or 'version unknown'}; {waiting} waiting for a restart (*); "
           f"{cut} with a memory index past the 200-line load limit (!). "
           f"Idle pt '-' = Claude Code's default ({pc.fmt_k(pc.IDLE_DEFAULT)}); ' = the lane's own profile.")
     return 0

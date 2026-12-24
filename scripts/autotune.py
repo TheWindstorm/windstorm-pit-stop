@@ -12,7 +12,7 @@
 The SessionStart hook starts this in the background, so it never slows a
 session down. It runs the same analysis as /pit-stop optimize, moves each
 point at most ONE step from where it is now (so one odd day cannot swing a
-folder), writes the settings (a backup first, the newest 3 kept) and the
+folder), writes the settings (a backup first; the oldest and the newest 2 kept, G3.17) and the
 profile, and adds one line to ~/.claude/pit-stop/autotune.log. Folders with
 fewer than 2 compactions in the history keep their window. The new points
 take effect at each session's next start.
@@ -92,9 +92,9 @@ def main():
             f.write(str(int(now)))
     if not a.force and not a.dry:   # G2.29: the daily tune leaves out every folder under a held path (deny_paths)
         held, why = pc.held_paths()
-        if why or pc.held_path(project, held):
-            said = f"restart.json could not be read ({why}), so the held folders are not known" if why else \
-                "held (deny_paths in restart.json)"
+        said = f"restart.json could not be read ({why}), so the held folders are not known" if why else \
+            pc.held_why(project, held)
+        if said:
             pc.append_log(LOG, f"{project}: left out: {said}; nothing was written")
             return 0
     try:

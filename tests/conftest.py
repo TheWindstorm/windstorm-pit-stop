@@ -78,6 +78,10 @@ for _n in _SYSTEM:
     with open(os.path.join(_STUBS, _n), "w") as _f:
         _f.write(f'#!/bin/sh\necho "rule 17 stub: {_n} $* (a test brings its own {_n})" >&2\nexit 97\n')
     os.chmod(os.path.join(_STUBS, _n), 0o755)
+    if sys.platform == "win32":      # a name with no ending is no program there: without this, the machine's own answers
+        with open(os.path.join(_STUBS, _n + ".cmd"), "w") as _f:
+            # never its arguments (%*): Command Prompt would read an & or a | in them as its own
+            _f.write(f"@echo rule 17 stub: {_n} (a test brings its own {_n}) 1>&2\n@exit /b 97\n")
 os.environ["PATH"] = _STUBS + os.pathsep + os.environ.get("PATH", "")
 # What the guard watches: the WHOLE real home and the real tmux folder, less the checkout under test, this run's own
 # temporary folder and Python's own libraries (its prefixes and the user site). A place left out is never the home
@@ -125,17 +129,25 @@ def _audit(event, args):
         _exe, argv, _cwd, env = args
         env = os.environ if env is None else env
         argv = [os.fsdecode(a) for a in (argv or [])] if not isinstance(argv, (str, bytes)) else [os.fsdecode(argv)]
+        if sys.platform == "win32" and len(argv) == 1:     # there Python hands over the one command line Windows gets
+            line = argv[0]
+            first = line[1:].split('"', 1)[0] if line.startswith('"') else line.split(" ", 1)[0]
+            argv = [first, line[len(first) + (2 if line.startswith('"') else 0):].strip()]
         home, tdir = env.get("HOME"), env.get("TMUX_TMPDIR")
         if not home or os.path.realpath(home) == REAL_HOME:
             _seen["hits"].append(f"a child with {'no HOME' if not home else 'the real HOME'}: {' '.join(argv)[:100]}")
+        if sys.platform == "win32" and env.get("USERPROFILE") and os.path.realpath(env["USERPROFILE"]) == REAL_HOME:
+            _seen["hits"].append(f"a child with the real USERPROFILE, Windows' home: {' '.join(argv)[:100]}")
         if not tdir or any(os.path.join(os.path.realpath(tdir), f"tmux-{_UID}") == r for r in REAL_TMUX):
             _seen["hits"].append(f"a child that would look in the real tmux folder (TMUX_TMPDIR "
                                  f"{'not set' if not tdir else tdir}): {' '.join(argv)[:100]}")
         temp = [os.path.realpath(x) for x in (tempfile.gettempdir(), "/tmp", _SESSION_TMP)]
-        if argv and os.path.basename(argv[0]) in _SYSTEM:
+        own = os.path.splitext(os.path.basename(argv[0]))[0] if argv and sys.platform == "win32" else \
+            os.path.basename(argv[0]) if argv else ""
+        if own in _SYSTEM:
             found = shutil.which(argv[0], path=env.get("PATH"))
             if found and not _under(found, temp):
-                _seen["hits"].append(f"this machine's own {os.path.basename(argv[0])}: {' '.join(argv)[:100]}")
+                _seen["hits"].append(f"this machine's own {own}: {' '.join(argv)[:100]}")
         for n in _SYSTEM:      # what the child itself may start: its PATH must not reach this machine's own copy
             found = shutil.which(n, path=env.get("PATH") or os.defpath)
             if found and not _under(found, temp):
@@ -204,6 +216,12 @@ def _a_persons_session(monkeypatch):
     """Every test runs as a person's session, also when the suite itself is run by `claude -p` or an SDK
     (G2.26: a headless entrypoint switches tuning off); a test that wants a headless one sets it."""
     monkeypatch.delenv("CLAUDE_CODE_ENTRYPOINT", raising=False)
+
+
+@pytest.fixture(autouse=True)
+def _own_hold_folder(monkeypatch, tmp_path_factory):
+    """The hold files of a helper run in this process go to a folder of the test's own (G4.106)."""
+    monkeypatch.setenv("WINDSTORM_HOME", str(tmp_path_factory.mktemp("windstorm")))
 
 
 def _top_level_name(item):

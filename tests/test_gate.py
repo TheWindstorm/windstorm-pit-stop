@@ -104,6 +104,8 @@ def _world(tmp_path, tests_text, proofs, rows=()):
     for name in ("conftest.py", "_gate.py", "_hookshell.py"):
         shutil.copy(os.path.join(HERE, name), root / "tests" / name)
     (root / "tests" / "test_planted.py").write_text(tests_text)
+    (root / "own").mkdir()
+    (root / "own" / "claude.cmd").write_text("@exit /b 0\n")
     lines = [f"**G1.{n} Planted {n}.** Text. Proof: `test_G1_{n}_{p}`." for n, p in proofs.items()]
     (root / "DNA-STRAND-MASTER-PLAN.md").write_text("# Plan\n\n" + "\n\n".join(lines) + "\n")
     rows = [{"id": f"P{i}", "codon": "G1.1", "test": t} for i, t in enumerate(rows, 1)]
@@ -219,8 +221,15 @@ def test_G19_3_the_ci_log_names_every_test_and_every_skip_reason():
     assert cols and min(int(c) for c in cols) >= 1000, "CI needs a wide COLUMNS for its pytest step"
 
 
-GUARDED = '''import glob, os, pwd, shutil, subprocess, sys
-REAL = os.path.realpath(pwd.getpwuid(os.getuid()).pw_dir)
+GUARDED = '''import glob, os, shutil, subprocess, sys
+HERE = os.path.dirname(os.path.abspath(__file__))
+WIN = sys.platform == "win32"
+try:
+    import pwd                                              # read here, never from the guard this file checks
+    REAL = os.path.realpath(pwd.getpwuid(os.getuid()).pw_dir)
+except ImportError:                                         # Windows has no pwd
+    REAL = sys.modules["conftest"].REAL_HOME
+OWN = os.path.join(os.path.dirname(HERE), "own")            # on Windows: stands for this machine's own programs
 
 def test_reads_the_real_claude_folder():
     try:                                    # a name that is never there: the guard sees the try, nothing real is read
@@ -253,15 +262,18 @@ def test_starts_a_child_with_no_home():
     subprocess.run([sys.executable, "-I", "-c", "pass"], env={"PATH": os.environ["PATH"]})
 
 def test_a_childs_path_reaches_this_machines_own_programs():
-    subprocess.run([sys.executable, "-I", "-c", "pass"], env=dict(os.environ, PATH="/usr/bin:/bin"))
+    subprocess.run([sys.executable, "-I", "-c", "pass"], env=dict(os.environ, PATH=OWN if WIN else "/usr/bin:/bin"))
 
 def test_runs_this_machines_own_program():
+    if WIN:
+        subprocess.run([os.path.join(OWN, "claude.cmd"), "--version"], capture_output=True)
+        return
     real = shutil.which("systemctl", path="/usr/bin:/bin") or shutil.which("launchctl", path="/usr/bin:/bin")
     assert real, "neither systemctl nor launchctl here"
     subprocess.run([real, "--version" if real.endswith("systemctl") else "version"], capture_output=True)
 
 def test_the_stub_answers_first():
-    r = subprocess.run(["crontab", "-l"], capture_output=True, text=True)
+    r = subprocess.run([shutil.which("crontab"), "-l"], capture_output=True, text=True)
     assert r.returncode == 97 and "rule 17 stub" in r.stderr
 
 def test_stays_in_its_own_home(tmp_path):
@@ -334,11 +346,14 @@ def test_G19_6_undo_in_the_suite_reaches_only_its_made_home(tmp_path, monkeypatc
     Not seen red on the code of 03:32Z: not run again, that run would be the fault itself; the control stands for red.
     The place check was seen red with setup.SETTINGS alone moved outside the made home, before undo, nothing written."""
     import json
-    import pwd
+    try:
+        import pwd                              # read here, never from the guard this control stands beside
+        real_home = pwd.getpwuid(os.getuid()).pw_dir
+    except ImportError:                         # Windows has no pwd
+        from conftest import REAL_HOME as real_home
     sys.path.insert(0, os.path.join(ROOT, "scripts"))
     import pitstop_common as pc
     import setup as su
-    real_home = pwd.getpwuid(os.getuid()).pw_dir
     real = os.path.join(real_home, ".claude", "pit-stop", "config.json")
     real_settings = os.path.join(real_home, ".claude", "settings.json")
     # Before undo is called, EVERY place it writes, each by the module's own name for it, lies INSIDE the run's made
@@ -471,3 +486,17 @@ def test_G19_11_a_test_changes_a_mode_only_on_the_folder_it_made(tmp_path, monke
         if f.endswith(".py"):
             with open(os.path.join(HERE, f), encoding="utf-8") as h:
                 assert not [x for x in h if "chmod" in x and "sys." + "executable" in x], f
+
+
+def test_G19_18_ci_runs_the_suite_on_python_3_14():
+    """Row P185: CI runs the whole suite on Python 3.14 on ubuntu-24.04: the Linux job's python list holds "3.14", and
+    that job's pytest step runs the tests folder whole (no test named, no -k)."""
+    with open(os.path.join(ROOT, ".github", "workflows", "tests.yml"), encoding="utf-8") as f:
+        ci = f.read()
+    jobs = dict(re.findall(r"^  ([\w-]+):\n((?:(?:    .*)?\n)+)", ci.split("\njobs:\n", 1)[1], re.M))
+    linux = [b for b in jobs.values() if re.search(r"^    runs-on: ubuntu-24\.04$", b, re.M) and re.search(r"^\s*python: \[", b, re.M)]
+    assert len(linux) == 1, sorted(jobs)
+    legs = re.findall(r'"([\d.]+)"', re.search(r"^\s*python: \[(.*)\]$", linux[0], re.M).group(1))
+    assert "3.14" in legs, legs
+    runs = [ln.strip() for ln in linux[0].splitlines() if re.search(r"-m pytest\b", ln)]
+    assert len(runs) == 1 and runs[0].split()[-1] == "tests/" and " -k " not in runs[0] and "::" not in runs[0], runs

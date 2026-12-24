@@ -25,6 +25,14 @@ SHA = re.compile(r"^[0-9a-f]{40}$")
 TAG = re.compile(r"^v\d+\.\d+\.\d+$")
 
 
+def _remove_git(folder):
+    """Remove a repository's .git; git writes its objects read-only, and Windows removes no read-only file."""
+    for d, _, files in os.walk(folder):
+        for f in files:
+            os.chmod(os.path.join(d, f), 0o644)
+    shutil.rmtree(str(folder))
+
+
 def _read(*parts):
     with open(os.path.join(ROOT, *parts), encoding="utf-8") as f:
         return f.read()
@@ -49,6 +57,13 @@ def github_reachable():
 def need_github():
     """Outside CI, no road to GitHub is a condition of the machine: listed as not run here. In CI it must run."""
     if not shutil.which("git") or (not github_reachable() and not _gate.in_ci(os.environ)):
+        pytest.skip("no git, or no road to github.com from this machine")
+
+
+def need_git():
+    """The release tools are git's: outside CI a machine with no git on its PATH (a Windows seat of ours, rule 52) lists
+    these as not run here. In CI they must run."""
+    if not shutil.which("git") and not _gate.in_ci(os.environ):
         pytest.skip("no git, or no road to github.com from this machine")
 
 
@@ -172,6 +187,7 @@ def test_G7_10_a_fix_release_changelog_heading_has_a_fourth_number():
 
 def test_G7_10_a_fix_release_tag_sorts_after_its_base(tmp_path):
     """A fix release's tag v X.Y.Z.n sorts after vX.Y.Z; five numbers are not a release tag."""
+    need_git()
     r, g = _repo(tmp_path, "1.0.1")
     for t in ("v1.0.1.1", "v1.0.1.1.1"):
         subprocess.run(g + ["tag", t], check=True)
@@ -225,6 +241,7 @@ def test_G7_12_a_released_trees_own_suite_is_never_red_by_design(tmp_path, monke
     holds the tag v9.9.9 on one commit. They pass before the tag and on the tagged commit itself, fail one commit
     later while the catalog entry still names the old release, pass once it pins the tag, and for a tree whose
     commit git cannot read they are not run here outside CI and fail in CI."""
+    need_git()
     root, remote = tmp_path / "tree", tmp_path / "remote.git"
     subprocess.run(["git", "init", "-q", "--bare", str(remote)], check=True)
     for d in (".claude-plugin", "scripts"):
@@ -263,9 +280,9 @@ def test_G7_12_a_released_trees_own_suite_is_never_red_by_design(tmp_path, monke
         write_entry("v9.9.9", tagged)
         commit("the pin")
     elif case.startswith("a tree whose commit cannot be read"):
-        shutil.rmtree(str(root / ".git"))
+        _remove_git(root / ".git")
     elif case == "a folder inside another repository":
-        shutil.rmtree(str(root / ".git"))
+        _remove_git(root / ".git")
         o = ["git", "-C", str(tmp_path), "-c", "user.name=t", "-c", "user.email=t@localhost"]
         subprocess.run(["git", "init", "-q", str(tmp_path)], check=True)
         subprocess.run(o + ["commit", "-qm", "another", "--allow-empty"], check=True)
@@ -289,6 +306,7 @@ def test_G7_14_a_red_suite_with_the_tag_at_its_head_pushes_no_tag(tmp_path, case
     names what stopped it. A remote that refuses the tag's push: the tag stays here, the line names the one step to
     finish, and that step, run once the remote takes it, pushes the tag. The control, green with its line: the tag is
     made and pushed."""
+    need_git()
     remote, r = tmp_path / "remote.git", tmp_path / "repo"
     g = ["git", "-C", str(r), "-c", "user.name=t", "-c", "user.email=t@localhost"]
     subprocess.run(["git", "init", "-q", "--bare", str(remote)], check=True)
