@@ -16947,7 +16947,8 @@ def test_G4_159_a_session_whose_program_file_was_laid_down_again_still_moves(tmp
     sleep = shutil.which("sleep") or "/bin/sleep"
 
     def again(path):               # as Claude Code lays its file down: a new file, moved over the old one
-        shutil.copy2(sleep, f"{path}.new")
+        shutil.copyfile(sleep, f"{path}.new")    # not copy2: a Mac refuses its own programs' flags on a copy
+        os.chmod(f"{path}.new", 0o755)
         os.replace(f"{path}.new", path)
     prog, elsewhere = vers / "2.1.319", tmp_path / "2.1.319"
     again(prog), again(elsewhere)
