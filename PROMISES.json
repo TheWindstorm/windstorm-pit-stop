@@ -4066,7 +4066,7 @@
   {
    "id": "P384",
    "codon": "G4.159",
-   "issue": "",
+   "issue": 393,
    "owner": "maintainer",
    "first_ship_in": "0.6.5.3",
    "ship_in": "0.6.5.3",
