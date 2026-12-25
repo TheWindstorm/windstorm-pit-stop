@@ -127,6 +127,25 @@ def week_note(now=None):
             "before and after.")
 
 
+def herdr_note(now=None):
+    """G4.154 (row P372): once, after the restart helper first found sessions in Herdr by itself: what it does there and
+    the line that keeps it out. Never where restart.json has a "herdr" of the person's own by now."""
+    d = pc.read_json(pc.HERDR_FOUND, None)
+    if not isinstance(d, dict) or d.get("told") or type(d.get("sessions")) is not int:
+        return None
+    kept = pc.read_json(os.path.join(pc.STATE_DIR, "restart.json"), {})
+    try:
+        pc.write_json_atomic(pc.HERDR_FOUND, dict(d, told=int(now or time.time())))
+    except Exception:
+        return None   # cannot record it: do not say it, or it would repeat every turn
+    if not isinstance(kept, dict) or kept.get("herdr") is not None:
+        return None
+    n = d["sessions"]
+    return (f"Pit Stop: {n} of your sessions run{'s' if n == 1 else ''} in Herdr, and Pit Stop now moves "
+            f"{'it' if n == 1 else 'them'} onto each new Claude Code too, at a break, same conversation. To keep it out of "
+            f"Herdr, put \"herdr\": false in ~/.claude/pit-stop/restart.json.")
+
+
 def main():
     try:
         payload = json.loads(sys.stdin.read() or "{}")
@@ -165,7 +184,7 @@ def main():
         pc.append_log(LOG, f"session={key[:8]} ASK delivered ({a.get('ver')}->{a.get('newest')})")
         sys.stderr.write(ask_text(a) + "\n")
         return 2
-    note = week_note()
+    note = herdr_note() or week_note()
     if note:
         sys.stdout.write(json.dumps({"systemMessage": note}))
         return 0

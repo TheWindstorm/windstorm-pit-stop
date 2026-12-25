@@ -1029,13 +1029,13 @@ def age(path, now):
 def main():
     now = time.time()
     sessions, _ = pc.live_sessions()
-    newest = pc.newest_local_version()
+    newest = pc.newest_or_unknown(pc.newest_local_version(), sessions)      # G6.61
     try:
         panes = _rab().panes()
     except Exception:
         panes = None
     try:
-        herdr = _rab().herdr_targets(_rab().CFG)
+        herdr = _rab().herdr_map(_rab().CFG, sessions, panes or {})
     except Exception:
         herdr = None
     if "--write" in sys.argv:

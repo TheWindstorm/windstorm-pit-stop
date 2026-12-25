@@ -85,6 +85,7 @@ LANES = os.path.join(STATE_DIR, "lanes")           # one profile per session id
 FOLDERS = os.path.join(STATE_DIR, "folders")       # one profile per folder (0.1.x kept it in <folder>/.claude/pit-stop.json)
 ASKS = os.path.join(STATE_DIR, "asks")             # background-jobs asks waiting for a session's Stop hook
 SEEN = os.path.join(STATE_DIR, "seen")             # sessions whose Stop hook has run (the plugin is loaded there)
+HERDR_FOUND = os.path.join(STATE_DIR, "restart", "herdr-found.json")   # G4.154: the helper found sessions in Herdr by itself; the Stop hook says it once
 HOLD = os.path.join(STATE_DIR, "restart", "hold")  # G4.79: a restart hold, written by a person or another tool
 # Every name Pit Stop itself writes at the top of STATE_DIR (G12.10). A test holds it against the code. A log
 # rotates to "<name>.1"; a settings copy is "<name>.bak-pitstop-<UTC time>" (a later one in that second
@@ -563,9 +564,9 @@ COULD_NOT_TELL = "could not tell which Claude Code a new session starts"   # G6.
 
 
 def count_not_told(n):
-    """G6.42: how many sessions run, and that how many are on the newest could not be told, with the reason."""
+    """G6.42: how many sessions run, and that how many are on the newest could not be told, with the reason and the step."""
     return (f"{n} Claude Code session{'' if n == 1 else 's'} running; how many are on the newest could not be told "
-            f"({COULD_NOT_TELL}).")
+            f"({COULD_NOT_TELL}). To see it, open a new terminal and run: claude --version.")
 
 
 def versions_said(rows):
@@ -611,10 +612,20 @@ def newest_local_version(run_ok=True):
             return None
         kind = im.classify(real, link)
         if kind != "native":
-            return im.version_from_path(real, kind) or (im.version_by_running(link) if run_ok else None)
+            return im.version_from_path(real, kind) or (im.version_by_running(link) if run_ok or runs_mise(link) else None)   # mise: read, not run
     except Exception:   # noqa: BLE001 (not read: not told)
         return None
     return newest_installed_version() or im.version_from_path(real, "native") or (im.version_by_running(link) if run_ok else None)
+
+
+def newest_or_unknown(newest, sessions):
+    """G6.61 (row P371): NEWEST, or None where a session in a terminal here runs a newer Claude Code than that: then what
+    was read is a copy left from before, and which one a new session starts is not known. A session of an editor or a
+    desktop app does not count: such an app can bring a Claude Code of its own, which no terminal starts."""
+    if newest and any(vkey(s.get("version") or "") > vkey(newest) for s in sessions or ()
+                      if s.get("entrypoint") in (None, "cli")):
+        return None
+    return newest
 
 
 def fmt_k(n):

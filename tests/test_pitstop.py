@@ -3932,6 +3932,8 @@ def test_G8_13_the_list_says_a_sentence_that_is_true_for_every_skip(tmp_path, mo
     assert "dialog" in world([border, empty, border, "Do you want to proceed?", " 1. Yes"])
     assert "copy mode" in world(ok, mode="1")
     assert "backing off" in world(ok, mismatch={"n": 2, "at": now})
+    # rule (e) (G4.153, row P370) is meant to move this session, three days behind and 50 minutes quiet: off for this case
+    monkeypatch.setitem(rab.CFG, "behind_after", 30 * 86400)
     assert "needs:" in world(ok, tokens=600_000, ago=3000)       # cold, and the context is too big
 
 
@@ -5987,7 +5989,7 @@ def _undo_home(tmp_path, monkeypatch):
         else busctl_standin.answer(cmd, unit_dir=su.UNIT_DIR) if cmd[:1] == ["busctl"] else None))
     monkeypatch.setattr(su, "tmux_servers", lambda: {})
     monkeypatch.setattr(su, "on_mac", lambda: False)
-    monkeypatch.setattr(su.shutil, "which", lambda n: "/usr/bin/" + n)
+    monkeypatch.setattr(su.shutil, "which", lambda n, **k: None if n == "herdr" else "/usr/bin/" + n)     # no Herdr here
     monkeypatch.setattr(im, "machine", lambda *a, **k: (_ for _ in ()).throw(OSError("not read in a test")))
     monkeypatch.setattr(pc, "live_sessions", lambda *a, **k: ([], "registry"))
     monkeypatch.setattr(pc, "newest_local_version", lambda: None)
@@ -6307,6 +6309,7 @@ def test_G8_10_setup_fleet_says_the_same_and_changes_nothing(tmp_path, monkeypat
     rows = [{"name": n, "cwd": "/w", "pid": p, "startedAt": 1} for n, p in (("A", 1), ("B", 2), ("C", 3), ("D", 4))]
     monkeypatch.setattr(pc, "live_sessions", lambda *a, **k: (rows, "registry"))
     monkeypatch.setattr(su, "session_tty", lambda pid: f"t{pid}")
+    monkeypatch.setattr(pc, "running_build", lambda pid: ("native", "2.1.319"))        # G12.97 asks it of each session
     monkeypatch.setattr(su, "tmux_servers", lambda: {"lanes": {"t1", "t2", "t4"}, None: {"t3"}})
     monkeypatch.setattr(sys, "argv", ["setup.py", "--fleet", "--apply", "--no-tune-now", "--no-auto-tune", "--no-self-update"])
     for cfg, want in (({"allow_names": ["A"], "deny_names": ["D"], "tmux_socket": "lanes"}, "1 running session(s) are not on allow_names in restart.json: B."),
@@ -7945,10 +7948,11 @@ def test_G4_36_herdr_is_opt_in_tmux_wins_and_a_missing_herdr_changes_nothing(tmp
     monkeypatch.setattr(rab.subprocess, "run", run)
     monkeypatch.setattr(shutil, "which", lambda n: None)
     monkeypatch.setenv("HOME", str(tmp_path))                         # no ~/.local/bin/herdr
-    # off unless switched on: missing key, false, null; nothing is run
+    # false (or anything that is no path) is off; with no key and no herdr here nothing is run either (G4.154)
+    monkeypatch.setattr(rab, "HERDR_PLACES", ("~/.local/bin",))
     for cfg in ({}, {"herdr": False}, {"herdr": None}, {"herdr": ""}):
         assert rab.herdr_bin(cfg) is None and rab.herdr_targets(cfg) == {}
-    assert calls == [] and rab.CFG["herdr"] is False
+    assert calls == [] and rab.CFG["herdr"] is None
     # true: PATH first, then ~/.local/bin/herdr; a path is used as given
     assert rab.herdr_bin({"herdr": True}) is None
     local = tmp_path / ".local" / "bin" / "herdr"
@@ -7980,13 +7984,67 @@ def test_G4_36_herdr_is_opt_in_tmux_wins_and_a_missing_herdr_changes_nothing(tmp
     monkeypatch.setattr(rab, "maybe_reload", lambda *a: None)
     seen = []
     monkeypatch.setattr(rab, "handle", lambda s, newest, target, now, counts: seen.append((s["name"], target)))
-    rab.CFG.pop("herdr")                                                 # the key missing from restart.json
+    rab.CFG["herdr"] = False
     rab.main()
     assert seen == [("In Tmux", "tm:0.0")]
     rab.CFG["herdr"] = True
     seen.clear()
     rab.main()
     assert seen == [("In Herdr", "herdr://w1:p3"), ("In Tmux", "tm:0.0")]
+
+
+def test_G4_152_a_herdr_pane_with_no_session_id_is_found_by_its_process(tmp_path, monkeypatch):
+    # the shape of `herdr agent list` and `herdr pane process-info --pane P` of herdr 0.9.5, names and numbers replaced
+    rab = _rab(tmp_path, monkeypatch)
+    listed = {"result": {"agents": [{"agent": "claude", "pane_id": f"w1:p{n}"} for n in range(1, 7)] + [{"agent": "codex", "pane_id": "w1:p8"},
+              {"agent": "claude", "pane_id": "w1:p9", "agent_session": {"value": SID + "09"}}]}}
+    front = {"w1:p1": [("tmux: client", 11)], "w1:p2": [("claude", 102), ("gh", 7)], "w1:p3": [("claude", 103)], "w1:p4": [("claude", 103)],
+             "w1:p5": [("claude", 105), ("claude", 106)], "w1:p6": "no answer"}
+    asked, mine = [], {102, 103, 105, 106, 107}
+
+    def run(argv, **k):
+        if argv[1:] == ["agent", "list"]:
+            return _Run(json.dumps(listed))
+        assert argv[1:4] == ["pane", "process-info", "--pane"], argv
+        asked.append(argv[4])
+        rows = front[argv[4]]
+        return _Run(rows if isinstance(rows, str) else json.dumps({"result": {"process_info": {
+            "foreground_processes": [{"name": n, "pid": p} for n, p in rows], "pane_id": argv[4], "shell_pid": 5}, "type": "pane_process_info"}}))
+    monkeypatch.setattr(rab.subprocess, "run", run)
+    monkeypatch.setattr(rab, "pid_tty", lambda pid: f"/dev/pts/{pid}")
+    monkeypatch.setattr(rab, "mine_and_claude", lambda pid: pid in mine)
+    at = lambda pid, sid: dict(_sess(name=f"s{pid}"), sessionId=SID + sid, pid=pid)      # noqa: E731
+    every = [at(102, "02"), at(103, "03"), at(105, "05"), at(106, "06"), at(107, "07"), at(109, "09")]
+    cfg, got = {"herdr": "/opt/h"}, {SID + "09": "herdr://w1:p9"}
+    # one pane, one number of a session's own record: found. Two panes with one number, two sessions in one pane, no pane, no answer: not
+    assert rab.herdr_by_process(rab.herdr_targets(cfg), every, {}) == dict(got, **{SID + "02": "herdr://w1:p2"})
+    assert asked == [f"w1:p{n}" for n in range(1, 7)]
+    # a number that is no Claude Code of this user: left alone. Two records with one number: neither
+    mine.clear()
+    assert rab.herdr_by_process(rab.herdr_targets(cfg), every, {}) == got
+    mine.add(102)
+    assert rab.herdr_by_process(rab.herdr_targets(cfg), every[:1] + [at(102, "12")], {}) == {SID + "09": "herdr://w1:p9"}
+    # tmux comes first, and where every session has its pane Herdr is asked nothing more; the same where it is off
+    asked.clear()
+    assert rab.herdr_by_process(rab.herdr_targets(cfg), every, {f"/dev/pts/{s['pid']}": "tm:0.0" for s in every}) == got and asked == []
+    assert rab.herdr_by_process(rab.herdr_targets({"herdr": False}), every, {}) == {} and asked == []
+    # no more than HERDR_ASK seconds in all
+    monkeypatch.setattr(rab, "HERDR_ASK", -1)
+    assert rab.herdr_by_process(rab.herdr_targets(cfg), every, {}) == got and asked == []
+
+
+def test_G4_152_only_a_claude_code_of_this_user_counts(tmp_path, monkeypatch):
+    if sys.platform == "win32":            # no Herdr road there: the helper on Windows types into the window itself
+        return
+    rab = _rab(tmp_path, monkeypatch)
+    import install_method
+    me = os.getpid()
+    assert rab.mine_and_claude(me) is False                     # this Python is no Claude Code
+    monkeypatch.setattr(install_method, "program_of", lambda pid: "/x/claude")
+    assert rab.mine_and_claude(me) is True and rab.mine_and_claude("no number") is False and rab.mine_and_claude(2 ** 30) is False
+    real = os.getuid()
+    monkeypatch.setattr(rab.os, "getuid", lambda: real + 1)     # another user's
+    assert rab.mine_and_claude(me) is False
 
 
 def _fake_herdr(rab, monkeypatch, box, echo=None):
@@ -13929,6 +13987,7 @@ def test_G12_78_setup_run_inside_a_named_tmux_server_names_that_server(tmp_path,
             [{"name": f"S{i}", "pid": 100 + i, "sessionId": f"s{i}", "version": "2.1.345", "cwd": "/w"}
              for i in range(len(ttys))], "registry"))
         monkeypatch.setattr(su_, "session_tty", lambda pid: ttys[int(pid) - 100] if pid else None)
+        monkeypatch.setattr(pc, "running_build", lambda pid: ("native", "2.1.345"))   # a made-up process id can be a real one here
         before = su_.run
 
         def run(cmd, timeout=30, env=None):
@@ -14009,6 +14068,7 @@ def test_G12_37_a_new_restart_json_names_a_tmux_server_only_when_read(tmp_path, 
             [{"name": f"S{i}", "pid": 100 + i, "sessionId": f"s{i}", "version": "2.1.345", "cwd": "/w"}
              for i in range(len(ttys))], "registry"))
         monkeypatch.setattr(su_, "session_tty", lambda pid: ttys[int(pid) - 100] if pid else None)
+        monkeypatch.setattr(pc, "running_build", lambda pid: ("native", "2.1.345"))   # a made-up process id can be a real one here
         before = su_.run
 
         def run(cmd, timeout_=30, env=None):
@@ -15988,7 +16048,7 @@ def _fleet(tmp_path, monkeypatch, n=61, version="2.1.319", newest="2.1.322"):
                  "read_hold": lambda now: None}.items():
         monkeypatch.setattr(pc, k, v)
     for k, v in {"LIVE": True, "panes": lambda: {str(1000 + i): f"%{i}" for i in range(n)}, "pid_tty": lambda pid: str(pid),
-                 "judged_newest": lambda native: native, "screen": lambda t, escapes=False: w.shows.get(t, clean), "type_line": type_line,
+                 "judged_newest": lambda: newest, "screen": lambda t, escapes=False: w.shows.get(t, clean), "type_line": type_line,
                  "pane_in_mode": lambda t: False, "ctx_and_idle": lambda s: (50_000, 4000), "last_compact_age": lambda p, now=None: None,
                  "confirm_restart": lambda s, newest, wait=150, target=None: True, "usage_limit": lambda now: ("not at a limit", ""),
                  "process_id": lambda pid: [pid, "1", version], "notify": w.notes.append, "herdr_targets": lambda cfg: {},
@@ -16699,3 +16759,292 @@ def test_G2_51_a_deny_paths_entry_that_cannot_be_read_holds(tmp_path, monkeypatc
     assert at.main() == 0
     assert (state / "autotune.log").read_text(encoding="utf-8").splitlines()[-1].endswith(
         f"{W}: left out: {unread.format(W)}; nothing was written")
+
+
+def test_G4_153_a_session_long_behind_moves_after_ten_quiet_minutes(tmp_path, monkeypatch):
+    """Row P370 (seen 2026-12-24 on a Linux machine: a session of 311,672 tokens that a message wakes every 15 to 20
+    minutes stood behind, because a big session had to be quiet for an hour). Once a newer Claude Code has been here for
+    two hours, ten quiet minutes are enough at any context size. What else keeps a session as it is stays."""
+    import pitstop_common as pc
+    rab, typed = _live(tmp_path, monkeypatch, ctx=311_672, idle=660)
+    cfg = dict(rab._DEFAULTS)
+    assert (cfg["behind_after"], cfg["behind_idle"]) == (7200, 600)
+    at = lambda st="idle", idle=660, age=7200, c=cfg: rab.at_a_break(st, idle, 311_672, None, c, False, idle, age)   # noqa: E731
+    assert at() == (True, "behind for 120 min and idle 660s, at any context size")
+    assert at(idle=599)[0] is False and at(age=7199)[0] is False
+    assert at(age=None)[0] is False and "or behind for 7200s and idle >= 600s" in at(age=None)[1]       # not known: no short wait
+    assert at(st="busy")[0] is False and at(st="waiting")[0] is False
+    assert at(c=dict(cfg, behind_after=86400))[0] is False                                              # the person's own number
+    # the helper itself: the age is read from the newer version's own file; compaction first stays where the cache is warm
+    now = time.time()
+    monkeypatch.setitem(rab.CFG, "compact_before_restart", False)
+    for since, status, want in ((now - 3 * 3600, "idle", ["/restart"]), (now - 3600, "idle", []), (None, "idle", []),
+                                (now - 3 * 3600, "busy", [])):
+        typed.clear()
+        for f in os.listdir(os.path.join(rab.BASE, "state")):
+            os.remove(os.path.join(rab.BASE, "state", f))
+        monkeypatch.setattr(pc, "behind_since", lambda ver, since=since: since)
+        rab.handle(dict(_sess(status=status), statusUpdatedAt=(now - 660) * 1000), "2.1.322", "%1", now,
+                   {"restart": 0, "compact": 0, "reload": 0})
+        assert typed == want, (since and now - since, status, typed)
+
+
+def test_G6_61_a_leftover_copy_is_never_called_the_newest(tmp_path, monkeypatch):
+    """Row P371 (seen 2026-12-24 on a Linux machine with Pit Stop 0.6.4.1: mise at 2.1.357, one session on 2.1.356, an
+    old native folder with 2.1.322; the list said 1 of 1 sessions are on the newest Claude Code (2.1.322)). What a new
+    session starts is judged by, or said as not known; an old folder never takes its place, in a dry run either."""
+    if sys.platform == "win32":            # mise's shim is a file of another kind there; G6.35 has its own test
+        return
+    import install_method as im
+    import needs_you as ny
+    import pitstop_common as pc
+    rab = _rab(tmp_path, monkeypatch)
+    home = tmp_path / "home"
+    data = home / ".local" / "share" / "mise"
+    for v in ("2.1.356", "2.1.357"):
+        (data / "installs" / "claude" / v).mkdir(parents=True)
+        (data / "installs" / "claude" / v / "claude").write_text("x")
+    (home / "bin").mkdir()
+    (home / "bin" / "mise").write_text("#!/bin/sh\nexit 9\n")
+    (home / "bin" / "mise").chmod(0o755)
+    (data / "shims").mkdir()
+    (data / "shims" / "claude").symlink_to(home / "bin" / "mise")
+    runs = str(data / "installs" / "claude" / "2.1.356" / "claude")
+    monkeypatch.setattr(pc, "HOME", str(home))
+    monkeypatch.setattr(im, "tool_pin", lambda method, folder=None: (None, "latest"))
+    monkeypatch.setattr(im, "kept_claude", lambda path=None: ("none", None, "none kept"))
+    monkeypatch.setattr(im, "_places", lambda path_env=None: [str(data / "shims" / "claude")])
+    monkeypatch.setattr(im, "session_programs", lambda program=None: ([runs], 0, None))
+    monkeypatch.setattr(im.subprocess, "run", lambda *a, **k: (_ for _ in ()).throw(AssertionError(f"ran {a}")))
+    monkeypatch.setattr(pc, "newest_installed_version", lambda: "2.1.322")             # the old native folder
+    here = [_sess(version="2.1.356")]
+    for live in (True, False):
+        monkeypatch.setattr(rab, "LIVE", live)
+        assert rab.judged_newest() == "2.1.357", live
+    # which claude a new session starts cannot be read: not known, never the old folder's number
+    monkeypatch.setattr(pc, "newest_local_version", lambda run_ok=True: None)
+    assert rab.judged_newest() is None and pc.newest_or_unknown(None, here) is None
+    # what was read is older than what a session here runs: a leftover, so not known either
+    monkeypatch.setattr(pc, "newest_local_version", lambda run_ok=True: "2.1.322")
+    told = lambda rows: pc.newest_or_unknown(rab.judged_newest(), rows)      # noqa: E731
+    assert told(here) is None and told([_sess(version="2.1.322")]) == "2.1.322" and told([_sess(version=None)]) == "2.1.322"
+    said = ny.render(ny.collect(here, told(here), 1_800_000_000), 1_800_000_000)
+    assert "sessions are on the newest" not in said and "2.1.322" not in said and pc.COULD_NOT_TELL in said, said
+    assert "To see it, open a new terminal and run: claude --version." in said, said                  # and the one step
+
+
+def test_G6_61_a_newer_session_never_stops_the_moves_of_the_others(tmp_path, monkeypatch, capsys):
+    """Row P371 (found by reading the code): an editor or a desktop app can carry a Claude Code of its own, newer than what
+    a terminal starts; it says nothing about the terminals. And a terminal on a newer one than was read means only that
+    "on the newest" is not known: those behind what was read are moved all the same, never left for one session's sake."""
+    import needs_you as ny
+    import pitstop_common as pc
+    rab, typed = _live(tmp_path, monkeypatch, ctx=60_000, idle=7200)
+    for k, v in {"compact_before_restart": False, "plugin_updates": "off", "fleet_tune": False, "needs_you": False, "herdr": False, "max_per_run": 9}.items():
+        monkeypatch.setitem(rab.CFG, k, v)
+    monkeypatch.setattr(rab, "screen", lambda t, escapes=False: ["❯ "])        # after a restart the box is read
+    monkeypatch.setattr(pc, "newest_local_version", lambda run_ok=True: "2.1.322")
+    monkeypatch.setattr(pc, "newest_installed_version", lambda: "2.1.322")
+    monkeypatch.setattr(rab, "pid_tty", lambda pid: f"t{pid}")
+    monkeypatch.setattr(rab, "process_id", lambda pid: [pid, "9", "2.1.319"])       # made-up numbers: no process of this computer
+    monkeypatch.setattr(sys, "argv", ["x"])
+    two = [dict(_sess(version="2.1.319", name=f"Lane {i}"), sessionId=f"s{i}", pid=20 + i, entrypoint=e) for i, e in enumerate(("cli", None))]
+    monkeypatch.setattr(rab, "panes", lambda: {"t20": "%0", "t21": "%1", "t22": "%2"})
+    told = []
+    monkeypatch.setattr(rab, "leave_status", lambda sessions, newest, *a, **k: told.append(newest))
+    for kind, known in (("claude-vscode", "2.1.322"), ("claude-desktop", "2.1.322"), ("cli", None), (None, None)):
+        here = two + [dict(_sess(version="2.1.330", name="Newer"), sessionId="app", pid=22, entrypoint=kind)]
+        assert pc.newest_or_unknown(rab.judged_newest(), here) == known, kind
+        monkeypatch.setattr(pc, "live_sessions", lambda *a, **k: (here, "registry"))
+        shutil.rmtree(rab.BASE, ignore_errors=True)
+        for d in ("state", "ok"):
+            os.makedirs(os.path.join(rab.BASE, d))
+        typed.clear()
+        told.clear()
+        rab.main()
+        assert typed == ["/restart", "/restart"] and told == [known], (kind, typed, told, capsys.readouterr().out)
+        d = ny.collect(here, known, 1_800_000_000)
+        assert (d["on_newest"], d["total"]) == (1 if known else None, 3), d
+
+
+def _herdr_world(tmp_path, monkeypatch, capsys, panes, sessions, tmux=(), kept=None, answers=True):
+    """A made home for setup --fleet where Herdr is there. PANES: {session id: pane}; SESSIONS: how many run (s0, s1, ...);
+    TMUX: the numbers of those in the tmux server "lanes"; KEPT: a restart.json already there."""
+    h, go = _fleet_home(tmp_path, monkeypatch, capsys)
+    su, pc = h["su"], h["pc"]
+    import restart_at_break as rab
+    rows = [{"name": f"S{i}", "pid": 100 + i, "sessionId": f"s{i}", "version": "2.1.345", "cwd": "/w"} for i in range(sessions)]
+    monkeypatch.setattr(pc, "live_sessions", lambda *a, **k: (rows, "registry"))
+    monkeypatch.setattr(pc, "running_build", lambda pid: ("native", "2.1.345"))
+    monkeypatch.setattr(su, "session_tty", lambda pid: f"/dev/pts/{pid}")
+    monkeypatch.setattr(su, "tmux_servers", lambda: {"lanes": {f"/dev/pts/{100 + i}" for i in tmux}} if tmux else {})
+    monkeypatch.setattr(rab, "herdr_bin", lambda cfg: "/usr/bin/herdr" if cfg.get("herdr") else None)
+    asked = []
+
+    def run(argv, **k):
+        asked.append(argv)
+        if not answers:
+            raise subprocess.TimeoutExpired(argv, 20)
+        return _Run(json.dumps({"result": {"agents": [{"agent": "claude", "pane_id": p, "agent_session": {"value": s}}
+                                                      for s, p in panes.items()]}}))
+    monkeypatch.setattr(rab.subprocess, "run", run)
+    rj = os.path.join(str(h["st"]), "restart.json")
+    if kept is not None:
+        with open(rj, "w") as f:
+            json.dump(kept, f)
+    return h, go, rj, asked
+
+
+def test_G12_96_setup_finds_sessions_in_herdr_as_it_finds_those_in_tmux(tmp_path, monkeypatch, capsys):
+    """Row P368 (seen 2026-12-24 on a Mac: four sessions, all in Herdr panes; setup said "0 of 4 session(s) run in tmux",
+    never named Herdr and ended "fleet mode is set up", for a helper that would have reached nobody). Setup asks Herdr
+    too; a new restart.json switches it on and the plan says so; a file already there is never rewritten."""
+    if sys.platform == "win32":            # fleet mode is not offered on Windows (G6.29)
+        return
+    four = {f"s{i}": f"w1:p{i}" for i in range(4)}
+    h, go, rj, asked = _herdr_world(tmp_path / "new", monkeypatch, capsys, four, 4)
+    rc, out, tb = go("--fleet")
+    assert tb == "" and rc == 0 and not os.path.exists(rj), (rc, tb)
+    assert "4 of 4 session(s) run in Herdr panes, in no tmux pane" in out and "herdr = True (it may type into" in out, out
+    assert "reaches 4 of 4 running session(s)" in out and "not reached" not in out, out
+    rc, out, tb = go("--fleet", "--apply")
+    assert tb == "" and rc == 0 and json.load(open(rj))["herdr"] is True and "fleet mode is set up" in out, (rc, out, tb)
+    assert asked and all(a == ["/usr/bin/herdr", "agent", "list"] for a in asked), asked          # read only
+    # a file already there: left byte for byte. "herdr": false is the person's word, and the line to put in is named;
+    # with the line in it, all are reached; with no "herdr" in it, see G4.154
+    h, go, rj, _ = _herdr_world(tmp_path / "kept", monkeypatch, capsys, four, 4, kept={"allow_names": [], "herdr": False})
+    before = open(rj).read()
+    rc, out, tb = go("--fleet", "--apply")
+    assert tb == "" and open(rj).read() == before and 'put this in it: "herdr": true' in out and rc == 1, (rc, out, tb)
+    h, go, rj, _ = _herdr_world(tmp_path / "on", monkeypatch, capsys, four, 4, kept={"herdr": True})
+    rc, out, tb = go("--fleet", "--apply")
+    assert tb == "" and rc == 0 and "put this in it" not in out and "reaches 4 of 4" in out, (rc, out, tb)
+    # herdr where the timer would not find it: its full path is written
+    h, go, rj, _ = _herdr_world(tmp_path / "far", monkeypatch, capsys, four, 4)
+    monkeypatch.setattr(sys.modules["restart_at_break"], "herdr_bin", lambda cfg: "/opt/far/herdr" if cfg.get("herdr") else None)
+    rc, out, tb = go("--fleet", "--apply")
+    assert tb == "" and json.load(open(rj))["herdr"] == "/opt/far/herdr", (out, tb)
+    # no session in Herdr, or all in tmux: nothing is switched on; a Herdr with no answer is said
+    h, go, rj, asked = _herdr_world(tmp_path / "tmux", monkeypatch, capsys, {}, 2, tmux=(0, 1))
+    rc, out, tb = go("--fleet", "--apply")
+    assert tb == "" and "herdr" not in json.load(open(rj)) and "Herdr" not in out and asked == [], (out, tb)
+    h, go, rj, _ = _herdr_world(tmp_path / "silent", monkeypatch, capsys, four, 4, answers=False)
+    rc, out, tb = go("--fleet")
+    assert tb == "" and "setup could not ask it for its panes" in out and "herdr = " not in out, (out, tb)
+
+
+def test_G4_154_herdr_is_looked_for_without_a_setting(tmp_path, monkeypatch, capsys):
+    """Row P372 (seen 2026-12-24 on a Mac: fleet mode's restart.json, written before Pit Stop knew Herdr, had no "herdr",
+    so an update alone reached none of its four sessions). With no "herdr" in the file a session in no tmux pane is
+    looked for in Herdr; the pane is used only where the process Herdr names there is the session's own. False is off.
+    The first run that finds one leaves a note, which the Stop hook says once."""
+    if sys.platform == "win32":            # fleet mode is not offered on Windows (G6.29)
+        return
+    rab = _rab(tmp_path, monkeypatch)
+    import pitstop_common as pc
+    monkeypatch.setenv("HOME", str(tmp_path))
+    monkeypatch.setattr(rab, "HERDR_PLACES", ("~/.local/bin",))
+    real = shutil.which
+    monkeypatch.setattr(shutil, "which", lambda n, *a, **k: None if n == "herdr" else real(n, *a, **k))
+    monkeypatch.setattr(pc, "newest_installed_version", lambda: "2.1.322")
+    monkeypatch.setattr(pc, "newest_local_version", lambda run_ok=True: "2.1.322")
+    sess = [dict(_sess(name="In Tmux"), sessionId="s1", pid=11), dict(_sess(name="In Herdr"), sessionId="s2", pid=12),
+            dict(_sess(name="Behind A Tmux"), sessionId="s3", pid=13)]
+    monkeypatch.setattr(rab, "panes", lambda: {"/dev/pts/11": "%1"})
+    monkeypatch.setattr(rab, "pid_tty", lambda pid: f"/dev/pts/{pid}")
+    monkeypatch.setattr(rab, "mine_and_claude", lambda pid: True)
+    monkeypatch.setattr(rab, "maybe_reload", lambda *a: None)
+    # pane p3 shows a tmux of another server: Herdr gives it s3's id, but its process is tmux (99), so no key goes there
+    procs = {"w1:p2": 12, "w1:p3": 99}
+    agents = [{"agent": "claude", "pane_id": p, "agent_session": {"value": s}} for p, s in (("w1:p2", "s2"), ("w1:p3", "s3"))]
+    calls, up = [], [True]
+
+    started = subprocess.run
+
+    def run(argv, **k):
+        if not str(argv[0]).endswith("herdr"):
+            return started(argv, **k)
+        calls.append(argv[1:3])
+        if not up[0]:
+            return _Run('{"error":{"code":"server_not_running"}}', 1)
+        if argv[1] == "agent":
+            return _Run(json.dumps({"result": {"agents": agents}}))
+        return _Run(json.dumps({"result": {"process_info": {"foreground_processes": [{"pid": procs[argv[-1]]}]}}}))
+    monkeypatch.setattr(rab.subprocess, "run", run)
+    seen = []
+    monkeypatch.setattr(rab, "handle", lambda s, newest, target, now, counts: seen.append((s["name"], target)))
+
+    def go(cfg, live=False, only=None):
+        monkeypatch.setattr(pc, "live_sessions", lambda *a, **k: ([s for s in sess if only is None or s["name"] in only], "registry"))
+        monkeypatch.setattr(rab, "CFG", dict(rab._DEFAULTS, plugin_updates="off", fleet_tune=False, needs_you=False, **cfg))
+        monkeypatch.setattr(rab, "LIVE", live)
+        monkeypatch.setattr(sys, "argv", ["x"])
+        seen.clear()
+        calls.clear()
+        capsys.readouterr()
+        rab.main()
+        return dict(seen), capsys.readouterr().out
+    # no herdr here: as before, and nothing is said of it
+    got, out = go({})
+    assert got == {"In Tmux": "%1"} and calls == [] and "herdr:" not in out, (got, out)
+    b = tmp_path / ".local" / "bin" / "herdr"
+    b.parent.mkdir(parents=True)
+    b.write_text("#!/bin/sh\n")
+    b.chmod(0o755)
+    # an old file without the key: found, by its process only
+    got, out = go({})
+    assert got == {"In Tmux": "%1", "In Herdr": "herdr://w1:p2"}, (got, out)
+    assert not os.path.exists(pc.HERDR_FOUND)                                         # a dry run writes nothing
+    # false is off, always; allow and deny lists stay as they are; all in tmux: Herdr is not asked
+    assert go({"herdr": False})[0] == {"In Tmux": "%1"} and calls == []
+    assert go({}, only=("In Tmux",))[0] == {"In Tmux": "%1"} and calls == []
+    # Herdr is there and does not run: no line in every run's log
+    up[0] = False
+    got, out = go({})
+    assert got == {"In Tmux": "%1"} and calls == [["agent", "list"]] and "herdr:" not in out, (calls, out)
+    up[0] = True
+    # the first live run that finds one leaves the note; a session the lists leave out counts for nothing
+    go({"deny_names": ["In Herdr"]}, live=True)
+    assert not os.path.exists(pc.HERDR_FOUND)
+    got, out = go({}, live=True)
+    d = json.load(open(pc.HERDR_FOUND))
+    assert (d["sessions"], d["told"]) == (1, None) and "found in Herdr panes" in open(rab.LOG).read(), d
+    # the Stop hook says it once, in the chat, with the line that switches it off
+    home = os.environ["CLAUDE_CONFIG_DIR"]
+    code, out, err = _run("stop_pit_stop.py", {"session_id": "x1"}, tmp_path, {"CLAUDE_CONFIG_DIR": home})
+    said = json.loads(out)["systemMessage"]
+    assert code == 0 and "1 of your sessions runs in Herdr" in said and '"herdr": false in ~/.claude/pit-stop/restart.json' in said, (out, err)
+    assert "Herdr" not in _run("stop_pit_stop.py", {"session_id": "x1"}, tmp_path, {"CLAUDE_CONFIG_DIR": home})[1]
+    told = open(pc.HERDR_FOUND).read()
+    go({}, live=True)
+    assert open(pc.HERDR_FOUND).read() == told
+    # a "herdr" of the person's own by then: nothing is said
+    json.dump({"at": 1, "sessions": 1, "told": None}, open(pc.HERDR_FOUND, "w"))
+    json.dump({"herdr": False}, open(os.path.join(pc.STATE_DIR, "restart.json"), "w"))
+    assert "Herdr" not in _run("stop_pit_stop.py", {"session_id": "x1"}, tmp_path, {"CLAUDE_CONFIG_DIR": home})[1]
+
+
+def test_G12_97_setup_says_how_many_sessions_it_reaches_and_names_the_others(tmp_path, monkeypatch, capsys):
+    """Row P369 (seen 2026-12-24 on the same Mac). Setup ends with how many of the running sessions the helper reaches and
+    names each other one with its reason; "fleet mode is set up" is never printed where it reaches none of them."""
+    if sys.platform == "win32":            # fleet mode is not offered on Windows (G6.29)
+        return
+    for apply in ((), ("--apply",)):
+        h, go, rj, _ = _herdr_world(tmp_path / f"none{len(apply)}", monkeypatch, capsys, {}, 3)
+        rc, out, tb = go("--fleet", *apply)
+        assert tb == "" and rc == len(apply) and "fleet mode is set up" not in out, (rc, out, tb)
+        assert "reaches 0 of 3 running session(s):" in out and out.count("it runs in no tmux pane and no Herdr pane") == 3, out
+    assert "Fleet mode is NOT of use yet" in out, out
+    # one of each kind: in tmux, left out by the file, in Herdr with the file's no, no pane, not the native build
+    h, go, rj, _ = _herdr_world(tmp_path / "mixed", monkeypatch, capsys, {"s2": "w1:p2"}, 5, tmux=(0, 1, 4),
+                                kept={"tmux_socket": "lanes", "deny_names": ["S1"], "herdr": False})
+    monkeypatch.setattr(h["pc"], "running_build", lambda pid: ("other", "node") if pid == 104 else ("native", "2.1.345"))
+    rc, out, tb = go("--fleet", "--apply")
+    assert tb == "" and rc == 0 and "fleet mode is set up" in out and "reaches 1 of 5 running session(s):" in out, (rc, out, tb)
+    for line in ("not reached: S1: restart.json leaves it out", 'not reached: S2: it runs in a Herdr pane, and restart.json keeps Pit Stop out of Herdr ("herdr": false)',
+                 "not reached: S3: it runs in no tmux pane and no Herdr pane", "not reached: S4: it runs node, not Anthropic's native install"):
+        assert line in out, (line, out)
+    # no session runs: as before
+    h, go, rj, _ = _herdr_world(tmp_path / "empty", monkeypatch, capsys, {}, 0)
+    rc, out, tb = go("--fleet", "--apply")
+    assert tb == "" and rc == 0 and "fleet mode is set up" in out and "reaches" not in out, (rc, out, tb)

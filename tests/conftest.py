@@ -52,8 +52,8 @@ os.environ.update(HOME=os.path.join(_SESSION_TMP, "home"), USERPROFILE=os.path.j
                   APPDATA=os.path.join(_SESSION_TMP, "home", "AppData", "Roaming"),
                   LOCALAPPDATA=os.path.join(_SESSION_TMP, "home", "AppData", "Local"), CLAUDE_CONFIG_DIR=os.path.join(_SESSION_TMP, "home", ".claude"),
                   TMUX_TMPDIR=os.path.join(_SESSION_TMP, "tmux"))
-for _k in ("XDG_RUNTIME_DIR", "DBUS_SESSION_BUS_ADDRESS", "TMUX", "TMUX_PANE"):
-    os.environ.pop(_k, None)
+for _k in ["XDG_RUNTIME_DIR", "DBUS_SESSION_BUS_ADDRESS", "TMUX", "TMUX_PANE"] + [k for k in os.environ if k.startswith("HERDR_")]:
+    os.environ.pop(_k, None)        # a Herdr of this account is reached by its own lines or by the home: the run has neither
 # Windows keeps its temporary folder inside the home (AppData\Local\Temp): the run's own temporary files, pytest's
 # included, go inside the run's folder instead, so none of them is made in the real home.
 _RUN_TEMP = os.path.join(_SESSION_TMP, "tmp")
@@ -83,6 +83,17 @@ for _n in _SYSTEM:
             # never its arguments (%*): Command Prompt would read an & or a | in them as its own
             _f.write(f"@echo rule 17 stub: {_n} (a test brings its own {_n}) 1>&2\n@exit /b 97\n")
 os.environ["PATH"] = _STUBS + os.pathsep + os.environ.get("PATH", "")
+# Herdr is looked for without a setting (G4.154): the one of the machine running the suite is not there for it; a test
+# brings its own, as a file in its folder or by its own shutil.which.
+_which = shutil.which
+
+
+def _which_but_herdr(cmd, *a, **k):
+    found = _which(cmd, *a, **k)
+    return None if found and cmd == "herdr" and not os.path.realpath(found).startswith(os.path.realpath(_SESSION_TMP) + os.sep) else found
+
+
+shutil.which = _which_but_herdr
 # What the guard watches: the WHOLE real home and the real tmux folder, less the checkout under test, this run's own
 # temporary folder and Python's own libraries (its prefixes and the user site). A place left out is never the home
 # itself or a folder above it, nor one holding the home's .claude, .config or Library/LaunchAgents.
