@@ -3953,7 +3953,7 @@
   {
    "id": "P363",
    "codon": "G4.118",
-   "issue": "",
+   "issue": 379,
    "owner": "maintainer",
    "first_ship_in": "0.6.5.1",
    "ship_in": "0.6.5.1",
@@ -3967,7 +3967,7 @@
   {
    "id": "P365",
    "codon": "G4.150",
-   "issue": "",
+   "issue": 380,
    "owner": "maintainer",
    "first_ship_in": "0.6.5.1",
    "ship_in": "0.6.5.1",
