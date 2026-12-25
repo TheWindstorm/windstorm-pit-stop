@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.6.5.3 (2026-12-25)
+
+Fleet mode, one cause:
+- **A session whose program file was replaced is moved like any other** (G4.159, row P384; Linux). Claude Code can lay its own program file down again while sessions run it. Linux then says of each of them that its file is deleted, and Pit Stop took that for "removed" and typed nothing: on one machine 92 of 94 sessions would have missed the next release, and status did not say so. Now the file's place in Claude Code's own versions folder counts. `/restart` was seen in one real signed-in session whose file was replaced, on Linux, 2026-12-25, with no newer version there: the same conversation came back, on the file that is there now. The move onto a newer version from there is not seen yet. Where the file is gone and none stands in its place, Pit Stop still types nothing, and status now names the session before a newer version comes.
+
 ## 0.6.5.2 (2026-12-25)
 
 Fleet mode (four reasons why sessions stayed on an old Claude Code, each seen on a machine of ours on 2026-12-24; the fixes are tested, not yet seen on a machine):

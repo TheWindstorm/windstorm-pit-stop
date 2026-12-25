@@ -979,8 +979,10 @@ def mac_program(pid):
 
 def running_build(pid):
     """G2.37: what a session's own process runs, read from the process, not from what is installed on disk.
-    (kind, what): ("native", "2.1.332") for Anthropic's native install, its program file there; ("gone", path) when
-    the program file it runs was removed since it started; ("other", name) only when the program file itself is
+    (kind, what): ("native", "2.1.332") for Anthropic's native install, its program file there, or taken away and a file laid
+    down again at the same place in Claude Code's versions folder (G4.159: the place says which build it is; Linux, whose
+    /proc says "(deleted)"); ("gone", path) when the program file it runs was removed since it started and none that can be
+    run stands there again; ("other", name) only when the program file itself is
     another program (an npm build runs as node); ("unread", why) when the process could not be read; ("untold", why)
     on macOS when its program file could not be read (G2.45: never "other" from what it was started by). Linux reads
     /proc/<pid>/exe; macOS (no /proc) reads the program file with lsof."""
@@ -1007,10 +1009,19 @@ def running_build(pid):
     path = exe[: -len(" (deleted)")] if deleted else exe
     if not os.path.isabs(path):   # G2.45: a name with no path is not a program file
         return "untold", f"the process showed only {path!r}"
-    if deleted or not os.path.exists(path):
-        return "gone", path
     base = os.path.basename(path)
     slashed = path.replace(os.sep, "/")
+    if deleted:
+        try:
+            st = os.stat(path) if NATIVE_VERSIONS in slashed else None
+        except (FileNotFoundError, NotADirectoryError):
+            st = None
+        except OSError as e:
+            return "unread", type(e).__name__
+        if st is None or not stat.S_ISREG(st.st_mode) or not os.access(path, os.X_OK):
+            return "gone", path
+    elif not os.path.exists(path):
+        return "gone", path
     if NATIVE_VERSIONS in slashed and re.fullmatch(r"\d+\.\d+\.\d+", base):
         return "native", base
     if NATIVE_VERSIONS in slashed:   # G2.50: a program inside the versions folder (macOS bundles from 2.1.350)

@@ -407,6 +407,7 @@ def collect(sessions, newest, now, panes=None, machine=None, machine_behind_s=No
         info = {"root": None, "gen": None, "versions": []}
     waiting, stuck, behind_new, unloaded, nohook, by_hand, untrusted, norestart = [], [], [], [], [], [], [], []
     held_rows = []   # G4.106: (whole session id, name, kind, why) of each session that a person must free
+    gone = []        # G4.159 (row P384): not behind, but its program file is no longer there
     untold = []      # G2.45 (row P198): its build could not be told; never said to be another install
     reasons, read_at = {}, {}
     login = rab.login_read(now)                          # G4.104: read only here; the helper's runs write the record
@@ -425,8 +426,12 @@ def collect(sessions, newest, now, panes=None, machine=None, machine_behind_s=No
         st_age = now - s["statusUpdatedAt"] / 1000 if s.get("statusUpdatedAt") else None
         if st == "waiting" and st_age is not None and st_age >= WAITING_AFTER:
             waiting.append((name, st_age))
-        kind, what = (pc.running_build(s.get("pid")) if newest and ver and pc.vkey(ver) < pc.vkey(newest)
-                      else ("native", None))
+        is_behind = bool(newest and ver and pc.vkey(ver) < pc.vkey(newest))
+        kind, what = pc.running_build(s.get("pid")) if is_behind or sys.platform.startswith("linux") else ("native", None)
+        if not is_behind:            # G4.159 (row P384): said before a newer Claude Code comes, not after (a Mac's lsof is slow)
+            if kind == "gone":
+                gone.append((name, ver or "a version not read"))
+            kind, what = "native", None
         if kind == "untold":
             untold.append((name, ver, pc.build_said(kind, what)))
             held_rows.append((s.get("sessionId"), name, "untold", untold[-1][2]))
@@ -542,7 +547,7 @@ def collect(sessions, newest, now, panes=None, machine=None, machine_behind_s=No
                                  rab.start_hold_said(held) if held and held["ends"] > now else None,
                                  None if login["said"] else first_said(rab, held, not_asked, movable, now)) if x],
             "not_first": rab.not_first_names()[1],
-            "behind_new": behind_new, "by_hand": by_hand, "untold": untold, "untrusted": untrusted, "norestart": norestart, "unloaded": unloaded, "nohook": nohook, "off_reasons": off_reasons(cfg), "reload_on": bool(cfg.get("reload_plugins")),
+            "behind_new": behind_new, "by_hand": by_hand, "gone": gone, "untold": untold, "untrusted": untrusted, "norestart": norestart, "unloaded": unloaded, "nohook": nohook, "off_reasons": off_reasons(cfg), "reload_on": bool(cfg.get("reload_plugins")),
             "machine": machine if machine_behind_s is not None and machine_behind_s >= STUCK_AFTER else None,
             "reasons": reasons, "read_at": read_at, "machine_said": machine_said(machine), "machine_two": len((machine or {}).get("running") or []) > 1,
             "machine_behind_s": machine_behind_s, "open": open_ or [], "helper_stop": rab.CFG_STOP,
@@ -660,6 +665,10 @@ def render(d, now):
                     "a command only in Anthropic's native build, and these do not run it, or it could not be shown that "
                     "they do):"]
         out += [f"- {n} (on {v}): {why}{read_said(d, n, now)}" for n, v, why in d["by_hand"]]
+    if d.get("gone"):
+        out += ["", f"{len(d['gone'])} session(s) run a program file that is no longer there. When a newer Claude Code comes, the "
+                    "helper will type nothing into them. End each at a break and start it again with claude --resume:"]
+        out += [f"- {n} (on {v})" for n, v in d["gone"]]
     if d.get("untold"):
         out += ["", "Could not tell which build these run (the helper types nothing into them until it can tell):"]
         out += [f"- {n} (on {v}): {why}{read_said(d, n, now)}" for n, v, why in d["untold"]]
@@ -731,7 +740,7 @@ def render(d, now):
         out += ["", "Can be written by another account, by the permission bits (access lists are not read; until it is closed, "
                     "this is said here each time):"] + d["open"]
     if not (d["waiting"] or d["stuck"] or d.get("machine") or d.get("open") or d.get("helper_stop") or d.get("by_hand") or d.get("untold")
-            or d.get("no_python")
+            or d.get("gone") or d.get("no_python")
             or d.get("trust") or d.get("untrusted") or d.get("norestart") or d.get("machine_two") or d.get("tunes")
             or d.get("lost") or d.get("dialogs") or d.get("boxes") or d.get("box_changed") or d.get("held") or d.get("not_first") or d.get("oldlogin") or (d.get("helper") or {}).get("down")
             or (d.get("release") or ("", "ok"))[1] in ("behind", "unread") or d.get("versions")
@@ -766,6 +775,8 @@ def headline(d):
     if d.get("by_hand"):
         parts.append(f"{len(d['by_hand'])} to restart by hand " + (f"({pc.WIN_BY_HAND})" if sys.platform == "win32"
                                                                  else "once onto the native install"))
+    if d.get("gone"):
+        parts.append(f"{len(d['gone'])} run a program file that is no longer there")
     if d.get("untold"):
         parts.append(f"{len(d['untold'])} whose build could not be told")
     if d.get("norestart"):
