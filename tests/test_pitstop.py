@@ -13987,6 +13987,7 @@ def test_G12_78_setup_run_inside_a_named_tmux_server_names_that_server(tmp_path,
             [{"name": f"S{i}", "pid": 100 + i, "sessionId": f"s{i}", "version": "2.1.345", "cwd": "/w"}
              for i in range(len(ttys))], "registry"))
         monkeypatch.setattr(su_, "session_tty", lambda pid: ttys[int(pid) - 100] if pid else None)
+        monkeypatch.setattr(pc, "running_build", lambda pid: ("native", "2.1.345"))   # a made-up process id can be a real one here
         before = su_.run
 
         def run(cmd, timeout=30, env=None):
@@ -14067,6 +14068,7 @@ def test_G12_37_a_new_restart_json_names_a_tmux_server_only_when_read(tmp_path, 
             [{"name": f"S{i}", "pid": 100 + i, "sessionId": f"s{i}", "version": "2.1.345", "cwd": "/w"}
              for i in range(len(ttys))], "registry"))
         monkeypatch.setattr(su_, "session_tty", lambda pid: ttys[int(pid) - 100] if pid else None)
+        monkeypatch.setattr(pc, "running_build", lambda pid: ("native", "2.1.345"))   # a made-up process id can be a real one here
         before = su_.run
 
         def run(cmd, timeout_=30, env=None):
