@@ -16844,6 +16844,7 @@ def test_G6_61_a_newer_session_never_stops_the_moves_of_the_others(tmp_path, mon
     monkeypatch.setattr(pc, "newest_local_version", lambda run_ok=True: "2.1.322")
     monkeypatch.setattr(pc, "newest_installed_version", lambda: "2.1.322")
     monkeypatch.setattr(rab, "pid_tty", lambda pid: f"t{pid}")
+    monkeypatch.setattr(rab, "process_id", lambda pid: [pid, "9", "2.1.319"])       # made-up numbers: no process of this computer
     monkeypatch.setattr(sys, "argv", ["x"])
     two = [dict(_sess(version="2.1.319", name=f"Lane {i}"), sessionId=f"s{i}", pid=20 + i, entrypoint=e) for i, e in enumerate(("cli", None))]
     monkeypatch.setattr(rab, "panes", lambda: {"t20": "%0", "t21": "%1", "t22": "%2"})
