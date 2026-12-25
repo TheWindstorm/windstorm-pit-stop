@@ -4028,7 +4028,7 @@
    "owner": "maintainer",
    "first_ship_in": "0.6.5.2",
    "ship_in": "0.6.5.2",
-   "seen": "2026-12-24, a Linux machine of the maintainer's: one session with a context of 311,672 tokens, woken by a message every 15 to 20 minutes, stayed on an older Claude Code. The log said each time that it needed to be idle for an hour.",
+   "seen": "2026-12-24, a Linux machine of the maintainer's: one session with a context of 311,672 tokens, woken by a message every 15 to 20 minutes, stayed on an older Claude Code. The log said each time that it needed to be idle for an hour. Compacting before a restart was switched off there; with the default, such a session is compacted after five quiet minutes and then restarted.",
    "promise": "Once a newer Claude Code has been on the machine for two hours, a session behind it is restarted after ten quiet minutes, whatever the size of its context. Every other check stays: an empty input box, no question on its screen, no background jobs, not at work.",
    "test": "test_G4_153_a_session_long_behind_moves_after_ten_quiet_minutes",
    "proven": "",
