@@ -85,6 +85,7 @@ LANES = os.path.join(STATE_DIR, "lanes")           # one profile per session id
 FOLDERS = os.path.join(STATE_DIR, "folders")       # one profile per folder (0.1.x kept it in <folder>/.claude/pit-stop.json)
 ASKS = os.path.join(STATE_DIR, "asks")             # background-jobs asks waiting for a session's Stop hook
 SEEN = os.path.join(STATE_DIR, "seen")             # sessions whose Stop hook has run (the plugin is loaded there)
+HERDR_FOUND = os.path.join(STATE_DIR, "restart", "herdr-found.json")   # G4.154: the helper found sessions in Herdr by itself; the Stop hook says it once
 HOLD = os.path.join(STATE_DIR, "restart", "hold")  # G4.79: a restart hold, written by a person or another tool
 # Every name Pit Stop itself writes at the top of STATE_DIR (G12.10). A test holds it against the code. A log
 # rotates to "<name>.1"; a settings copy is "<name>.bak-pitstop-<UTC time>" (a later one in that second

@@ -1035,7 +1035,7 @@ def main():
     except Exception:
         panes = None
     try:
-        herdr = _rab().herdr_by_process(_rab().herdr_targets(_rab().CFG), sessions, panes or {})
+        herdr = _rab().herdr_map(_rab().CFG, sessions, panes or {})
     except Exception:
         herdr = None
     if "--write" in sys.argv:

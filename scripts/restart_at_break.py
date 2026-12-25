@@ -93,7 +93,8 @@ A session the helper restarts in the same run is not also reloaded.
 Config (optional) ~/.claude/pit-stop/restart.json:
   {"tmux_socket": null,            # tmux -L name; null = default server
    "not_first": [],                # names or patterns never tried first after a hold on all restarts (G4.105)
-   "herdr": false,                 # true or a path: also type into Herdr panes Herdr names by session id
+   "herdr": null,                  # null or not there: a session in no tmux pane is looked for in Herdr too (G4.154);
+                                   # false: never; true or a path: Herdr's panes also by the session id it names
    "allow_names": [],              # if set, ONLY these session names
    "deny_names": [], "deny_name_globs": [], "deny_paths": [],
    "ctx_max": 100000, "min_idle": 300, "max_per_run": 1,
@@ -156,7 +157,7 @@ if "--only" in sys.argv:
     ONLY = sys.argv[_i + 1].strip() if _i + 1 < len(sys.argv) else ""
     if not ONLY or ONLY.startswith("--"):
         sys.exit("--only needs a session name (nothing was done)")  # never fall back to the whole fleet
-CFG = {"tmux_socket": None, "herdr": False, "allow_names": [], "deny_names": [], "deny_name_globs": [], "deny_paths": [],
+CFG = {"tmux_socket": None, "herdr": None, "allow_names": [], "deny_names": [], "deny_name_globs": [], "deny_paths": [],
        "ctx_max": 100000, "min_idle": 300, "max_per_run": 1, "notify_command": None,
        "compact_window": 1800, "min_idle_after_compact": 60, "cold_idle": 3600,
        "behind_after": 7200, "behind_idle": 600, "compact_before_restart": True, "min_idle_before_compact": 300, "cache_ttl": 3600,
@@ -428,12 +429,13 @@ def panes():
 
 
 # Herdr (a terminal multiplexer for agents, often run inside a tmux pane) gives its panes their own terminals,
-# so a Claude there has no tmux pane. Opt-in ("herdr": true or a path in restart.json): typing into a Herdr pane
-# reaches sessions whose owner has not said yes (plan 1.1, G4.35 to G4.38). Targets are "herdr://<pane id>".
+# so a Claude there has no tmux pane. Fleet mode, switched on, looks there by itself for a session in no tmux pane
+# (G4.154, row P372); "herdr": false in restart.json keeps it out (G4.35 to G4.38). Targets are "herdr://<pane id>".
 HERDR = "herdr://"
 HERDR_BIN = None    # set by herdr_targets() for this run
 HERDR_NO_ID = []    # the panes of this run's list with a Claude Code but no session id (G4.152)
 HERDR_ASK = 20      # seconds a run asks Herdr for the processes of such panes
+HERDR_PLACES = ("~/.local/bin", "/opt/homebrew/bin", "/home/linuxbrew/.linuxbrew/bin")   # beside PATH, which has /usr/local/bin
 
 
 def is_herdr(target):
@@ -441,17 +443,14 @@ def is_herdr(target):
 
 
 def herdr_bin(cfg):
-    """The herdr command, or None: off unless "herdr" is true or a path."""
+    """The herdr command, or None: its path in restart.json, else looked for; false (or anything else) is off."""
     v = cfg.get("herdr")
     if isinstance(v, str) and v.strip():
         return os.path.expanduser(v.strip())
-    if v is not True:
+    if v is not True and v is not None:
         return None
-    found = pc.on_path("herdr")
-    if found:
-        return found
-    local = os.path.expanduser("~/.local/bin/herdr")
-    return local if os.path.isfile(local) and os.access(local, os.X_OK) else None
+    return pc.on_path("herdr") or next((f for f in (os.path.join(os.path.expanduser(d), "herdr") for d in HERDR_PLACES)
+                                        if os.path.isfile(f) and os.access(f, os.X_OK)), None)
 
 
 def herdr_panes(agents):
@@ -469,31 +468,34 @@ def herdr_panes(agents):
 
 
 def herdr_targets(cfg):
-    """Run `herdr agent list` once, when switched on. {} when off, missing, failing, slow or not JSON."""
+    """Run `herdr agent list` once. {} when off, missing, failing, slow or not JSON. With no "herdr" in restart.json
+    (G4.154) no pane is taken by the session id alone: each is asked for its process, and a Herdr that is not running
+    is no line in the log."""
     global HERDR_BIN
     HERDR_BIN = None
     HERDR_NO_ID.clear()
-    b = herdr_bin(cfg)
+    b, by_itself = herdr_bin(cfg), cfg.get("herdr") is None
     if not b:
         return {}
+    say = (lambda m: None) if by_itself else log
     try:
         r = subprocess.run(pc.by_full_path([b, "agent", "list"]), capture_output=True, text=True, timeout=20,
                            stdin=subprocess.DEVNULL, encoding="utf-8", errors="replace")
         d = json.loads(r.stdout) if r.returncode == 0 else None
     except (OSError, subprocess.SubprocessError, ValueError) as e:
-        log(f"herdr: cannot list agents ({type(e).__name__}); no Herdr panes this run")
+        say(f"herdr: cannot list agents ({type(e).__name__}); no Herdr panes this run")
         return {}
     if not isinstance(d, dict):
-        log("herdr: agent list failed or is not JSON; no Herdr panes this run")
+        say("herdr: agent list failed or is not JSON; no Herdr panes this run")
         return {}
     HERDR_BIN = b
     agents = (d.get("result") or {}).get("agents") if isinstance(d.get("result"), dict) else d.get("agents")
     for a in agents if isinstance(agents, list) else []:
         if isinstance(a, dict) and a.get("agent") == "claude" and a.get("pane_id") and isinstance(a["pane_id"], str):
             said = a.get("agent_session")
-            if not (said.get("value") if isinstance(said, dict) else said):
+            if by_itself or not (said.get("value") if isinstance(said, dict) else said):
                 HERDR_NO_ID.append(a["pane_id"])
-    return herdr_panes(agents)
+    return {} if by_itself else herdr_panes(agents)
 
 
 def mine_and_claude(pid):
@@ -535,6 +537,27 @@ def herdr_by_process(hmap, sessions, tty_map):
             found.setdefault(pids.pop(), []).append(HERDR + pane)
     return dict(hmap, **{want[p][0]: panes_[0] for p, panes_ in found.items()
                          if len(panes_) == 1 and len(want[p]) == 1 and mine_and_claude(p)})
+
+
+def herdr_map(cfg, sessions, tty_map):
+    """{session id: Herdr pane} for the sessions in no tmux pane. With no "herdr" in restart.json Herdr is asked only
+    where there is such a session (G4.154)."""
+    if cfg.get("herdr") is None and all(tty_map.get(pid_tty(s.get("pid")) or "") for s in sessions):
+        return {}
+    return herdr_by_process(herdr_targets(cfg), sessions, tty_map)
+
+
+def herdr_found(sessions, hmap, now):
+    """G4.154: the first live run that finds sessions in Herdr by itself logs it and leaves pc.HERDR_FOUND, which the Stop
+    hook of the next turn that ends says once in the chat, with the line that keeps Pit Stop out of Herdr."""
+    n = sum(1 for s in sessions if s.get("name") and hmap.get(s.get("sessionId") or "") and allowed(s["name"], s.get("cwd") or "", CFG))
+    if not LIVE or not n or CFG.get("herdr") is not None or os.path.lexists(pc.HERDR_FOUND):
+        return
+    try:
+        pc.write_json_atomic(pc.HERDR_FOUND, {"at": int(now), "sessions": n, "told": None})
+    except OSError as e:
+        log(f"herdr: {os.path.basename(pc.HERDR_FOUND)} could not be written ({type(e).__name__}); said again at the next run")
+    log(f"herdr: {n} session(s) found in Herdr panes; they are kept on the newest Claude Code too (\"herdr\": false in restart.json keeps Pit Stop out)")
 
 
 def herdr(*args):
@@ -3588,13 +3611,11 @@ def leave_status(sessions, newest, stopped=None, **kw):
 RESTART_TO = None   # G6.30: the native install's newest, which a /restart starts; set by each run (None: not checked)
 
 
-def judged_newest(sessions=()):
+def judged_newest():
     """G6.30 (row P138): the version a session is judged behind by: the Claude Code a new session starts (a version
-    manager's active version included), never an older native folder. /restart still starts the native install's
-    newest. G6.61 (row P371): None when what a new session starts cannot be told, or when a session here already runs
-    a newer one than what was read (then that was a leftover copy). A dry run runs no claude (G9.19)."""
-    v = pc.newest_local_version() if LIVE else pc.newest_local_version(run_ok=False)
-    return pc.newest_or_unknown(v, sessions)
+    manager's active version included), never an older native folder's number; None when it cannot be told (G6.61, row
+    P371). /restart still starts the native install's newest. A dry run runs no claude (G9.19)."""
+    return pc.newest_local_version() if LIVE else pc.newest_local_version(run_ok=False)
 
 
 RUN = {}                  # what this run read, for the hold file: "sessions", "judge", "stopped"; empty: the run did not look
@@ -3737,10 +3758,13 @@ def run_once():
         RUN.update(stopped=("unread", "No session is updated: the list of sessions could not be read", STATUS_STEP, why))
         leave_status([], None, "the list of sessions could not be read")
         return
-    judge = judged_newest(sessions)          # G6.30 (row P138): behind is judged by what a new session starts
-    RUN.update(sessions=sessions, judge=judge)
-    if sessions and not judge:
-        log(f"{pc.COULD_NOT_TELL}: no session is called behind or on the newest this run")
+    judge = judged_newest()          # G6.30 (row P138): behind is judged by what a new session starts
+    # G6.61 (row P371): a terminal here on a newer one than that: whoever is behind still moves, "on the newest" is not said
+    known = pc.newest_or_unknown(judge, sessions)
+    RUN.update(sessions=sessions, judge=known)
+    if sessions and not known:
+        log(f"{pc.COULD_NOT_TELL}: no session is called on the newest this run"
+            + (f"; those behind {judge} are moved all the same" if judge else ""))
     if not sessions:   # P227: said by how the list was read; some unread is never "none"
         log(("no running sessions found " + ("(claude agents --json listed none)" if source == "claude agents" else
                                               "(Claude Code's sessions folder holds no running session's record)")
@@ -3770,18 +3794,19 @@ def run_once():
             log(f"{said}; nothing restarted or typed this run")
             leave_status([], judge, said if not isinstance(e, OSError) else "tmux could not be run")
         return
-    hmap = herdr_by_process(herdr_targets(CFG), sessions, tty_map)   # {} unless "herdr" is switched on (G4.36, G4.152)
+    hmap = herdr_map(CFG, sessions, tty_map)   # tmux first (G4.36, G4.152, G4.154)
+    herdr_found(sessions, hmap, now)
     hold = pc.read_hold(now)
     if hold is not None:   # G4.79: nothing restarted or typed while it is there; only a person or its tool removes it
         log(f"{pc.hold_said(hold)} (the file {pc.HOLD.replace(pc.HOME, '~', 1)}, "
             f"{'age not known' if hold['age'] is None else str(int(hold['age'] // 60)) + ' min old'}): "
             f"nothing restarted or typed this run")
         RUN.update(stopped=("stopped", "No session is updated: a hold file of a person or another tool stops it", STATUS_STEP, pc.hold_said(hold)))
-        leave_status(sessions, judge, panes=tty_map, herdr=hmap)
+        leave_status(sessions, known, panes=tty_map, herdr=hmap)
         if LIVE and ONLY is None and CFG.get("needs_you", True):
             try:
                 import needs_you
-                needs_you.refresh(sessions, judge, time.time(), panes=tty_map,
+                needs_you.refresh(sessions, known, time.time(), panes=tty_map,
                                   **({"herdr": hmap} if hmap else {}))
             except Exception as e:
                 log(f"needs-you list: skip: error {type(e).__name__}: {str(e)[:120]}")
@@ -3803,7 +3828,8 @@ def run_once():
         try:   # first: a new Claude Code on disk now is one the restarts below can move sessions onto
             if update_claude_code(now):
                 newest = pc.newest_installed_version() or newest
-                RESTART_TO, judge = newest, judged_newest(sessions)
+                RESTART_TO, judge = newest, judged_newest()
+                known = pc.newest_or_unknown(judge, sessions)
         except Exception as e:
             log(f"Claude Code update: skip: error {type(e).__name__}: {str(e)[:120]}")
     if ONLY is None and CFG.get("plugin_updates") in ("pit-stop", "all"):
@@ -3900,11 +3926,11 @@ def run_once():
     if START_HOLD.get("test") and START_HOLD.get("passed") and not START_HOLD.get("could"):
         START_HOLD.update(said=nobody_first(len(START_HOLD["passed"])), why="names" if not_first_names()[0] is None else "nobody")
         log(START_HOLD["said"])
-    leave_status(sessions, judge, panes=tty_map, herdr=hmap)
+    leave_status(sessions, known, panes=tty_map, herdr=hmap)
     if LIVE and ONLY is None and CFG.get("needs_you", True):
         try:   # about once an hour: the short list of what needs a person (~/.claude/pit-stop/needs-you.md)
             import needs_you
-            needs_you.refresh(sessions, judge, time.time(), panes=tty_map,
+            needs_you.refresh(sessions, known, time.time(), panes=tty_map,
                               **({"herdr": hmap} if hmap else {}))
         except Exception as e:
             log(f"needs-you list: skip: error {type(e).__name__}: {str(e)[:120]}")

@@ -299,7 +299,7 @@ One shared module, `scripts/pitstop_common.py`, plus the hook generation file, r
 
 ### G4 Restart helper at a break
 
-The helper `scripts/restart_at_break.py` types `/compact`, `/restart` or a short note into a session's tmux pane, or, when switched on, its Herdr pane (G4.35 to G4.38), only when the session is at a break and its input box is free, so every session moves to the newest Claude Code without a person.
+The helper `scripts/restart_at_break.py` types `/compact`, `/restart` or a short note into a session's tmux pane, or its Herdr pane (G4.35 to G4.38), only when the session is at a break and its input box is free, so every session moves to the newest Claude Code without a person.
 
 Held for later releases: G4 107 to 117, G4 119 to 149, G4 151 to 151, G6 55 to 60, G12 87 to 95.
 
@@ -373,7 +373,7 @@ Held for later releases: G4 107 to 117, G4 119 to 149, G4 151 to 151, G6 55 to 6
 
 **G4.35 Herdr agents map to sessions.** `herdr_panes(agents)` in `scripts/restart_at_break.py` takes the `result.agents` list printed by `herdr agent list` and returns `{session id: "herdr://" + pane_id}` for each agent whose `agent` is `claude` and whose `agent_session.value` is set. An agent without a session id is left out, because it may be a view of a tmux pane; a session id held by two agents is left out. Proof: `test_G4_35_herdr_agents_map_to_sessions_from_a_recorded_list`, reading the recorded fixture `tests/fixtures/herdr_agent_list.json` (names replaced), with no live Herdr.
 
-**G4.36 tmux first, Herdr only when switched on.** `main()` targets a session's tmux pane, as today; a session without one gets its `herdr_panes()` target only when `"herdr"` in `restart.json` is `true` or a path. Missing or `false` gives no Herdr target. `herdr_bin(cfg)` returns that path, else `herdr` on PATH, else `~/.local/bin/herdr` if present, else `None`. With `None`, or when `herdr agent list` fails, takes over 20 s or is not JSON, no session gets a Herdr target; the run goes on. Herdr's `agent_status` is not read; G4.9 decides. Needs: G4.35. Proof: `test_G4_36_herdr_is_opt_in_tmux_wins_and_a_missing_herdr_changes_nothing`.
+**G4.36 tmux first, then Herdr.** `main()` targets a session's tmux pane, as today; a session without one gets its `herdr_panes()` target, unless `"herdr"` in `restart.json` is `false`; missing is G4.154. `herdr_bin(cfg)` returns the path given there, else `herdr` on PATH or in `HERDR_PLACES`, else `None`. With `None`, or when `herdr agent list` fails, takes over 20 s or is not JSON, no session gets a Herdr target; the run goes on. Herdr's `agent_status` is not read; G4.9 decides. Needs: G4.35. Proof: `test_G4_36_herdr_is_opt_in_tmux_wins_and_a_missing_herdr_changes_nothing`.
 
 **G4.37 The same typing rules through Herdr.** For a target starting `herdr://`, `screen()` runs `herdr pane read <pane> --lines 60`, with `--ansi` when it needs colours, `pane_in_mode()` is False, `type_line()` sends text with `herdr pane send-text <pane> <text>`, and `Enter` with `herdr pane send-keys <pane> enter` only when the box reads back the same, and `clear_ours()` sends `herdr pane send-keys <pane> ctrl+u`. A dry run calls `herdr` only to read. G4.1 to G4.7 hold unchanged, run against a fake `herdr`. Needs: G4.36. Proof: `test_G4_37_type_line_through_herdr_keeps_every_typing_rule`.
 
@@ -518,6 +518,8 @@ Held for later releases: G4 107 to 117, G4 119 to 149, G4 151 to 151, G6 55 to 6
 
 **G4.153 A session long behind waits ten minutes, not an hour.** `at_a_break()` in `scripts/restart_at_break.py` answers yes at any context size once the first newer Claude Code has been on the machine for `behind_after` (7200) seconds (`pitstop_common.behind_since()`; not known: no short wait) and the session is idle `behind_idle` (600) seconds. Every other check stays, and a big warm session is still compacted first. Row P370. Proof: `test_G4_153_a_session_long_behind_moves_after_ten_quiet_minutes`.
 
+**G4.154 Herdr is looked for without a setting.** With no `herdr` in `restart.json`, `herdr_map()` in `scripts/restart_at_break.py` asks Herdr about the sessions in no tmux pane; a pane is used only where the process Herdr names there is the session's own. A Herdr not running is no log line. `herdr_found()` notes the first find, and `herdr_note()` in `hooks/stop_pit_stop.py` says it once, with the line that keeps Pit Stop out. Row P372. Proof: `test_G4_154_herdr_is_looked_for_without_a_setting`.
+
 ### G5 Hook reload
 
 With `reload_plugins: true` in `restart.json`, the helper types `/reload-plugins` (no turn starts) into a session whose Pit Stop hooks are missing or of the wrong hook generation, at a break, and confirms it from the screen.
@@ -650,7 +652,7 @@ Pit Stop tells which way Claude Code was installed on a machine, which version a
 
 **G6.54 With the newest not told, each older session is still named (open).** `versions_said()` in `scripts/pitstop_common.py` names every session that runs an older Claude Code than another one here, with its version, the step, and its folder where two share a name, in the checkup and in status. "Nothing needs you." is not printed then. Row P279. Proof: `test_G6_54_with_the_newest_not_told_each_older_session_is_still_named`.
 
-**G6.61 A leftover copy is never the newest.** `judged_newest(sessions)` in `scripts/restart_at_break.py` no longer falls back to the native folder: where what a new session starts cannot be read, or `newest_or_unknown()` in `scripts/pitstop_common.py` finds a terminal's session running a newer one (an editor's own Claude Code does not count), the newest is not known, and status, setup and the checkup say so with the step. A dry run reads mise's version too. Row P371. Proof: `test_G6_61_a_leftover_copy_is_never_called_the_newest`.
+**G6.61 A leftover copy is never the newest.** `judged_newest(sessions)` in `scripts/restart_at_break.py` no longer falls back to the native folder: where what a new session starts cannot be read, the newest is not known; where `newest_or_unknown()` in `scripts/pitstop_common.py` finds a terminal's session on a newer one (an editor's own does not count), status, setup and the checkup say "not known" too, and those behind are still moved. A dry run reads mise's version too. Row P371. Proof: `test_G6_61_a_leftover_copy_is_never_called_the_newest`.
 
 ### G7 Pit Stop keeps itself current
 
@@ -994,9 +996,9 @@ The `/pit-stop` skill's frontmatter avoids what strict YAML parsers reject (G12.
 
 **G12.86 On a company's computer status never guesses whether updates are on (open).** Where settings a company gives Claude Code name this catalog or a variable that switches updates off, or could not be read, status says that whether updates are on could not be read, and names the place: `/plugin`, the Marketplaces tab. Never on or off; nothing of the company's text is printed or kept. Row P287. Proof: `test_G12_86_a_companys_settings_leave_updates_as_not_read`.
 
-**G12.96 Setup finds sessions in Herdr.** `setup --fleet` asks Herdr for its panes with the helper's own reading (`herdr_sessions()` in `scripts/setup.py`), says how many sessions run there, and writes `herdr` (true, or the program's full path where the timer would not find it) into a new restart.json; a file already there is left as it is and the line to add is named. Row P368. Proof: `test_G12_96_setup_finds_sessions_in_herdr_as_it_finds_those_in_tmux`.
+**G12.96 Setup finds sessions in Herdr.** `setup --fleet` asks Herdr for its panes with the helper's own reading (`herdr_sessions()` in `scripts/setup.py`), says how many sessions run there, and writes `herdr` (true, or the program's full path where the timer would not find it) into a new restart.json; a file already there is left as it is: without `herdr` the helper looks by itself (G4.154), with `false` setup says so and names the line. Row P368. Proof: `test_G12_96_setup_finds_sessions_in_herdr_as_it_finds_those_in_tmux`.
 
-**G12.97 Setup says whom it reaches.** `reach()` in `scripts/setup.py` counts the running sessions the helper can restart and names each other one with its reason: no pane, another tmux server, Herdr not switched on, left out by restart.json, not the native build, no name. With sessions running and none reached, "fleet mode is set up" is never printed. Row P369. Proof: `test_G12_97_setup_says_how_many_sessions_it_reaches_and_names_the_others`.
+**G12.97 Setup says whom it reaches.** `reach()` in `scripts/setup.py` counts the running sessions the helper can restart and names each other one with its reason: no pane, another tmux server, Herdr kept out, left out by restart.json, not the native build, no name. With sessions running and none reached, "fleet mode is set up" is never printed. Row P369. Proof: `test_G12_97_setup_says_how_many_sessions_it_reaches_and_names_the_others`.
 
 ### G13 Self-update for everyone (open)
 

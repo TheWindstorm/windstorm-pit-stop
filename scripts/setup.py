@@ -371,23 +371,24 @@ def session_tty(pid):
 
 
 def herdr_word():
-    """G12.96 (row P368): what a new restart.json says for "herdr": true where the timer's helper finds herdr by itself,
+    """G12.96 (row P368): what a restart.json says for "herdr": true where the timer's helper finds herdr by itself,
     else the program's full path; None when there is no herdr here."""
     import restart_at_break as rab
     b = rab.herdr_bin({"herdr": True})
     if not b:
         return None
-    return True if os.path.dirname(b) in timer_path().split(":") + [os.path.join(pc.HOME, ".local", "bin")] else b
+    places = [os.path.expanduser(d) for d in rab.HERDR_PLACES]
+    return True if os.path.dirname(b) in timer_path().split(":") + places else b
 
 
-def herdr_sessions(sessions, ttys, word):
+def herdr_sessions(sessions, ttys, word, by_itself=False):
     """G12.96 (row P368): {session id: Herdr pane} for the running sessions with no tmux pane (TTYS: the terminals of
-    tmux panes), asked as the helper asks it. Reads only."""
+    tmux panes), asked as the helper asks it (BY_ITSELF: with no "herdr" in restart.json, G4.154). Reads only."""
     import restart_at_break as rab
     ids = {s.get("sessionId") for s in sessions if session_tty(s.get("pid")) not in ttys}
     if not word or not ids:
         return {}
-    found = rab.herdr_by_process(rab.herdr_targets({"herdr": word}), sessions, dict.fromkeys(ttys, "tmux"))
+    found = rab.herdr_by_process(rab.herdr_targets({"herdr": None if by_itself else word}), sessions, dict.fromkeys(ttys, "tmux"))
     return {k: v for k, v in found.items() if k in ids}
 
 
@@ -411,8 +412,10 @@ def reach(sessions, cfg, held, all_ttys, in_herdr):
         elif tty not in held and s.get("sessionId") not in in_herdr:
             why = (f"it runs in another tmux server than the one the helper reads ({cfg.get('tmux_socket') or 'default'})"
                    if tty in all_ttys else "it runs in no tmux pane and no Herdr pane")
-        elif tty not in held and not cfg.get("herdr"):
-            why = 'it runs in a Herdr pane, and restart.json does not have "herdr": true'
+        elif tty not in held and not (cfg.get("herdr") or cfg.get("herdr") is None):
+            why = 'it runs in a Herdr pane, and restart.json keeps Pit Stop out of Herdr ("herdr": false)'
+        elif tty not in held and cfg.get("herdr") is None and isinstance(herdr_word(), str):
+            why = "it runs in a Herdr pane, and the helper does not find herdr by itself (the line to add is above)"
         elif kind[0] != "native":
             why = pc.build_said(*kind)
         else:
@@ -2743,15 +2746,17 @@ def main():
         print(f"  {in_tmux} of {len(sessions)} session(s) run in tmux" + (f" (server: {best or 'default'})" if holding else ""))
     all_ttys = set().union(*servers.values()) if servers else set()
     word = herdr_word()              # G12.96 (row P368): sessions in Herdr panes are asked for as those in tmux are
-    in_herdr = herdr_sessions(sessions, all_ttys, word)
+    kept = restart_settings()[0] if rj_there else None
+    by_itself = kept is not None and kept.get("herdr") is None and word is True      # G4.154: as the helper will
+    in_herdr = herdr_sessions(sessions, all_ttys, word, by_itself)
     if in_herdr:
         print(f"  {len(in_herdr)} of {len(sessions)} session(s) run in Herdr panes, in no tmux pane")
     elif word and len(ttys & all_ttys) < len(sessions) and not herdr_answered():
         print("  Herdr is here, and setup could not ask it for its panes; the sessions in them, if any, are not counted above")
-    kept = restart_settings()[0] if rj_there else None
-    if in_herdr and kept is not None and not kept.get("herdr"):
-        print(f"  {os.path.join(pc.STATE_DIR, 'restart.json').replace(pc.HOME, '~', 1)} does not switch Herdr on, and setup "
-              f"never rewrites that file. To have those sessions restarted too, add this to it: \"herdr\": {json.dumps(word)}")
+    if in_herdr and kept is not None and not kept.get("herdr") and not by_itself:
+        said = "has no \"herdr\", and the helper does not find herdr by itself" if kept.get("herdr") is None else "keeps Pit Stop out of Herdr"
+        print(f"  {os.path.join(pc.STATE_DIR, 'restart.json').replace(pc.HOME, '~', 1)} {said}, and setup "
+              f"never rewrites that file. To have those sessions restarted too, put this in it: \"herdr\": {json.dumps(word)}")
     if TMUX_UNASKED:   # G12.37: a server that is there but did not answer is named, never left out without a word
         print("  setup could not ask " + ", ".join(f"the tmux server {n or 'default'} ({said})" for n, said in TMUX_UNASKED)
               + "; the sessions in it, if any, are not counted above")
