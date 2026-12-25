@@ -104,6 +104,9 @@ Config (optional) ~/.claude/pit-stop/restart.json:
    "plugin_updates": "off",        # "pit-stop": keep this plugin up to date; "all": every plugin installed for the
                                    # user; with Claude Code's own commands, before restarting anyone (see update_plugins)
    "plugin_update_every": 86400,
+   "answer_home_trust": false,     # true, only at your own word (setup.py --home-folder on): should Claude Code ask its
+                                   # folder question after this helper restarted a session in your home folder, it gets
+                                   # Yes, for that one start; no other question, no other folder
    "claude_updates": "off",        # "auto": when this machine's Claude Code is behind the newest release, run the
                                    # one update its install method allows (claude update, brew, mise; never sudo,
                                    # never a project's pin, never against hold_claude_version in config.json or a
@@ -159,7 +162,8 @@ CFG = {"tmux_socket": None, "herdr": False, "allow_names": [], "deny_names": [],
        "claude_updates": "off", "claude_update_after": 7200, "claude_update_retry": 21600,
        "reload_plugins": False, "reload_only_names": [], "reload_warm": False, "reload_retry": 21600,
        "needs_you": True, "fleet_tune": True,
-       "mismatch_backoff": 1800, "mismatch_backoff_max": 43200, "run_every_min": None, "redraw_box": True, "not_first": []}
+       "mismatch_backoff": 1800, "mismatch_backoff_max": 43200, "run_every_min": None, "redraw_box": True, "not_first": [],
+       "answer_home_trust": False}
 _DEFAULTS = dict(CFG)
 RESTART_JSON = os.path.join(pc.STATE_DIR, "restart.json")
 
@@ -367,6 +371,44 @@ def say_server_empty(sessions, tty_map, hmap, now):
                 pass
         except OSError:
             pass
+
+
+def alone_why(s, target, judge):
+    """G4.119: why the run passes this session by without a line of its own, or None. Pure but for allowed()."""
+    if not s.get("name"):
+        return "no name, so nothing to tell it by (give it one with /rename)"
+    if not s.get("version") or not s.get("sessionId"):
+        return "its version or its id could not be read"
+    if not target:
+        return f"in no pane of the tmux server the helper reads ({CFG.get('tmux_socket') or 'the default server'})"
+    if not allowed(s["name"], s.get("cwd") or "", CFG):
+        return "left out by restart.json (allow_names, deny_names, deny_name_globs or deny_paths)"
+    if not judge:
+        return "which Claude Code a new session starts here could not be told, so none is known to be behind"
+    if pc.vkey(s["version"]) >= pc.vkey(judge):
+        return f"not behind {judge}, the Claude Code a new session starts here"
+    return None
+
+
+def say_left_alone(sessions, tty_map, hmap, judge, now):
+    """G4.119 (row P365): once a day in the log (each dry run says it), every session the run passes by without a line,
+    by its reason. A session that is behind gets its own line in each run."""
+    if ONLY is not None:
+        return
+    saidf = os.path.join(BASE, "state", "left-alone")
+    age = age_of(saidf, now)
+    if LIVE and age is not None and 0 <= age < 86400:
+        return
+    why = {}
+    for s in sessions:
+        w = alone_why(s, tty_map.get(pid_tty(s.get("pid")) or "") or hmap.get(s.get("sessionId") or ""), judge)
+        if w:
+            why.setdefault(w, []).append(f"{s.get('name') or '?'} ({s.get('version') or '?'})")
+    for w, names in why.items():
+        log(f"left alone, {len(names)} session(s): {w}: {', '.join(names[:12])}" + (f" and {len(names) - 12} more" if len(names) > 12 else ""))
+    if LIVE and why:
+        os.makedirs(os.path.dirname(saidf), exist_ok=True)
+        stamp(saidf, now)
 
 
 def panes():
@@ -724,7 +766,66 @@ def trust_question(rows):
     """True when Claude Code's folder-trust question is the last thing on the screen: its words, and the
     question's own last row at the bottom. A shell prompt under it means the session has ended. Pure, for tests."""
     rows = [l for l in (ANSI.sub("", r) for r in rows) if l.strip()]
-    return trust_words(rows) and ("Enter to confirm" in rows[-1] or any(w in rows[-1] for w in TRUST_WORDS))
+    return trust_words(rows) and ("enter to confirm" in rows[-1].lower() or any(w in rows[-1] for w in TRUST_WORDS))
+
+
+HOME_ONCE = "This is your home folder, so Yes lasts for this session only."   # seen on 2.1.341 (Linux) and 2.1.358 (Linux, macOS)
+HOME_HEADS = ("Accessing workspace:", "Trust this folder?")                   # the question's first row, on each of the two
+HOME_READS = 9        # more reads of that screen, a second apart: a busy machine draws the moved cursor late
+
+
+def home_question(rows):
+    """"yes" or "no", where the cursor stands, when ROWS end in Claude Code's folder question for the person's own home
+    folder and nothing else: that folder on a row of its own, the sentence that a Yes is for this session only, the two
+    answers, the row that says how to confirm. None for every other screen. Pure, for tests."""
+    rows = [" ".join(ANSI.sub("", r).replace("\u00a0", " ").replace("\u202f", " ").split()) for r in rows]
+    rows = [r for r in rows if r]
+    at = max((i for i, r in enumerate(rows) if r in HOME_HEADS), default=None)
+    if at is None or len(rows) < at + 6 or not trust_question(rows):
+        return None
+    ask, (no, yes, end) = rows[at + 1:], rows[-3:]
+    if ask[0] not in (pc.HOME, os.path.realpath(pc.HOME)) or HOME_ONCE not in " ".join(ask):
+        return None
+    if not end.lower().startswith("enter to confirm"):
+        return None
+    return {("❯ No, exit", "Yes, I trust this folder"): "no", ("No, exit", "❯ Yes, I trust this folder"): "yes"}.get((no, yes))
+
+
+def answer_home(name, target):
+    """G4.118 (row P363): only with "answer_home_trust" true, which only the person's own word sets, and only for the
+    session this run restarted a moment ago: choose Yes at the folder question for the home folder. One Down at the most;
+    a busy machine draws it late, so the screen is only read again until the cursor stands on Yes, and only then Enter
+    goes in. Any other screen, and a pane in copy mode, gets no key. True when Enter was pressed."""
+    down, why = False, "its screen is not the question for your home folder"
+    try:
+        for left in range(HOME_READS, -1, -1):
+            read_at = time.time()
+            if pane_in_mode(target):
+                why = "its pane is in tmux copy mode"
+                break
+            at = home_question(screen(target))
+            if pc.read_hold(time.time()) is not None:
+                why = "the hold file is there"
+                break
+            if at is None and not down:
+                break
+            if at == "yes" or (at == "no" and not down):
+                word = "Enter" if at == "yes" else "Down"
+                if is_herdr(target):
+                    herdr("pane", "send-keys", target[len(HERDR):], word.lower())
+                else:
+                    tmux_key(target, word, read_at)      # dropped, not pressed, when tmux does it late (G4.91)
+                if at == "yes":
+                    log(f"{name}: answered Yes to Claude Code's folder question for your home folder, for this start only "
+                        f"(you switched this on: answer_home_trust in restart.json)")
+                    return True
+                down, why = True, "after one Down the cursor was not seen on Yes, so no Enter was pressed"
+            if left:
+                time.sleep(1)
+    except (subprocess.SubprocessError, OSError, KeyLate) as e:
+        why = f"the terminal gave no answer in time ({type(e).__name__})"
+    log(f"{name}: the folder question was not answered: {why}")
+    return False
 
 
 def rows_busy(rows):
@@ -2234,11 +2335,12 @@ def refused_rows(rows):
     return [re.sub(r"[^A-Za-z0-9 ,'\u2019]", "", m.group(1)).strip()[:120] for m in found if m]
 
 
-def trust_wait(name, key, target, cwd, now, head):
+def trust_wait(name, key, target, cwd, now, head, tried=False):
     """A session at Claude Code's folder-trust question (G4.51, row P101): say so in the log, keep a record
-    for the needs-you list (state/<key>.trust), tell notify_command once. Nothing is typed or pressed:
-    the answer is the person's."""
-    log(f"{head} {TRUST_SAID}; nothing typed, no key pressed")
+    for the needs-you list (state/<key>.trust), tell notify_command once. Nothing is typed or pressed here:
+    the answer is the person's. TRIED: the helper's own answer (G4.118) did not go through."""
+    log(f"{head} {TRUST_SAID}; " + ("Pit Stop's own answer did not go through; no more keys" if tried
+                                    else "nothing typed, no key pressed"))
     if not LIVE:
         return
     f = os.path.join(BASE, "state", key + ".trust")
@@ -2248,8 +2350,82 @@ def trust_wait(name, key, target, cwd, now, head):
     with open(f + ".tmp-pitstop", "w") as fh:
         json.dump({"name": name, "cwd": cwd or "", "target": target, "since": now}, fh)
     os.replace(f + ".tmp-pitstop", f)
-    notify(f"pit-stop: {name} is {TRUST_SAID}. The helper sends no key there: open that session and answer "
-           f"the question yourself")
+    notify(f"pit-stop: {name} is {TRUST_SAID}. " + ("Pit Stop could not answer it for you" if tried
+           else "The helper sends no key there") + ": open that session and answer the question yourself")
+
+
+HOME_REST = 86400       # after one answer that did not go through, no home-folder session is restarted for a day
+
+
+def home_file():
+    return os.path.join(BASE, "state", pc.HOME_FAILED)
+
+
+def own_version():
+    """This Pit Stop's version, or "" when its plugin.json cannot be read."""
+    d = pc.read_json(os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), ".claude-plugin", "plugin.json"), {})
+    return str(d.get("version") or "") if isinstance(d, dict) else ""
+
+
+def home_record():
+    """The answers in a row that did not go through, as home_failed() wrote them, or None: none, or another Pit Stop's (a newer
+    one may know the question's new words). A record that cannot be read counts as two."""
+    if not os.path.lexists(home_file()):
+        return None
+    d, own = pc.read_json(home_file(), None), own_version()
+    if not isinstance(d, dict) or not isinstance(d.get("at"), (int, float)) or not isinstance(d.get("n"), int):
+        return {"at": 0, "n": 2}
+    return None if own and d.get("version") and d["version"] != own else d
+
+
+def home_failed(name, now):
+    """G4.118: write down that NAME's folder question could not be answered, so the next one is not left standing too."""
+    try:
+        pc.write_json_atomic(home_file(), {"name": name, "at": now, "n": (home_record() or {"n": 0})["n"] + 1, "version": own_version()})
+    except OSError as e:
+        log(f"that could not be written down ({type(e).__name__})")
+
+
+def home_went_through():
+    """G4.118: an answer that went through ends the count."""
+    try:
+        os.remove(home_file())
+    except OSError:
+        pass
+
+
+HOME_CAME = "Claude Code asked its folder-trust question after Pit Stop's last restart in your home folder, and Pit Stop did not get past it"
+HOME_OWN = "a session in a folder of its own is restarted as before"
+HOME_TWICE = (f"{HOME_CAME}, twice in a row, so it restarts no session there until you say \"Pit Stop, answer the home folder "
+              f"question\" to Claude (also if you said it before) or a newer Pit Stop is installed; {HOME_OWN}")
+
+
+def home_rests(now=None):
+    """Why no session is restarted in the home folder after the question came there and was not got past, or None: once rests
+    a day, twice in a row until the person says the word or another Pit Stop is installed."""
+    d, now = home_record(), time.time() if now is None else now
+    if d is None:
+        return None
+    if d["n"] >= 2:
+        return HOME_TWICE
+    if not d["at"] <= now < d["at"] + HOME_REST:
+        return None
+    return (f"{HOME_CAME}, so it restarts no session there before "
+            + time.strftime("%a %H:%M", time.localtime(d["at"] + HOME_REST)) + f"; {HOME_OWN}")
+
+
+HOME_OPEN = {}           # {"name": ...}: the home-folder session this run restarted and has not seen back without the question
+
+
+def home_moves(kind, cwd):
+    """G4.118: a session in the home folder is restarted though that folder is never marked trusted: its person answered the
+    question when they started it, and /restart did not ask again (seen 2026-12-24). Not while home_rests() holds it."""
+    return kind == "untrusted" and pc.is_home(cwd) and home_rests() is None
+
+
+def trust_why(kind, what, cwd):
+    """pc.trust_said(), or what holds a home-folder session after the question came there."""
+    return (home_rests() if kind == "untrusted" and pc.is_home(cwd) else None) or pc.trust_said(kind, what, cwd)
 
 
 def trust_waits():
@@ -2628,9 +2804,11 @@ def handle(s, newest, target, now, counts):
         blocked = f"a restart was tried by this helper {int(last_age)}s ago (waits {CFG['restart_cooldown']}s)"
     if behind:   # G4.53: read before anything is typed toward a restart; the flag is never written
         kind, what = pc.folder_trust(cwd)
-        if kind != "trusted":
-            blocked = f"{pc.trust_said(kind, what, cwd)}; nothing typed (the person's choice, in that folder)"
+        if kind != "trusted" and not home_moves(kind, cwd):
+            blocked = f"{trust_why(kind, what, cwd)}; nothing typed (the person's choice, in that folder)"
             untrusted = True
+        elif kind != "trusted" and HOME_OPEN:              # G4.118: one at a time there, until the first is seen back
+            blocked = f"{HOME_OPEN['name']}, also in your home folder, was restarted in this run and is not seen back yet; next run"
         tried, rec = restart_tries(sid, s.get("pid"))      # G4.64: what this process did when it was asked before
         stopped = tried == "unread" or (tried == "held" and no_more_tries(rec))
         if stopped:
@@ -2756,6 +2934,9 @@ def handle(s, newest, target, now, counts):
     if not sent:
         return
     counts["restart"] += 1
+    home = pc.is_home(cwd) and pc.folder_trust(cwd)[0] == "untrusted"
+    if home:
+        HOME_OPEN["name"] = name
     stamp(lastf, now)  # tried: whatever happens next, leave it alone for restart_cooldown
     if lost[0] != "none":   # nothing typed for it: a note now would meet Claude Code's limit dialog; needs-you says it
         log(f"{lost_said(name, lost[1])}: type a prompt there" if lost[0] == "lost"
@@ -2772,9 +2953,23 @@ def handle(s, newest, target, now, counts):
         notify(f"pit-stop: {name} refused /restart; see its pane")
         return
     got = unknown_rows(screen(target)) <= seen and confirm_restart(s, newest, target=target)
+    asked, pressed = got == "trust" and home, False      # G4.118: not expected after /restart, answered only at the person's word
+    mine = asked and CFG.get("answer_home_trust") is True
+    if mine:
+        pressed = answer_home(name, target)
+        for _ in range(3):                         # a busy machine can still show the question after its answer
+            got = confirm_restart(s, newest, target=target)
+            if got != "trust":
+                break
+    if asked and got == "trust":
+        home_failed(name, now)
+    elif got is True and home:
+        HOME_OPEN.clear()
+        if pressed or not asked:
+            home_went_through()
     if got == "trust":
         keep_tries(sid, None)
-        trust_wait(name, key, target, s.get("cwd"), now, f"{name}: restarted, and")
+        trust_wait(name, key, target, s.get("cwd"), now, f"{name}: restarted, and", tried=mine)
         return
     if got is not True:
         this.update(answer="unconfirmed", refused=[])
@@ -3616,6 +3811,10 @@ def run_once():
         say_server_empty(sessions, tty_map, hmap, now)
     except Exception as e:
         log(f"tmux server check: skip: error {type(e).__name__}: {str(e)[:120]}")
+    try:
+        say_left_alone(order, tty_map, hmap, judge, now)
+    except Exception as e:
+        log(f"sessions left alone: skip: error {type(e).__name__}: {str(e)[:120]}")
     for s in order:
         if TMUX_SILENT:   # G4.43 (row P52): no key or read after a tmux call that got no answer, in any pane
             log(f"tmux did not answer in {TMUX_LIMIT} s ({TMUX_SILENT[0]}): no other session is read or typed "

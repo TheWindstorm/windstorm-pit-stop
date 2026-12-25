@@ -2311,12 +2311,13 @@ def test_G2_49_the_form_reader_catches_each_kind_of_line_out_of_form():
 
 def test_G4_87_a_home_folder_session_is_told_to_run_in_a_folder_of_its_own(tmp_path, monkeypatch, capsys):
     """Row P215 (2026-12-11: a fleet run on a machine of ours skipped three sessions that run in the home folder, which
-    Claude Code asks to trust at every start). Pit Stop never answers that question and has no switch to; the way on is
-    the person's: run the session in a folder of its own and answer that folder's question once. The fleet log's skip
+    Claude Code asks to trust at every start). Since G4.118 such a session is held only after the question came there after a
+    restart; the way on: a folder of its own, or a day, or the person's word. The fleet log's skip
     line and the needs-you list (/pit-stop status) name the cause and that one next step, never "restart it yourself"."""
     rab, typed = _live(tmp_path / "home", monkeypatch)
     monkeypatch.setattr(rab.pc, "folder_trust", lambda cwd: ("untrusted", None))
     monkeypatch.setattr(rab.pc, "HOME", "/work")                        # the session's folder is the home folder
+    rab.home_failed("Before", time.time())
     capsys.readouterr()
     rab.handle(_sess(), "2.1.322", "pane", time.time(), {"restart": 0, "compact": 0})
     out = capsys.readouterr().out
@@ -2327,12 +2328,193 @@ def test_G4_87_a_home_folder_session_is_told_to_run_in_a_folder_of_its_own(tmp_p
     monkeypatch.setattr(pc, "HOME", "/work/H")
     monkeypatch.setattr(pc, "folder_trust", lambda cwd: ("untrusted", None))
     now = time.time()
+    rab2.home_failed("Before", now)
     text = ny.render(ny.collect([_s("H", version="2.1.319", now=now)], "2.1.322", now), now)
     said["status"] = next(x for x in text.splitlines() if x.startswith("- H (on 2.1.319): "))
     for where, line in said.items():
         assert "home folder" in line and "folder-trust question" in line, (where, line)      # the cause
         assert "in a folder of its own" in line, (where, line)                               # the one next step
         assert "restart it yourself" not in line, (where, line)
+
+
+def _home_screen(home, cursor="no", once=True, folder=None, older=False):
+    """The question as a session showed it in a home folder (Linux; Claude Code 2.1.358, 2026-12-24, and OLDER: 2.1.341,
+    2026-12-15); only the folder is changed."""
+    ask = [" Trust this folder?", " " + (folder or home)] + ([" This is your home folder, so Yes lasts for this session only."] if once else []) + [
+        " Files here can run code without asking. Learn more: https://code.claude.com/docs/en/permissions"]
+    if older:
+        ask = [" Accessing workspace:", " " + (folder or home),
+               " Quick safety check: Is this a project you created or one you trust? (Like your own code, a well-known open source"
+               " project, or work from your team).", " If not, take a moment to review what's in this folder first.",
+               " Claude Code'll be able to read, edit, and execute files here." + (
+                   " This is your home folder, so Yes lasts for" if once else ""), " this session only." if once else " Trusting it lasts.",
+               " Security guide"]
+    return ["─" * 50] + ask + [
+        " ❯ No, exit" if cursor == "no" else "   No, exit",
+        " ❯ Yes, I trust this folder" if cursor == "yes" else "   Yes, I trust this folder", " enter to confirm · esc to cancel"]
+
+
+def test_G4_118_a_home_folder_session_moves_without_a_switch(tmp_path, monkeypatch, capsys):
+    """Row P363 (2026-12-24: 17 sessions on four machines stood on an old Claude Code, every one in its person's home folder,
+    where Claude Code asks at every start; a real /restart there did not ask). The session is restarted, no switch needed. Does
+    the question come all the same: with the switch off no key, it is named and no other is restarted there for a day; on, only
+    the home folder's question gets Yes, read again before each key. Any other screen gets no key, any other folder is held."""
+    home = str(tmp_path / "home")
+    os.makedirs(home)
+
+    def world(name, first, on=True, cwd=home, late=False, draws=0, mode=False, failed=None, version=None, before=None):
+        """A session whose restart comes back at FIRST (no rows: no question); a key moves the screen as Claude Code's does, DRAWS reads later
+        (None: never). FAILED: how long ago each answer in a row did not go through; VERSION: the Pit Stop that runs now."""
+        rab, typed = _live(tmp_path / name, monkeypatch, ctx=20_000, idle=90, compact_age=200)
+        monkeypatch.setattr(rab.pc, "HOME", home)
+        monkeypatch.setattr(rab.pc, "folder_trust", lambda c: ("untrusted", None))
+        rab.CFG["answer_home_trust"] = on
+        at, keys, told = {"rows": [], "next": None, "left": 0}, [], []
+        for ago in failed or ():
+            rab.home_failed("Before", time.time() - ago)
+        if version:
+            monkeypatch.setattr(rab, "own_version", lambda: version)
+
+        def type_line(t, text):
+            typed.append(text)
+            at["rows"] = first
+            return True, ""
+
+        def key(target, word, read_at):
+            if late:
+                raise rab.KeyLate()
+            keys.append(word)
+            if word == "Enter":
+                at["rows"] = []
+            elif draws is not None:
+                at.update(next=_home_screen(home, "yes"), left=draws)
+
+        def screen(t, escapes=False):
+            if at["next"] is not None:
+                if at["left"] <= 0:
+                    at.update(rows=at["next"], next=None)
+                at["left"] -= 1
+            return list(at["rows"])
+        monkeypatch.setattr(rab, "type_line", type_line)
+        monkeypatch.setattr(rab, "tmux_key", key)
+        monkeypatch.setattr(rab, "screen", screen)
+        monkeypatch.setattr(rab, "pane_in_mode", lambda t: mode and bool(at["rows"]))
+        monkeypatch.setattr(rab, "confirm_restart", lambda s, newest, wait=150, target=None: "trust" if at["rows"] else True)
+        monkeypatch.setattr(rab, "after_our_restart", lambda *a, **k: None)
+        monkeypatch.setattr(rab, "notify", told.append)
+        rab.HOME_OPEN.clear()
+        if before:
+            rab.HOME_OPEN["name"] = before
+        capsys.readouterr()
+        rab.handle(dict(_sess(), cwd=cwd), "2.1.322", "%7", time.time(), {"restart": 0, "compact": 0})
+        waits = [n for n in os.listdir(os.path.join(rab.BASE, "state")) if n.endswith(".trust")]
+        assert not told or waits and len(told) == 1, told
+        return typed, keys, capsys.readouterr().out + "".join(told), waits
+    import restart_at_break as rab
+    for on in (False, True):                                                           # no question: moved, no switch needed
+        typed, keys, out, waits = world(f"none{on}", [], on=on, failed=[90000])
+        assert typed == ["/restart"] and keys == [] and waits == [] and "RESTARTED 2.1.319 -> 2.1.322" in out, out
+        assert not rab.HOME_OPEN and rab.home_record() is None                         # the next one may go; the count is over
+    for on in (False, "yes"):                                                          # only true is the person's word
+        typed, keys, out, waits = world(f"off{on}", _home_screen(home), on=on)
+        assert typed == ["/restart"] and keys == [] and len(waits) == 1 and "nothing typed, no key pressed" in out, out
+        assert rab.HOME_OPEN and rab.home_record()["n"] == 1 and "restarts no session there before" in rab.home_rests()
+    typed, keys, out, waits = world("held", [], on=False, failed=[3600])               # and so the next one is left alone
+    assert typed == [] and "Claude Code asked its folder-trust question after Pit Stop's last restart in your home folder" in out, out
+    typed, keys, out, waits = world("one", [], on=False, before="First")               # one at a time until the first is back
+    assert typed == [] and "First, also in your home folder, was restarted in this run and is not seen back yet" in out, out
+    typed, keys, out, waits = world("on", _home_screen(home))
+    assert typed == ["/restart"] and keys == ["Down", "Enter"] and waits == [], out
+    assert "answered Yes to Claude Code's folder question for your home folder" in out
+    assert "RESTARTED 2.1.319 -> 2.1.322" in out, out
+    assert world("older", _home_screen(home, older=True))[1] == ["Down", "Enter"]
+    assert world("cursor", _home_screen(home, "yes"))[1] == ["Enter"]
+    for on in (False, True):                                                           # any other folder: held, as before
+        typed, keys, out, _ = world(f"elsewhere{on}", [], on=on, cwd=str(tmp_path))
+        assert typed == [] and "its folder is not marked trusted" in out, out
+    other = _home_screen(home)
+    limit = other[:-3] + [" ❯ Stop and wait for limit to reset", "   Yes, I trust this folder", " enter to confirm · esc to cancel"]
+    for name, rows in (("folder", _home_screen(home, folder="/srv/other")), ("lasting", _home_screen(home, once=False)),
+                       ("older lasting", _home_screen(home, once=False, older=True)), ("no head", other[:1] + other[2:]),
+                       ("gone", other + ["you@host:~$ "]), ("dialog", limit), ("two", _home_screen(home, "both")),
+                       ("repo", other[:-2] + ["   Yes, I trust this repository", other[-1]]), ("plain", list(TRUST_SCREEN))):
+        typed, keys, out, waits = world("no-" + name, rows)
+        assert typed == ["/restart"] and keys == [], (name, keys)
+        assert "was not answered" in out and len(waits) == 1, (name, out)               # named, and left for the person
+    typed, keys, out, waits = world("late", other, late=True)
+    assert keys == [] and "gave no answer in time" in out and len(waits) == 1, out
+    # a busy machine draws the moved cursor late: read again, no second Down, and Enter only once it is seen on Yes
+    assert world("slow", other, draws=5)[1] == ["Down", "Enter"]
+    typed, keys, out, waits = world("stuck", other, draws=None)
+    assert keys == ["Down"] and "the cursor was not seen on Yes, so no Enter was pressed" in out and len(waits) == 1, out
+    assert "Pit Stop could not answer it for you" in out and "no key pressed" not in out and "sends no key" not in out, out
+    typed, keys, out, waits = world("copy", other, mode=True)
+    assert keys == [] and "tmux copy mode" in out and len(waits) == 1, out
+    # after one that did not go through, no other home-folder session is left at the question for a day
+    typed, keys, out, waits = world("rest", other, failed=[3600])
+    assert typed == [] and keys == [] and waits == [] and "did not get past it, so it restarts no session there before" in out, out
+    assert world("rested", other, failed=[90000])[1] == ["Down", "Enter"]
+    # two in a row: Claude Code may have changed the question, so no further try until the person says so or a newer Pit Stop
+    typed, keys, out, waits = world("twice", other, failed=[180000, 172800])
+    assert typed == [] and keys == [] and waits == [] and "twice in a row" in out and "a newer Pit Stop is installed" in out, out
+    assert world("newer", other, failed=[180000, 172800], version="9.9.9")[1] == ["Down", "Enter"]
+    typed, keys, out, waits = world("second", other, failed=[90000], draws=None)              # the day over, and it fails again
+    assert keys == ["Down"] and len(waits) == 1
+    assert rab.home_record()["n"] == 2 and rab.home_rests(time.time() + 2 * 86400) == rab.HOME_TWICE
+    os.remove(rab.home_file())                                                               # what --home-folder on does
+    assert rab.home_rests() is None
+    world("between", other, failed=[90000])                                                   # one went through between two failures
+    assert rab.home_record() is None
+    rab.home_failed("After", time.time())
+    assert rab.home_record()["n"] == 1 and "before" in rab.home_rests() and rab.home_rests(time.time() + 90000) is None
+    with open(rab.home_file(), "w") as f:
+        f.write("{")
+    assert rab.home_rests() == rab.HOME_TWICE                                                 # not read is not "none"
+
+
+def test_G4_118_the_switch_is_the_person_s_word_and_setup_asks_once(tmp_path, monkeypatch, capsys):
+    """Row P363: `setup.py --home-folder on` writes one key, with a backup; off takes it away; without fleet mode, or with a
+    file that cannot be read, nothing is written. Setup's fleet part asks in plain words where a session runs in the home
+    folder, and switches nothing on. The needs-you list does not hold such a session, whether it is on or off."""
+    if sys.platform == "win32":
+        return
+    import setup as su
+    st = tmp_path / "cfg" / "pit-stop"
+    st.mkdir(parents=True)
+    rj = st / "restart.json"
+    monkeypatch.setattr(su, "restart_json", lambda: str(rj))
+    monkeypatch.setattr(su.pc, "STATE_DIR", str(st))
+    monkeypatch.setattr(su.pc, "HOME", str(tmp_path))
+    monkeypatch.setattr(su.pc, "folder_trust", lambda c: ("untrusted", None))
+    backups = []
+    monkeypatch.setattr(su.pc, "backup", lambda p: backups.append(p))
+    code, line = su.home_folder(True)
+    assert code == 1 and "set fleet mode up first" in line and not rj.exists()
+    rj.write_text("{", encoding="utf-8")
+    assert su.home_folder(True)[0] == 1 and rj.read_text() == "{"
+    assert backups == []
+    rj.write_text(json.dumps({"deny_names": ["A"]}), encoding="utf-8")
+    rows = [{"cwd": str(tmp_path)}, {"cwd": str(tmp_path / "x")}]
+    asked = su.home_lines(rows)
+    assert len(asked) == 1 and "1 session(s) run in your home folder" in asked[0] and "May Pit Stop answer Yes for you then?" in asked[0]
+    assert json.loads(rj.read_text()) == {"deny_names": ["A"]} and su.home_lines(rows[1:]) == []
+    code, line = su.home_folder(True)
+    assert code == 0 and json.loads(rj.read_text()) == {"deny_names": ["A"], "answer_home_trust": True} and len(backups) == 1
+    assert "you switched this on" in su.home_lines(rows)[0] and len(backups) == 1        # said at each fleet setup
+    failed = st / "restart" / "state" / su.pc.HOME_FAILED
+    failed.parent.mkdir(parents=True)
+    failed.write_text("{}")
+    assert "tries again" in su.home_folder(True)[1] and len(backups) == 1 and not failed.exists()        # said again: tried again
+    assert "nothing changed" in su.home_folder(True)[1] and len(backups) == 1
+    assert su.home_folder(False)[0] == 0 and json.loads(rj.read_text()) == {"deny_names": ["A"]}
+    (tmp_path / "ny").mkdir()
+    for on in (False, True):
+        pc, rab, ny = _needs(tmp_path / "ny", monkeypatch, {"allow_names": ["H"], "answer_home_trust": on})
+        monkeypatch.setattr(pc, "HOME", "/work/H")
+        monkeypatch.setattr(pc, "folder_trust", lambda cwd: ("untrusted", None))
+        now = time.time()
+        text = ny.render(ny.collect([_s("H", version="2.1.319", now=now)], "2.1.322", now), now)
+        assert "answer the home folder question" not in text and "folder-trust question" not in text, text
 
 
 def test_G4_53_a_folder_that_could_be_asked_about_is_not_restarted(tmp_path, monkeypatch, capsys):
@@ -2403,15 +2585,15 @@ def test_G4_53_a_folder_that_could_be_asked_about_is_not_restarted(tmp_path, mon
     now = time.time()
     rows = [_s(n, version="2.1.319", now=now) for n in "ABCH"] + [_s("N", now=now)]   # N is on the newest: not read
     d = ny.collect(rows, "2.1.322", now)
-    assert [n for n, _, _ in d["untrusted"]] == ["A", "B", "H"] and d["behind_new"] == ["C"] and d["stuck"] == []
-    assert d["reasons"]["its folder is not marked trusted"] == 2 and d["reasons"]["its folder's trust could not be read"] == 1
+    assert [n for n, _, _ in d["untrusted"]] == ["A", "B"] and d["behind_new"] == ["C", "H"] and d["stuck"] == []
+    assert d["reasons"]["its folder is not marked trusted"] == 1 and d["reasons"]["its folder's trust could not be read"] == 1
     text = ny.render(d, now)
     step = "restart that session yourself once and answer the question; after that Pit Stop restarts it"
-    line = {n: next(x for x in text.splitlines() if x.startswith(f"- {n} (on 2.1.319): ")) for n in "ABH"}
+    line = {n: next(x for x in text.splitlines() if x.startswith(f"- {n} (on 2.1.319): ")) for n in "AB"}
     assert "a restart would stop at" in line["A"] and line["A"].endswith(step) and text.count(step) == 1
-    assert "could not be read (X)" in line["B"] and "so Pit Stop does not restart this session; restart it yourself" in line["H"]
+    assert "could not be read (X)" in line["B"]                              # H, in the home folder, is restarted (G4.118)
     assert "never answers it or marks a folder trusted" in text and "Nothing needs you" not in text
-    assert "3 not restarted: the folder-trust question could come up" in ny.headline(d)
+    assert "2 not restarted: the folder-trust question could come up" in ny.headline(d)
 
 
 def test_G4_64_a_session_that_did_not_restart_is_not_typed_into_again_and_again(tmp_path, monkeypatch, capsys):
@@ -2586,7 +2768,7 @@ def test_G4_64_a_session_that_did_not_restart_is_not_typed_into_again_and_again(
         if change == "type":
             monkeypatch.setattr(rab, "type_line", lambda t, text: (False, "busy"))
         if change == "trust":
-            monkeypatch.setattr(rab, "trust_wait", lambda *a: None)
+            monkeypatch.setattr(rab, "trust_wait", lambda *a, **k: None)
         if change == "killed":
             monkeypatch.setattr(rab, "confirm_restart", lambda *a, **k: (_ for _ in ()).throw(KeyboardInterrupt()))
         try:
@@ -5940,6 +6122,11 @@ def test_G6_22_setup_names_the_update_switch(tmp_path, monkeypatch, capsys):
         # undo: the key goes, and the file setup wrote is setup's again, so it goes too
         out = go("--undo")
         assert "claude_updates in restart.json: removed (it was not set)" in out and not rj.exists(), out
+        if sys.platform != "win32":     # G4.118: a Yes for fleet mode ends with it, and the file is setup's again
+            go("--fleet", "--apply")
+            assert "done" in go("--home-folder", "on") and json.loads(rj.read_text())["answer_home_trust"] is True
+            out = go("--undo")
+            assert "the home folder answer in restart.json: switched off" in out and not rj.exists(), out
         # a person's own file: its value before comes back, the rest is untouched
         mine = {"allow_names": ["A"], "claude_updates": "off"}
         rj.write_text(json.dumps(mine))
@@ -6733,7 +6920,7 @@ def test_G12_57_undo_says_a_folder_only_the_daily_tune_changed_keeps_its_keys(tm
     assert lines[-1].startswith("Done: what Pit Stop's setup changed is put back; anything that stayed is named above.")
     assert all(k in h["pc"].WINDOW_ENV + " " + h["pc"].IDLE_ENV for k in keys)   # the words name the keys Pit Stop writes
     readme = open(os.path.join(ROOT, "README.md"), encoding="utf-8").read()
-    assert ("A folder the daily tune changed after setup is not put back: its `.claude/settings.local.json` keeps "
+    assert (" changed, and setup never tuned, is not put back: its `.claude/settings.local.json` keeps "
             "`CLAUDE_CODE_AUTO_COMPACT_WINDOW` and `CLAUDE_CODE_IDLE_COMPACT_MIN_TOKENS`") in readme
     assert "neither the undo nor the uninstall takes those two keys out of a folder only the daily tune changed" in readme
 
@@ -11091,6 +11278,47 @@ def test_G3_14_a_line_into_a_reader_that_stopped_ends_with_its_own_code(tmp_path
             if not both:
                 assert "Traceback" not in err and "Error" not in err, (kind, err)
                 assert len(err.strip().splitlines()) <= (1 if kind == "the floor" else 0), (kind, err)
+
+
+def test_G4_150_a_session_left_alone_is_named_with_its_reason_once_a_day(tmp_path, monkeypatch):
+    """Row P365 (2026-12-24, a machine of ours: its one session stood two days on an older Claude Code; the helper took it
+    for up to date by an old folder's number, and its log had no word about it). Each session a run passes by is named
+    with its reason once a day, those not behind with the version they were compared with; one that is behind is not in
+    that line, it has its own in every run."""
+    rab = _rab(tmp_path, monkeypatch)
+    import pitstop_common as pc
+    row = lambda name, version, tty, **k: dict(_sess(version=version, name=name), pid=tty, sessionId=f"s{tty}", **k)
+    rows = [row("Even", "2.1.345", 1), row("Newer", "2.1.350", 2), row("Behind", "2.1.300", 3), row("Elsewhere", "2.1.300", 9),
+            row("Out", "2.1.300", 4), row("", "2.1.300", 5), dict(row("Odd", "2.1.300", 6), version=None)]
+    monkeypatch.setattr(sys, "argv", ["x", "--live"])
+    monkeypatch.setattr(rab, "LIVE", True)
+    monkeypatch.setitem(rab.CFG, "deny_names", ["Out"])
+    newest = ["2.1.345"]
+    monkeypatch.setattr(pc, "newest_installed_version", lambda: newest[0])
+    monkeypatch.setattr(pc, "newest_local_version", lambda: newest[0])
+    monkeypatch.setattr(pc, "live_sessions", lambda *a, **k: (rows, "registry"))
+    monkeypatch.setattr(rab, "pid_tty", lambda pid: f"/dev/pts/{pid}")
+    monkeypatch.setattr(rab, "panes", lambda: {f"/dev/pts/{n}": f"%{n}" for n in range(1, 7)})
+    monkeypatch.setattr(rab, "handle", lambda *a: None)
+    said = lambda: [l for l in (open(rab.LOG).read().splitlines() if os.path.exists(rab.LOG) else []) if "left alone, " in l]
+    rab.main()
+    text = "\n".join(said())
+    assert len(said()) == 5 and "Behind" not in text, text
+    assert "2 session(s): not behind 2.1.345, the Claude Code a new session starts here: " in text, text
+    assert "Even (2.1.345)" in text and "Newer (2.1.350)" in text
+    for name, why in (("Elsewhere (", "in no pane of the tmux server"), ("Out (", "left out by restart.json"),
+                      ("? (2.1.300)", "no name"), ("Odd (?)", "could not be read")):
+        assert any(name in l and why in l for l in said()), (name, text)
+    rab.main()
+    assert len(said()) == 5, said()                                  # once a day, not every run
+    rab.stamp(os.path.join(rab.BASE, "state", "left-alone"), time.time() - 90000)
+    newest[0] = None
+    rab.main()
+    assert len(said()) == 10 and any("could not be told" in l and "Behind (" in l for l in said()[5:]), said()
+    os.remove(os.path.join(rab.BASE, "state", "left-alone"))
+    monkeypatch.setattr(rab, "ONLY", "Even")                         # a run for one session says nothing of the others
+    rab.main()
+    assert len(said()) == 10
 
 
 def test_G6_30_newest_installed_is_what_a_new_session_starts(monkeypatch):
