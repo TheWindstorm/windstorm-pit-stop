@@ -16941,10 +16941,16 @@ def test_G4_159_a_session_whose_program_file_was_laid_down_again_still_moves(tmp
     import pitstop_common as pc_real
     if sys.platform == "win32":   # a program that runs cannot be taken away there
         return
-    read = pc_real.running_build
+    linux, read_it = sys.platform.startswith("linux"), pc_real.running_build
     vers = tmp_path / ".local" / "share" / "claude" / "versions"
     vers.mkdir(parents=True)
     sleep = shutil.which("sleep") or "/bin/sleep"
+
+    def read(pid):                 # a Mac kills a copy of its own sleep: there the place is told by a stand-in for lsof's answer
+        with monkeypatch.context() as m:
+            if not linux:
+                m.setattr(pc_real, "mac_program", lambda p: (str(prog if p == one.pid else elsewhere), None))
+            return read_it(pid)
 
     def again(path):               # as Claude Code lays its file down: a new file, moved over the old one
         shutil.copyfile(sleep, f"{path}.new")    # not copy2: a Mac refuses its own programs' flags on a copy
@@ -16952,7 +16958,8 @@ def test_G4_159_a_session_whose_program_file_was_laid_down_again_still_moves(tmp
         os.replace(f"{path}.new", path)
     prog, elsewhere = vers / "2.1.319", tmp_path / "2.1.319"
     again(prog), again(elsewhere)
-    one, two = subprocess.Popen([str(prog), "60"]), subprocess.Popen([str(elsewhere), "60"])
+    one, two = (subprocess.Popen([str(p) if linux else sleep, "60"]) for p in (prog, elsewhere))
+
     def typed_into(name):          # an idle session with a small context, a newer Claude Code installed: ready for /restart
         rab, typed = _live(tmp_path / name, monkeypatch, ctx=50_000, idle=4000)
         monkeypatch.setattr(rab.pc, "running_build", read)
@@ -16967,7 +16974,6 @@ def test_G4_159_a_session_whose_program_file_was_laid_down_again_still_moves(tmp
         now = time.time()
         d = ny.collect([dict(_s("A", version="2.1.319", now=now), pid=one.pid)], newest, now)
         return d, ny.render(d, now), ny.headline(d)
-    linux = sys.platform.startswith("linux")
     try:
         time.sleep(0.2)
         assert typed_into("before")[0] == ["/restart"] and read(two.pid)[0] == "other"
