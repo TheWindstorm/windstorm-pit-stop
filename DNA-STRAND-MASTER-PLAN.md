@@ -520,7 +520,7 @@ Held for later releases: G4 107 to 117, G4 119 to 149, G4 151 to 151, G4 155 to 
 
 **G4.154 Herdr is looked for without a setting.** With no `herdr` in `restart.json`, `herdr_map()` in `scripts/restart_at_break.py` asks Herdr about the sessions in no tmux pane; a pane is used only where the process Herdr names there is the session's own. A Herdr not running is no log line. `herdr_found()` notes the first find, and `herdr_note()` in `hooks/stop_pit_stop.py` says it once, with the line that keeps Pit Stop out. Row P372. Proof: `test_G4_154_herdr_is_looked_for_without_a_setting`.
 
-**G4.159 A program file laid down again is still the native build.** `running_build()` in `scripts/pitstop_common.py` answers "native" also where the file a session runs was taken away and one stands again at the same place in Claude Code's versions folder: the place names the build. None there: "gone", no key. `scripts/needs_you.py` names such a session on Linux before a newer Claude Code comes. Row P384. Proof: `test_G4_159_a_session_whose_program_file_was_laid_down_again_still_moves`.
+**G4.159 A program file laid down again is still the native build.** `running_build()` in `scripts/pitstop_common.py` answers "native" on Linux also where the file a session runs was taken away and a runnable one stands again at the same place in Claude Code's versions folder: the place names the build. None there: "gone"; a place not read: "unread"; no key in either. `scripts/needs_you.py` names a gone one before a newer Claude Code comes. Row P384. Proof: `test_G4_159_a_session_whose_program_file_was_laid_down_again_still_moves`.
 
 ### G5 Hook reload
 

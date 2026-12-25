@@ -16952,47 +16952,63 @@ def test_G4_159_a_session_whose_program_file_was_laid_down_again_still_moves(tmp
     prog, elsewhere = vers / "2.1.319", tmp_path / "2.1.319"
     again(prog), again(elsewhere)
     one, two = subprocess.Popen([str(prog), "60"]), subprocess.Popen([str(elsewhere), "60"])
+    def typed_into(name):          # an idle session with a small context, a newer Claude Code installed: ready for /restart
+        rab, typed = _live(tmp_path / name, monkeypatch, ctx=50_000, idle=4000)
+        monkeypatch.setattr(rab.pc, "running_build", read)
+        capsys.readouterr()
+        rab.handle(dict(_sess(), pid=one.pid), "2.1.322", "pane", time.time(), {"restart": 0, "compact": 0})
+        return typed, capsys.readouterr().out
+
+    def status(name, newest):
+        (tmp_path / name).mkdir()
+        pc, rab, ny = _needs(tmp_path / name, monkeypatch, {"allow_names": ["A"]})
+        monkeypatch.setattr(pc, "running_build", read)
+        now = time.time()
+        d = ny.collect([dict(_s("A", version="2.1.319", now=now), pid=one.pid)], newest, now)
+        return d, ny.render(d, now), ny.headline(d)
+    linux = sys.platform.startswith("linux")
     try:
         time.sleep(0.2)
-        assert read(one.pid) == ("native", "2.1.319") and read(two.pid)[0] == "other"
+        assert typed_into("before")[0] == ["/restart"] and read(two.pid)[0] == "other"
         again(prog), again(elsewhere)
-        if sys.platform.startswith("linux"):
+        if linux:
             assert os.readlink(f"/proc/{one.pid}/exe").endswith(" (deleted)")
-            assert read(two.pid) == ("gone", str(elsewhere))          # outside that folder the place says nothing
+        typed, out = typed_into("again")
+        assert typed == ["/restart"] and "RESTARTED 2.1.319 -> 2.1.322" in out, out         # 0.6.5.2 types nothing here
         assert read(one.pid) == ("native", "2.1.319")
-
-        def typed_into(name):
-            rab, typed = _live(tmp_path / name, monkeypatch)
-            monkeypatch.setattr(rab.pc, "running_build", read)
-            capsys.readouterr()
-            rab.handle(dict(_sess(), pid=one.pid), "2.1.322", "pane", time.time(), {"restart": 0, "compact": 0})
-            return typed, capsys.readouterr().out
-
-        def status(name, newest):
-            (tmp_path / name).mkdir()
-            pc, rab, ny = _needs(tmp_path / name, monkeypatch, {"allow_names": ["A"]})
-            monkeypatch.setattr(pc, "running_build", read)
-            now = time.time()
-            d = ny.collect([dict(_s("A", version="2.1.319", now=now), pid=one.pid)], newest, now)
-            return d, ny.render(d, now), ny.headline(d)
-        assert typed_into("again")[0] == ["/compact"]                 # on its way to the restart, as any other
+        if linux:
+            assert read(two.pid) == ("gone", str(elsewhere))          # outside that folder the place says nothing
         d, text, head = status("st1", "2.1.319")
         assert d["gone"] == [] and "no longer there" not in text + head
         assert status("st2", "2.1.322")[0]["by_hand"] == []
+
+        if linux:                                                     # a file that cannot be run, and a place that cannot be read
+            prog.chmod(0o600)
+            assert read(one.pid) == ("gone", str(prog)) and typed_into("norun")[0] == []
+            prog.chmod(0o755)
+            real = os.stat
+
+            def shut(p, *a, **k):
+                if str(p) == str(prog):
+                    raise PermissionError(13, "no", str(p))
+                return real(p, *a, **k)
+            with monkeypatch.context() as m:
+                m.setattr(pc_real.os, "stat", shut)
+                assert read(one.pid) == ("unread", "PermissionError")
 
         prog.unlink()
         assert read(one.pid) == ("gone", str(prog))
         typed, out = typed_into("away")
         assert typed == [] and "its program file was removed since it started; nothing typed" in out
         d, text, head = status("st3", "2.1.319")                      # not behind yet
-        if sys.platform.startswith("linux"):
+        if linux:
             assert d["gone"] == [("A", "2.1.319")] and "1 run a program file that is no longer there" in head
             assert "1 session(s) run a program file that is no longer there. When a newer Claude Code comes, the helper will " \
                    "type nothing into them." in text and "- A (on 2.1.319)" in text and "Nothing needs you" not in text, text
         d, text, head = status("st4", "2.1.322")                      # behind: named once, as before
         assert d["gone"] == [] and [n for n, _, _ in d["by_hand"]] == ["A"], d["by_hand"]
         prog.mkdir()                                                  # a folder there is no program
-        assert read(one.pid)[0] == "gone"
+        assert not linux or read(one.pid) == ("gone", str(prog))
     finally:
         one.kill(), two.kill(), one.wait(), two.wait()
 
