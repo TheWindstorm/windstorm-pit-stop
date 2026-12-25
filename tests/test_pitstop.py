@@ -16933,6 +16933,70 @@ def test_G12_96_setup_finds_sessions_in_herdr_as_it_finds_those_in_tmux(tmp_path
     assert tb == "" and "setup could not ask it for its panes" in out and "herdr = " not in out, (out, tb)
 
 
+def test_G4_159_a_session_whose_program_file_was_laid_down_again_still_moves(tmp_path, monkeypatch, capsys):
+    """Row P384 (seen 2026-12-25 on a Linux machine: 92 of 94 sessions ran a versions/2.1.358 that had been taken away and
+    laid down again, the same bytes, so /proc said "(deleted)"; the helper would have typed nothing into any of them at the
+    next release, and status said that nothing needs you). A file that stands again at the session's own place in Claude
+    Code's versions folder = the native build, and it moves. None there = no key, and status names it before a release."""
+    import pitstop_common as pc_real
+    if sys.platform == "win32":   # a program that runs cannot be taken away there
+        return
+    read = pc_real.running_build
+    vers = tmp_path / ".local" / "share" / "claude" / "versions"
+    vers.mkdir(parents=True)
+    sleep = shutil.which("sleep") or "/bin/sleep"
+
+    def again(path):               # as Claude Code lays its file down: a new file, moved over the old one
+        shutil.copy2(sleep, f"{path}.new")
+        os.replace(f"{path}.new", path)
+    prog, elsewhere = vers / "2.1.319", tmp_path / "2.1.319"
+    again(prog), again(elsewhere)
+    one, two = subprocess.Popen([str(prog), "60"]), subprocess.Popen([str(elsewhere), "60"])
+    try:
+        time.sleep(0.2)
+        assert read(one.pid) == ("native", "2.1.319") and read(two.pid)[0] == "other"
+        again(prog), again(elsewhere)
+        if sys.platform.startswith("linux"):
+            assert os.readlink(f"/proc/{one.pid}/exe").endswith(" (deleted)")
+            assert read(two.pid) == ("gone", str(elsewhere))          # outside that folder the place says nothing
+        assert read(one.pid) == ("native", "2.1.319")
+
+        def typed_into(name):
+            rab, typed = _live(tmp_path / name, monkeypatch)
+            monkeypatch.setattr(rab.pc, "running_build", read)
+            capsys.readouterr()
+            rab.handle(dict(_sess(), pid=one.pid), "2.1.322", "pane", time.time(), {"restart": 0, "compact": 0})
+            return typed, capsys.readouterr().out
+
+        def status(name, newest):
+            (tmp_path / name).mkdir()
+            pc, rab, ny = _needs(tmp_path / name, monkeypatch, {"allow_names": ["A"]})
+            monkeypatch.setattr(pc, "running_build", read)
+            now = time.time()
+            d = ny.collect([dict(_s("A", version="2.1.319", now=now), pid=one.pid)], newest, now)
+            return d, ny.render(d, now), ny.headline(d)
+        assert typed_into("again")[0] == ["/compact"]                 # on its way to the restart, as any other
+        d, text, head = status("st1", "2.1.319")
+        assert d["gone"] == [] and "no longer there" not in text + head
+        assert status("st2", "2.1.322")[0]["by_hand"] == []
+
+        prog.unlink()
+        assert read(one.pid) == ("gone", str(prog))
+        typed, out = typed_into("away")
+        assert typed == [] and "its program file was removed since it started; nothing typed" in out
+        d, text, head = status("st3", "2.1.319")                      # not behind yet
+        if sys.platform.startswith("linux"):
+            assert d["gone"] == [("A", "2.1.319")] and "1 run a program file that is no longer there" in head
+            assert "1 session(s) run a program file that is no longer there. When a newer Claude Code comes, the helper will " \
+                   "type nothing into them." in text and "- A (on 2.1.319)" in text and "Nothing needs you" not in text, text
+        d, text, head = status("st4", "2.1.322")                      # behind: named once, as before
+        assert d["gone"] == [] and [n for n, _, _ in d["by_hand"]] == ["A"], d["by_hand"]
+        prog.mkdir()                                                  # a folder there is no program
+        assert read(one.pid)[0] == "gone"
+    finally:
+        one.kill(), two.kill(), one.wait(), two.wait()
+
+
 def test_G4_154_herdr_is_looked_for_without_a_setting(tmp_path, monkeypatch, capsys):
     """Row P372 (seen 2026-12-24 on a Mac: fleet mode's restart.json, written before Pit Stop knew Herdr, had no "herdr",
     so an update alone reached none of its four sessions). With no "herdr" in the file a session in no tmux pane is
