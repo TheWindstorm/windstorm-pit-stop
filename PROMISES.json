@@ -4043,7 +4043,7 @@
    "first_ship_in": "0.6.5.2",
    "ship_in": "0.6.5.2",
    "seen": "2026-12-24, a Linux machine of the maintainer's with 0.6.4.1: mise had 2.1.357, the one session ran 2.1.356, and an old native folder held 2.1.322. The needs-you list said \"1 of 1 sessions are on the newest Claude Code (2.1.322)\". Since 0.6.5 the version mise starts is read there; read in 0.6.5.1's code, the old folder was still taken wherever that version could not be read, and in every dry run.",
-   "promise": "A copy of Claude Code left over from before is never called the newest. Where it cannot be read which one a new session starts, or a session here already runs a newer one than was read, Pit Stop says that it is not known, and never that all sessions are on the newest.",
+   "promise": "A copy of Claude Code left over from before is never called the newest. Where it cannot be read which one a new session starts, or a session in a terminal here already runs a newer one than was read, Pit Stop says that it is not known, with the step to see it, and never that all sessions are on the newest. The Claude Code an editor or a desktop app brings for itself stops no update.",
    "test": "test_G6_61_a_leftover_copy_is_never_called_the_newest",
    "proven": "",
    "moved_why": "",

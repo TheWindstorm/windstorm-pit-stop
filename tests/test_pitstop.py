@@ -3932,6 +3932,7 @@ def test_G8_13_the_list_says_a_sentence_that_is_true_for_every_skip(tmp_path, mo
     assert "dialog" in world([border, empty, border, "Do you want to proceed?", " 1. Yes"])
     assert "copy mode" in world(ok, mode="1")
     assert "backing off" in world(ok, mismatch={"n": 2, "at": now})
+    monkeypatch.setitem(rab.CFG, "behind_after", 30 * 86400)       # G4.153's short wait has its own test
     assert "needs:" in world(ok, tokens=600_000, ago=3000)       # cold, and the context is too big
 
 
@@ -16824,6 +16825,32 @@ def test_G6_61_a_leftover_copy_is_never_called_the_newest(tmp_path, monkeypatch)
     assert rab.judged_newest([_sess(version=None)]) == "2.1.322" and pc.newest_or_unknown(None, here) is None
     said = ny.render(ny.collect(here, rab.judged_newest(here), 1_800_000_000), 1_800_000_000)
     assert "sessions are on the newest" not in said and "2.1.322" not in said and pc.COULD_NOT_TELL in said, said
+    assert "To see it, open a new terminal and run: claude --version." in said, said                  # and the one step
+
+
+def test_G6_61_an_editors_own_newer_claude_code_stops_no_update(tmp_path, monkeypatch):
+    """Row P371 (found by reading the code): an editor or a desktop app can carry a Claude Code of its own. A session of
+    it on a newer version than a terminal starts says nothing about the terminals: those behind are still judged
+    behind and moved. A newer session in a terminal still means that what was read is a leftover copy."""
+    import needs_you as ny
+    import pitstop_common as pc
+    rab, typed = _live(tmp_path, monkeypatch, ctx=60_000, idle=7200)
+    monkeypatch.setitem(rab.CFG, "compact_before_restart", False)
+    monkeypatch.setattr(rab, "screen", lambda t, escapes=False: ["❯ "])        # after a restart the box is read
+    monkeypatch.setattr(pc, "newest_local_version", lambda run_ok=True: "2.1.322")
+    monkeypatch.setattr(pc, "newest_installed_version", lambda: "2.1.322")
+    two = [dict(_sess(version="2.1.319", name=f"Lane {i}"), sessionId=f"s{i}", entrypoint=e) for i, e in enumerate(("cli", None))]
+    for app in ("claude-vscode", "claude-desktop"):
+        here = two + [dict(_sess(version="2.1.330", name="App"), sessionId="app", entrypoint=app)]
+        judge = rab.judged_newest(here)
+        assert judge == "2.1.322", app
+        d = ny.collect(here, judge, 1_800_000_000)
+        assert (d["on_newest"], d["total"]) == (1, 3), d
+    for s in two:
+        rab.handle(s, judge, "%1", time.time(), {"restart": 0, "compact": 0, "reload": 0})
+    assert typed == ["/restart", "/restart"]
+    for kind in ("cli", None):
+        assert rab.judged_newest(two + [dict(_sess(version="2.1.330"), entrypoint=kind)]) is None, kind
 
 
 def _herdr_world(tmp_path, monkeypatch, capsys, panes, sessions, tmux=(), kept=None, answers=True):

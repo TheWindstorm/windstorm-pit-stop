@@ -650,7 +650,7 @@ Pit Stop tells which way Claude Code was installed on a machine, which version a
 
 **G6.54 With the newest not told, each older session is still named (open).** `versions_said()` in `scripts/pitstop_common.py` names every session that runs an older Claude Code than another one here, with its version, the step, and its folder where two share a name, in the checkup and in status. "Nothing needs you." is not printed then. Row P279. Proof: `test_G6_54_with_the_newest_not_told_each_older_session_is_still_named`.
 
-**G6.61 A leftover copy is never the newest.** `judged_newest(sessions)` in `scripts/restart_at_break.py` no longer falls back to the native folder: where what a new session starts cannot be read, or `newest_or_unknown()` in `scripts/pitstop_common.py` finds a session running a newer one, the newest is not known, and status, setup and the checkup say so. A dry run reads mise's version too, running nothing. Row P371. Proof: `test_G6_61_a_leftover_copy_is_never_called_the_newest`.
+**G6.61 A leftover copy is never the newest.** `judged_newest(sessions)` in `scripts/restart_at_break.py` no longer falls back to the native folder: where what a new session starts cannot be read, or `newest_or_unknown()` in `scripts/pitstop_common.py` finds a terminal's session running a newer one (an editor's own Claude Code does not count), the newest is not known, and status, setup and the checkup say so with the step. A dry run reads mise's version too. Row P371. Proof: `test_G6_61_a_leftover_copy_is_never_called_the_newest`.
 
 ### G7 Pit Stop keeps itself current
 
