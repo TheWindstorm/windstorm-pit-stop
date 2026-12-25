@@ -3932,7 +3932,8 @@ def test_G8_13_the_list_says_a_sentence_that_is_true_for_every_skip(tmp_path, mo
     assert "dialog" in world([border, empty, border, "Do you want to proceed?", " 1. Yes"])
     assert "copy mode" in world(ok, mode="1")
     assert "backing off" in world(ok, mismatch={"n": 2, "at": now})
-    monkeypatch.setitem(rab.CFG, "behind_after", 30 * 86400)       # G4.153's short wait has its own test
+    # rule (e) (G4.153, row P370) is meant to move this session, three days behind and 50 minutes quiet: off for this case
+    monkeypatch.setitem(rab.CFG, "behind_after", 30 * 86400)
     assert "needs:" in world(ok, tokens=600_000, ago=3000)       # cold, and the context is too big
 
 
