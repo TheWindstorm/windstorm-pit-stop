@@ -35,6 +35,16 @@
         "sha": "31f212e1537f0bf00b87bf46114a431f8e769394"
       },
       "description": "Windstorm Repo Minions: your repository's automated jobs (GitHub Actions) run on a computer you own. Private repositories only; Linux with systemd in this version."
+    },
+    {
+      "name": "windstorm-machine-dashboard",
+      "source": {
+        "source": "url",
+        "url": "https://github.com/TheWindstorm/windstorm-machine-dashboard.git",
+        "ref": "v0.1.0",
+        "sha": "64816f08e714936c1c94df4063503c7b08196f72"
+      },
+      "description": "Windstorm Machine Dashboard: see what your machine has, what is running on it, and what it costs you, in a band above the prompt and on a page in your browser. It only looks. Linux and macOS in this version."
     }
   ]
 }
