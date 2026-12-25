@@ -3981,7 +3981,7 @@
   {
    "id": "P367",
    "codon": "G4.152",
-   "issue": "",
+   "issue": 385,
    "owner": "maintainer",
    "first_ship_in": "0.6.6",
    "ship_in": "0.6.5.2",
@@ -3996,7 +3996,7 @@
   {
    "id": "P368",
    "codon": "G12.96",
-   "issue": "",
+   "issue": 386,
    "owner": "maintainer",
    "first_ship_in": "0.6.5.2",
    "ship_in": "0.6.5.2",
@@ -4010,7 +4010,7 @@
   {
    "id": "P369",
    "codon": "G12.97",
-   "issue": "",
+   "issue": 387,
    "owner": "maintainer",
    "first_ship_in": "0.6.5.2",
    "ship_in": "0.6.5.2",
@@ -4024,7 +4024,7 @@
   {
    "id": "P370",
    "codon": "G4.153",
-   "issue": "",
+   "issue": 388,
    "owner": "maintainer",
    "first_ship_in": "0.6.5.2",
    "ship_in": "0.6.5.2",
@@ -4038,7 +4038,7 @@
   {
    "id": "P371",
    "codon": "G6.61",
-   "issue": "",
+   "issue": 389,
    "owner": "maintainer",
    "first_ship_in": "0.6.5.2",
    "ship_in": "0.6.5.2",
@@ -4052,7 +4052,7 @@
   {
    "id": "P372",
    "codon": "G4.154",
-   "issue": "",
+   "issue": 390,
    "owner": "maintainer",
    "first_ship_in": "0.6.5.2",
    "ship_in": "0.6.5.2",
