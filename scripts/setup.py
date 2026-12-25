@@ -370,6 +370,62 @@ def session_tty(pid):
         return f"/dev/{t}" if t and t != "??" else None
 
 
+def herdr_word():
+    """G12.96 (row P368): what a new restart.json says for "herdr": true where the timer's helper finds herdr by itself,
+    else the program's full path; None when there is no herdr here."""
+    import restart_at_break as rab
+    b = rab.herdr_bin({"herdr": True})
+    if not b:
+        return None
+    return True if os.path.dirname(b) in timer_path().split(":") + [os.path.join(pc.HOME, ".local", "bin")] else b
+
+
+def herdr_sessions(sessions, ttys, word):
+    """G12.96 (row P368): {session id: Herdr pane} for the running sessions with no tmux pane (TTYS: the terminals of
+    tmux panes), asked as the helper asks it. Reads only."""
+    import restart_at_break as rab
+    ids = {s.get("sessionId") for s in sessions if session_tty(s.get("pid")) not in ttys}
+    if not word or not ids:
+        return {}
+    found = rab.herdr_by_process(rab.herdr_targets({"herdr": word}), sessions, dict.fromkeys(ttys, "tmux"))
+    return {k: v for k, v in found.items() if k in ids}
+
+
+def herdr_answered():
+    import restart_at_break as rab
+    return rab.HERDR_BIN is not None      # set by herdr_targets() only for a list that was read
+
+
+def reach(sessions, cfg, held, all_ttys, in_herdr):
+    """G12.97 (row P369): (how many of SESSIONS the helper can restart, [(name, why not)]). CFG: restart.json as it is or
+    will be; HELD: the terminals of the tmux server it names; ALL_TTYS: of every tmux server read; IN_HERDR: Herdr's
+    panes, whether or not CFG switches Herdr on."""
+    import restart_at_break as rab
+    cfg, out = dict(rab._DEFAULTS, **(cfg or {})), []
+    for s in sessions:
+        tty, kind = session_tty(s.get("pid")), pc.running_build(s.get("pid"))
+        if not s.get("name"):
+            why = "it has no name"
+        elif not rab.allowed(s["name"], s.get("cwd") or "", cfg):
+            why = "restart.json leaves it out"
+        elif tty not in held and s.get("sessionId") not in in_herdr:
+            why = (f"it runs in another tmux server than the one the helper reads ({cfg.get('tmux_socket') or 'default'})"
+                   if tty in all_ttys else "it runs in no tmux pane and no Herdr pane")
+        elif tty not in held and not cfg.get("herdr"):
+            why = 'it runs in a Herdr pane, and restart.json does not have "herdr": true'
+        elif kind[0] != "native":
+            why = pc.build_said(*kind)
+        else:
+            continue
+        out.append((s.get("name") or "(no name)", why))
+    return len(sessions) - len(out), out
+
+
+def reach_lines(reached, total, missed):
+    return [f"   reaches {reached} of {total} running session(s)" + (":" if missed else "")] + [
+        f"     not reached: {n}: {why}" for n, why in missed]
+
+
 LAUNCHD_LABEL = "ai.thewindstorm.pit-stop-restart"
 
 
@@ -2333,17 +2389,26 @@ def closing_line(states, own_said):
     return line
 
 
-def say_fleet_states(states, notes, steps, darwin):
+def say_fleet_states(states, notes, steps, darwin, reached=None):
     """Prints step 7's finding from fleet_states: what was read, the person's own additions, then "fleet mode is set
     up" with the first look, or the one next step. True when set up (a schedule read as running). The same words on
     the plan and when applied (G12.52). More than one schedule found: no step for setup's own unit makes a second
     schedule or says setup writes its timer again; where one runs the helper, setup's own unit gets its line and
-    step when it is not read as starting the launcher, and one closing sentence names what runs the helper first."""
+    step when it is not read as starting the launcher, and one closing sentence names what runs the helper first.
+    REACHED: reach()'s answer and the number of sessions (G12.97): with sessions running and none reached, the words
+    "fleet mode is set up" are never printed."""
     for st, said, *_ in states:
         print(f"   the timer: {said}")
     for line in notes:
         print(line)
     running = [s for s in states if s[0] == "running"]
+    if reached:
+        for line in reach_lines(*reached):
+            print(foreign(line))
+    if running and reached and reached[1] and not reached[0]:
+        print("   Fleet mode is NOT of use yet: the timer runs, and the helper reaches none of the running sessions (each "
+              "with its reason above). Mend that, then run this setup again.")
+        return False
     if running and len(states) > 1:
         own_said = False
         for st, said, unit, wrote_now, who in states:
@@ -2364,7 +2429,7 @@ def say_fleet_states(states, notes, steps, darwin):
     return False
 
 
-def fleet_writes(a, sessions, servers, best, closed, read=True):
+def fleet_writes(a, sessions, servers, best, closed, read=True, herdr=None):
     """Fleet mode's steps 4 to 6 (the launcher, restart.json, the timer): (placed, hits). placed: True, False (no
     timer made; step 6 says why) or "refused" (G12.62). An OSError of a write is left to the caller (G12.63)."""
     print(f"4. launcher: {BIN}")
@@ -2401,6 +2466,7 @@ def fleet_writes(a, sessions, servers, best, closed, read=True):
         h0, u0, _ = schedule_read(cron_none_said=a.crontab_has_no_pit_stop_line)
         every = max(2, min(a.interval, 30)) if not h0 and not u0 else None
         print(f"5. {rj}: new, with " + (f"tmux_socket = {best!r} and " if read else "")
+              + (f"herdr = {herdr!r} (it may type into the Herdr panes above) and " if herdr else "")
               + f"plugin_updates = {a.plugin_updates!r}"
               + (" and claude_updates = 'auto'" if a.claude_updates else "")
               + (f" and run_every_min = {every}" if every else "") + " (add allow_names, "
@@ -2411,7 +2477,7 @@ def fleet_writes(a, sessions, servers, best, closed, read=True):
                   + ", so the helper asks the default server. If your sessions run in another server, put its name "
                   f'(the NAME of tmux -L NAME) in that file by hand, as {{"tmux_socket": "NAME"}}, then run this setup again.')
         if a.apply:
-            pc.write_json_atomic(rj, {**({"tmux_socket": best} if read else {}), "allow_names": [], "deny_names": [],
+            pc.write_json_atomic(rj, {**({"tmux_socket": best} if read else {}), **({"herdr": herdr} if herdr else {}), "allow_names": [], "deny_names": [],
                                       "deny_name_globs": [], "deny_paths": [], "plugin_updates": a.plugin_updates,
                                       **({"claude_updates": "auto"} if a.claude_updates else {}),
                                       **({"run_every_min": every} if every else {})})
@@ -2529,7 +2595,7 @@ def main():
     except Exception as e:
         mach = None
         said = [f"  (could not read how Claude Code is installed here: {type(e).__name__})"]
-    newest = pc.newest_local_version() or (mach or {}).get("installed")
+    newest = pc.newest_or_unknown(pc.newest_local_version() or (mach or {}).get("installed"), sessions)
     behind = [s for s in sessions if newest and s.get("version") and pc.vkey(s["version"]) < pc.vkey(newest)]
     print(f"Pit Stop setup: {word}")
     print((f"  {not_read}" if source == "not read" else    # G6.35: never "found 0"
@@ -2675,6 +2741,17 @@ def main():
             return 1 if a.apply else 0
     else:
         print(f"  {in_tmux} of {len(sessions)} session(s) run in tmux" + (f" (server: {best or 'default'})" if holding else ""))
+    all_ttys = set().union(*servers.values()) if servers else set()
+    word = herdr_word()              # G12.96 (row P368): sessions in Herdr panes are asked for as those in tmux are
+    in_herdr = herdr_sessions(sessions, all_ttys, word)
+    if in_herdr:
+        print(f"  {len(in_herdr)} of {len(sessions)} session(s) run in Herdr panes, in no tmux pane")
+    elif word and len(ttys & all_ttys) < len(sessions) and not herdr_answered():
+        print("  Herdr is here, and setup could not ask it for its panes; the sessions in them, if any, are not counted above")
+    kept = restart_settings()[0] if rj_there else None
+    if in_herdr and kept is not None and not kept.get("herdr"):
+        print(f"  {os.path.join(pc.STATE_DIR, 'restart.json').replace(pc.HOME, '~', 1)} does not switch Herdr on, and setup "
+              f"never rewrites that file. To have those sessions restarted too, add this to it: \"herdr\": {json.dumps(word)}")
     if TMUX_UNASKED:   # G12.37: a server that is there but did not answer is named, never left out without a word
         print("  setup could not ask " + ", ".join(f"the tmux server {n or 'default'} ({said})" for n, said in TMUX_UNASKED)
               + "; the sessions in it, if any, are not counted above")
@@ -2698,7 +2775,7 @@ def main():
             return 1 if a.apply else 0
     FLEET_MADE.clear()
     try:
-        placed, hits = fleet_writes(a, sessions, servers, best, closed, read=bool(holding))
+        placed, hits = fleet_writes(a, sessions, servers, best, closed, read=bool(holding), herdr=word if in_herdr else None)
     except OSError as e:   # G12.63 (row P124): a failed write is a named stop, never a traceback
         f = e.filename if isinstance(e.filename, str) else "a file"
         print(f"   {f.replace(pc.HOME, '~', 1)} could not be written ({e.strerror or type(e).__name__}).")
@@ -2719,6 +2796,11 @@ def main():
     if not placed:
         print("   Fleet mode is NOT set up: no timer was made; step 6 says why and the next step.")
         return 1 if a.apply else 0
+    # G12.97 (row P369): the settings as they stand, or as the plan would write them
+    cfg = restart_settings()[0] if os.path.lexists(restart_json()) else {
+        **({"tmux_socket": best} if holding else {}), **({"herdr": word} if in_herdr else {})}
+    n, missed = reach(sessions, cfg, servers.get((cfg or {}).get("tmux_socket"), set()), all_ttys, in_herdr)
+    reached = (n, len(sessions), missed) if sessions and cfg is not None else None
     # rule 8 (G12.20): the last act is the same check again (a row can go between the two); "set up" and 0 only then
     root, why = ln.find(pc.CLAUDE_DIR)
     if root and not a.apply:
@@ -2727,14 +2809,16 @@ def main():
         # G12.52: when a schedule found is a unit setup wrote, the plan reads every schedule found as applying does
         states, notes, steps = fleet_states(hits, darwin) if any(setups_unit(h) for h in hits) else ([], [], {})
         if states:
-            say_fleet_states(states, notes, steps, darwin)
+            say_fleet_states(states, notes, steps, darwin, reached)
         else:
+            for line in reach_lines(*reached) if reached else ():
+                print(foreign(line))
             print(f"   First look at what it would do: {helper_command()}")
         return 0
     if root:
         print(f"7. check: the launcher the timer runs finds Pit Stop at {root.replace(pc.HOME, '~')}")
         darwin = on_mac()
-        return 0 if say_fleet_states(*fleet_states(hits, darwin), darwin) else 1
+        return 0 if say_fleet_states(*fleet_states(hits, darwin), darwin, reached) else 1
     print(f"7. check: the launcher the timer runs would run nothing: {ln.SAY[why]}.")
     if why == "unreadable":
         print("   Not checked, so fleet mode is not said to be set up; the timer's next pass reads the list again.")

@@ -46,6 +46,7 @@ def main():
                    "No running sessions found; use --project DIR." if not pc.UNREAD_PIDS else
                    f"No session could be read as running.{pc.unread_said(pc.UNREAD_PIDS)} Use --project DIR."))
             return 1
+    newest = pc.newest_or_unknown(newest, sessions)      # G6.61
     for s in sorted(sessions, key=lambda x: (x.get("name") or "", x.get("cwd") or "")):
         folder = s.get("cwd") or ""
         prof = pc.folder_profile(folder)

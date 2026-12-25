@@ -132,7 +132,7 @@ def hookless(sessions, now):
     """Names of sessions that do not run this release's Pit Stop hooks (none, or an older set), from needs_you."""
     try:
         import needs_you as ny
-        return ny.collect(sessions, pc.newest_local_version(), now).get("unloaded") or []
+        return ny.collect(sessions, pc.newest_or_unknown(pc.newest_local_version(), sessions), now).get("unloaded") or []
     except Exception:
         return []
 
@@ -243,7 +243,7 @@ def collect(days=14, now=None, sessions=None):
         sessions, source = pc.live_sessions(use_cli=False)   # G9.18: never `claude agents`, which can reach a network
         unread = pc.UNREAD_PIDS
         not_read = (pc.CLI_NOT_READ or NOT_READ_SAID) if source == "not read" else None   # P227: a listed folder is read
-    newest = pc.newest_local_version()
+    newest = pc.newest_or_unknown(pc.newest_local_version(), sessions)      # G6.61
     since = now - days * 86400
     budget = pc.config().get("budget")
     rows = session_rows(sessions, newest, now)

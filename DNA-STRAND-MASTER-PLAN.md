@@ -301,7 +301,7 @@ One shared module, `scripts/pitstop_common.py`, plus the hook generation file, r
 
 The helper `scripts/restart_at_break.py` types `/compact`, `/restart` or a short note into a session's tmux pane, or, when switched on, its Herdr pane (G4.35 to G4.38), only when the session is at a break and its input box is free, so every session moves to the newest Claude Code without a person.
 
-Held for later releases: G4 107 to 117, G4 119 to 149.
+Held for later releases: G4 107 to 117, G4 119 to 149, G4 151 to 151, G6 55 to 60, G12 87 to 95.
 
 **G4.1 Read the input box.** `input_box_text(rows)` in `scripts/restart_at_break.py` returns the text from the last row starting with `❯` down to the next border row (10 or more `─`), rows joined by spaces, prompt removed, dimmed (`\x1b[2m`) suggestion text dropped: a box holding only a dim suggestion reads `""`, and rows with no `❯` row give `None`. `same_text(a, b)` compares with all whitespace removed, so a note wrapped over three rows matches and the same rows with added text do not. Proof: `test_G4_1_restart_helper_reads_the_input_box`.
 
@@ -514,6 +514,10 @@ Held for later releases: G4 107 to 117, G4 119 to 149.
 
 **G4.150 A session passed by is named once a day.** `say_left_alone()` in `scripts/restart_at_break.py` logs, once a day (stamp `left-alone` in the state folder), each session a run passes by without a line of its own, grouped by `alone_why()`: no name, version or id not read, no pane the helper reads, left out by `restart.json`, no version to compare with, not behind (with the version compared with). A session that is behind gets its line in each run. Row P365. Proof: `test_G4_150_a_session_left_alone_is_named_with_its_reason_once_a_day`.
 
+**G4.152 A Herdr pane is found by its process.** Where Herdr gives no session id, `herdr_by_process()` in `scripts/restart_at_break.py` asks it for the pane's foreground processes and takes the pane only if one number there stands in a session's own record and `mine_and_claude()` reads a Claude Code of this user. tmux first; `HERDR_ASK` seconds in all; anything else is left alone and named. Row P367. Proof: `test_G4_152_a_herdr_pane_with_no_session_id_is_found_by_its_process`.
+
+**G4.153 A session long behind waits ten minutes, not an hour.** `at_a_break()` in `scripts/restart_at_break.py` answers yes at any context size once the first newer Claude Code has been on the machine for `behind_after` (7200) seconds (`pitstop_common.behind_since()`; not known: no short wait) and the session is idle `behind_idle` (600) seconds. Every other check stays, and a big warm session is still compacted first. Row P370. Proof: `test_G4_153_a_session_long_behind_moves_after_ten_quiet_minutes`.
+
 ### G5 Hook reload
 
 With `reload_plugins: true` in `restart.json`, the helper types `/reload-plugins` (no turn starts) into a session whose Pit Stop hooks are missing or of the wrong hook generation, at a break, and confirms it from the screen.
@@ -645,6 +649,8 @@ Pit Stop tells which way Claude Code was installed on a machine, which version a
 **G6.53 The newest installed here is never said as the newest there is (open).** Status and checkup say "installed here (X)". Status adds the newest released and when it was read, or that it could not be read or is switched off. An older install is said at once with its step. "Nothing needs you." is not printed while it is behind or the release was not read. Row P278. Proof: `test_G6_53_the_newest_installed_here_is_never_said_as_the_newest_there_is`.
 
 **G6.54 With the newest not told, each older session is still named (open).** `versions_said()` in `scripts/pitstop_common.py` names every session that runs an older Claude Code than another one here, with its version, the step, and its folder where two share a name, in the checkup and in status. "Nothing needs you." is not printed then. Row P279. Proof: `test_G6_54_with_the_newest_not_told_each_older_session_is_still_named`.
+
+**G6.61 A leftover copy is never the newest.** `judged_newest(sessions)` in `scripts/restart_at_break.py` no longer falls back to the native folder: where what a new session starts cannot be read, or `newest_or_unknown()` in `scripts/pitstop_common.py` finds a session running a newer one, the newest is not known, and status, setup and the checkup say so. A dry run reads mise's version too, running nothing. Row P371. Proof: `test_G6_61_a_leftover_copy_is_never_called_the_newest`.
 
 ### G7 Pit Stop keeps itself current
 
@@ -987,6 +993,10 @@ The `/pit-stop` skill's frontmatter avoids what strict YAML parsers reject (G12.
 **G12.85 A person knows whether Pit Stop updates itself (open).** Install step 2 says that updates are off until switched on, with the screen's own words. `own_updates()` gives status one of three answers: on, off with the step, could not be read. It names `DISABLE_AUTOUPDATER`, `DISABLE_UPDATES` or `CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC` (any value) when one is set. Row P280. Proof: `test_G12_85_status_says_whether_pit_stop_updates_itself`.
 
 **G12.86 On a company's computer status never guesses whether updates are on (open).** Where settings a company gives Claude Code name this catalog or a variable that switches updates off, or could not be read, status says that whether updates are on could not be read, and names the place: `/plugin`, the Marketplaces tab. Never on or off; nothing of the company's text is printed or kept. Row P287. Proof: `test_G12_86_a_companys_settings_leave_updates_as_not_read`.
+
+**G12.96 Setup finds sessions in Herdr.** `setup --fleet` asks Herdr for its panes with the helper's own reading (`herdr_sessions()` in `scripts/setup.py`), says how many sessions run there, and writes `herdr` (true, or the program's full path where the timer would not find it) into a new restart.json; a file already there is left as it is and the line to add is named. Row P368. Proof: `test_G12_96_setup_finds_sessions_in_herdr_as_it_finds_those_in_tmux`.
+
+**G12.97 Setup says whom it reaches.** `reach()` in `scripts/setup.py` counts the running sessions the helper can restart and names each other one with its reason: no pane, another tmux server, Herdr not switched on, left out by restart.json, not the native build, no name. With sessions running and none reached, "fleet mode is set up" is never printed. Row P369. Proof: `test_G12_97_setup_says_how_many_sessions_it_reaches_and_names_the_others`.
 
 ### G13 Self-update for everyone (open)
 

@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.6.5.2 (2026-12-25)
+
+Fleet mode (four reasons why sessions stayed on an old Claude Code, each seen on a machine of ours on 2026-12-24; the fixes are tested, not yet seen on a machine):
+- **Setup sees sessions in Herdr** (G12.96, row P368; Linux and macOS). It counted tmux panes only. On a Mac with four sessions, all in Herdr, it said "fleet mode is set up" for a helper that reached none of them. Now it asks Herdr too, switches it on in a new restart.json and says so in the plan. A restart.json you already have is never rewritten; setup names the line to add: `"herdr": true`.
+- **Setup says how many of your sessions it reaches** (G12.97, row P369), and names each other one with the reason. It no longer says "fleet mode is set up" where it reaches none.
+- **A session in a Herdr pane is found without a session id** (G4.152, row P367; only with `"herdr": true`). Herdr names a session only where its own Claude Code add-on is installed. Without it, Pit Stop now asks Herdr which process runs in the pane, and takes the pane only if that is the session's own process.
+- **A session that is woken often no longer waits for an hour of quiet** (G4.153, row P370). A big session had to be idle for an hour. One that a message woke every quarter of an hour never was, and stayed behind. Now, once a newer Claude Code has been on the machine for two hours, ten quiet minutes are enough. Its next turn then builds the prompt cache again. To keep the old rule, set `"behind_after"` in restart.json to a very large number of seconds.
+- **An old leftover copy is never called the newest** (G6.61, row P371). Where Pit Stop cannot read which Claude Code a new session starts, it says so; it no longer takes the number of an old folder and says that all sessions are on the newest.
+
 ## 0.6.5.1 (2026-12-24)
 
 Fleet mode:

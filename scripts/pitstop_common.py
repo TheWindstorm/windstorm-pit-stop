@@ -611,10 +611,18 @@ def newest_local_version(run_ok=True):
             return None
         kind = im.classify(real, link)
         if kind != "native":
-            return im.version_from_path(real, kind) or (im.version_by_running(link) if run_ok else None)
+            return im.version_from_path(real, kind) or (im.version_by_running(link) if run_ok or runs_mise(link) else None)   # mise: read, not run
     except Exception:   # noqa: BLE001 (not read: not told)
         return None
     return newest_installed_version() or im.version_from_path(real, "native") or (im.version_by_running(link) if run_ok else None)
+
+
+def newest_or_unknown(newest, sessions):
+    """G6.61 (row P371): NEWEST, or None where a session here runs a newer Claude Code than that: then what was read is
+    a copy left from before, and which one a new session starts is not known."""
+    if newest and any(vkey(s.get("version") or "") > vkey(newest) for s in sessions or ()):
+        return None
+    return newest
 
 
 def fmt_k(n):
