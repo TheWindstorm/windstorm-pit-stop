@@ -11,8 +11,8 @@
       "source": {
         "source": "url",
         "url": "https://github.com/TheWindstorm/windstorm-pit-stop.git",
-        "ref": "v0.6.5.1",
-        "sha": "e1d97eda3648d8162a3a5391359a1b6841e26b80"
+        "ref": "v0.6.5.2",
+        "sha": "27fffe7c0ed28226b68f641ba16e70edff8bc6d4"
       },
       "description": "Windstorm Pit Stop, a context optimizer for Claude Code: compact at a break, at points fitted to each folder; on Linux and macOS, with fleet mode switched on, restart tmux sessions onto the newest installed version at a break; clean reload."
     },
