@@ -41,10 +41,10 @@
       "source": {
         "source": "url",
         "url": "https://github.com/TheWindstorm/windstorm-machine-dashboard.git",
-        "ref": "v0.1.0",
-        "sha": "64816f08e714936c1c94df4063503c7b08196f72"
+        "ref": "v0.2.0",
+        "sha": "bb29645e48b1693f9f087555c3ed30477e350a3c"
       },
-      "description": "Windstorm Machine Dashboard: see what your machine has, what is running on it, and what it costs you, in a band above the prompt and on a page in your browser. It only looks. Linux and macOS in this version."
+      "description": "Windstorm Machine Dashboard: see what your machine has, what is running on it, and what it costs you, in a band above the prompt and on a page in your browser. It only looks. Linux, macOS and Windows in this version."
     }
   ]
 }
